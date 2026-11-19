@@ -41,6 +41,7 @@ QVariant MailListModel::data(const QModelIndex &index, int role) const
     }
     case ThreadCountRole: return row.threadCount;
     case ThreadUnreadRole: return row.threadUnread;
+    case SmtpStatusRole: return m.smtpStatus;
     default:
         return {};
     }
@@ -64,6 +65,7 @@ QHash<int, QByteArray> MailListModel::roleNames() const
         {LabelsRole, "labels"},
         {ThreadCountRole, "threadCount"},
         {ThreadUnreadRole, "threadUnread"},
+        {SmtpStatusRole, "smtpStatus"},
     };
 }
 

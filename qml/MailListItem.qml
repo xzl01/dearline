@@ -15,6 +15,7 @@ Item {
     property bool hasAttachment: false
     property int threadCount: 1
     property bool selected: false
+    property bool failed: false
     signal clicked()
 
     height: 112
@@ -114,13 +115,35 @@ Item {
     Text {
         x: 95
         y: 71
-        width: parent.width - 95 - 24
+        width: parent.width - 95 - (root.failed ? 96 : 24)
         text: root.preview
         color: "#6C7481"
         font.family: root.theme.fontFamily
         font.pixelSize: 14
         elide: Text.ElideRight
         maximumLineCount: 1
+    }
+
+    Rectangle {
+        visible: root.failed
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        y: 70
+        width: 64
+        height: 18
+        radius: 6
+        color: "#FDF0EE"
+        border.width: 1
+        border.color: "#F2CCC7"
+
+        Text {
+            anchors.centerIn: parent
+            text: "发送失败"
+            color: "#B42318"
+            font.family: root.theme.fontFamily
+            font.pixelSize: 11
+            font.weight: Font.Medium
+        }
     }
 
     Rectangle {

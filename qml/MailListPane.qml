@@ -189,6 +189,59 @@ Item {
         }
     }
 
+    // 发送失败提示条：已发送里还有没发出去的邮件时显示，可直接全部重发。
+    Item {
+        id: sendBar
+        anchors.top: trashBar.bottom
+        width: parent.width
+        height: visible ? 40 : 0
+        visible: app.folder === "sent" && app.failedSends > 0
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: app.failedSends + " 封邮件没有发出去"
+            color: "#B42318"
+            font.family: theme.fontFamily
+            font.pixelSize: 12
+        }
+
+        Rectangle {
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 88
+            height: 28
+            radius: 8
+            color: retryAllMouse.containsMouse ? "#FDF0EE" : "transparent"
+            border.width: 1
+            border.color: "#F2CCC7"
+
+            Text {
+                anchors.centerIn: parent
+                text: "重新发送"
+                color: "#D92D20"
+                font.family: theme.fontFamily
+                font.pixelSize: 12
+            }
+
+            MouseArea {
+                id: retryAllMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: app.retryFailedSends()
+            }
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: "#F3F0EE"
+        }
+    }
+
     function showViewMenu() {
         viewMenu.showAt(viewButton)
     }
@@ -246,7 +299,7 @@ Item {
 
     ListView {
         id: listView
-        anchors.top: trashBar.bottom
+        anchors.top: sendBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -271,6 +324,7 @@ Item {
             starred: model.starred
             hasAttachment: model.hasAttachment
             threadCount: model.threadCount
+            failed: model.smtpStatus === "failed"
             selected: app.selectedId === model.mailId
             onClicked: {
                 if (model.folder === "drafts")

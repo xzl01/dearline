@@ -188,6 +188,8 @@ QJsonObject toolList()
     tools.append(tool(QStringLiteral("sync_account"), QStringLiteral("同步账户的 CalDAV 待办"),
                       schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("账户 id"))}},
                               QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("retry_send"), QStringLiteral("重新发送发送失败的邮件"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("邮件 id，省略则重试全部"))}})));
     tools.append(tool(QStringLiteral("convert_to_todo"), QStringLiteral("把当前选中邮件转为待办"), schema({})));
     tools.append(tool(QStringLiteral("undo"), QStringLiteral("撤销最近一次修改"), schema({})));
 
@@ -233,6 +235,7 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         {"delete_todo", "todo.delete"},
         {"sync_account", "account.sync"},
         {"sync_mail", "account.mailSync"},
+        {"retry_send", "mail.retrySend"},
         {"convert_to_todo", "ui.convertToTodo"},
         {"undo", "undo"},
     };

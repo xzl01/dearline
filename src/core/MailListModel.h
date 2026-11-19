@@ -28,7 +28,8 @@ public:
         FolderRole,
         LabelsRole,
         ThreadCountRole,
-        ThreadUnreadRole
+        ThreadUnreadRole,
+        SmtpStatusRole
     };
     Q_ENUM(Role)
 

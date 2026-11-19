@@ -128,6 +128,10 @@ public:
 
     bool accountUsesSmtp(const QString &accountId) const;
     QVariantList pendingOutbox() const;
+    QVariantList failedOutbox() const;
+    int failedOutboxCount(const QString &accountId = QString()) const;
+    // 把发送失败的邮件重新排进发件箱（id 为空表示全部），返回重新排队的数量。
+    int retryOutbox(const QString &id = QString());
     bool setSmtpResult(const QString &id, const QString &status, const QString &error = QString());
     bool setMessageId(const QString &id, const QString &messageId);
 

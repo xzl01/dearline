@@ -10,6 +10,8 @@ Item {
     property bool selected: false
     property bool hasChevron: false
     property bool trailingChevron: false
+    // 有异常需要提醒时（比如已发送里有发送失败的邮件）在右侧显示一个红点。
+    property bool alert: false
     signal clicked()
 
     height: 53
@@ -65,6 +67,17 @@ Item {
         size: 16
         color: root.theme.textMuted
         strokeWidth: 1.8
+    }
+
+    Rectangle {
+        visible: root.alert
+        width: 8
+        height: 8
+        radius: 4
+        color: "#D92D20"
+        anchors.right: parent.right
+        anchors.rightMargin: 40
+        anchors.verticalCenter: parent.verticalCenter
     }
 
     MouseArea {

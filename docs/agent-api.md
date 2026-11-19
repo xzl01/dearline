@@ -72,6 +72,7 @@
 | `mail.export` | `id`, `path` | 导出 `.eml` |
 | `mail.search` | `query`, `limit`, `account` | 全局搜索（支持语法，见下） |
 | `mail.send` | `to`, `subject`, `body`, `attachments` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组；配置 SMTP 时进入后台发件箱 |
+| `mail.retrySend` | `id?` | 重新发送发送失败的邮件（`id` 省略则重试全部），返回 `requeued` 数量 |
 | `mail.reply` | `id`, `body`, `all` | 回复，原邮件会标为已读 |
 | `mail.forward` | `id`, `to`, `body` | 转发 |
 | `mail.archive` | `ids` | 归档 |
@@ -101,7 +102,7 @@
 | `draft.save` | `id?`, `to`, `subject`, `body`, `attachments` | 新建或更新草稿 |
 | `settings.get` | — | 签名、会话视图、排序、自动收信、标签 |
 | `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?` | 修改设置（`autoSync` 为每 5 分钟自动收信） |
-| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailSyncing`、`smtpSending`、`pendingOutbox` 便于判断收发是否在进行 |
+| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailSyncing`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |
 | `ui.select` | `id` | 在界面中展示邮件（不标已读） |
 | `ui.folder` | `folder` | 切换文件夹（会清空搜索） |
 | `ui.search` | `query` | 在界面中搜索 |
@@ -151,7 +152,8 @@
 `account.mailSync` 是异步的：返回 `{"syncing":true}` 即已开始，结果通过 Toast 与 `ui.state.mailSyncing` 反映。只拉取最近 30 封、且跳过本地已存在的 UID。
 
 - 收件：只拉取 INBOX 最近 30 封，按 IMAP UID / Message-ID 去重；解析 MIME 纯文本/HTML/附件元数据。
-- 发信：`mail.send` / 回复 / 转发会先写入已发送并发件箱；后台 SMTP 投递后把 `smtpStatus` 从 `pending` 改为 `sent` 或 `failed`。
+- 发信：`mail.send` / 回复 / 转发会先写入已发送并发件箱；后台 SMTP 投递后把 `smtpStatus` 从 `pending` 改为 `sent` 或 `failed`，失败原因写在 `smtpError`。
+- 重试：`mail.retrySend` 把 `failed` 的邮件改回 `pending` 并立即触发发件箱；界面里「已发送」的失败条/阅读区横幅也调用同一路径。
 - 当前不包含 IDLE 推送、POP3、OAuth2、远端删除传播；附件不落盘。
 - 密码/令牌明文保存在本地 SQLite，数据目录权限 0700。
 
@@ -264,7 +266,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `get_settings`, `set_view`, `set_auto_sync`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `get_settings`, `set_view`, `set_auto_sync`, `retry_send`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
 
 ## Agent 建议流程
 

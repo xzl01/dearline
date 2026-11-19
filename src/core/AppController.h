@@ -53,6 +53,7 @@ public:
     Q_PROPERTY(bool syncing READ syncing NOTIFY syncChanged)
     Q_PROPERTY(bool mailSyncing READ mailSyncing NOTIFY mailSyncChanged)
     Q_PROPERTY(bool smtpSending READ smtpSending NOTIFY smtpChanged)
+    Q_PROPERTY(int failedSends READ failedSends NOTIFY smtpChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY viewStateChanged)
     Q_PROPERTY(bool mailAutoSync READ mailAutoSync NOTIFY mailAutoSyncChanged)
     Q_PROPERTY(bool confirmVisible READ confirmVisible NOTIFY confirmChanged)
@@ -96,6 +97,9 @@ public:
     bool syncing() const;
     bool mailSyncing() const;
     bool smtpSending() const;
+    int failedSends() const;
+    Q_INVOKABLE void retryFailedSends();
+    Q_INVOKABLE bool retrySend(const QString &id);
 
     bool canUndo() const { return m_store->canUndo(); }
     bool mailAutoSync() const;

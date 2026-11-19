@@ -177,7 +177,10 @@ class SmtpHandler(socketserver.StreamRequestHandler):
                 self.rfile.readline()
                 self.reply("334 UGFzc3dvcmQ6\r\n")
                 self.rfile.readline()
-                self.reply("235 2.7.0 Authentication successful\r\n")
+                if state.get("reject_auth"):
+                    self.reply("535 5.7.8 Username and Password not accepted\r\n")
+                else:
+                    self.reply("235 2.7.0 Authentication successful\r\n")
             elif upper.startswith("AUTH PLAIN"):
                 if " " not in text:
                     self.rfile.readline()
@@ -274,12 +277,158 @@ def wait_until(fn, timeout, interval=0.3):
 
 
 # ---------------------------------------------------------------- 主流程
+def check_happy(agent, imap_state, smtp_state, account_id):
+    """配置 → 收信 → 解析 → 已读回写 → 发信 → 已发送 全链路。"""
+    agent.rpc("account.mailSync", {"id": account_id})
+    wait_until(lambda: agent.rpc("ui.state").get("mailSyncing") is False, 30)
+    state = agent.rpc("ui.state")
+    if state.get("mailSyncing"):
+        fail("IMAP 同步结束", "30 秒内仍未结束")
+    else:
+        ok("IMAP 同步结束")
+
+    listed = agent.rpc("mail.list", {"folder": "inbox"})
+    mails = listed.get("mails") or listed.get("items") or []
+    subjects = [m.get("subject", "") for m in mails]
+    if len(mails) == 2:
+        ok("收件箱收到 2 封", "、".join(subjects))
+    else:
+        fail("收件箱数量", f"期望 2，实际 {len(mails)}：{subjects}")
+    if any("本地 E2E 测试邮件" in s for s in subjects) and any("未读的 E2E 邮件" in s for s in subjects):
+        ok("主题 MIME 解码正确")
+    else:
+        fail("主题解码", str(subjects))
+
+    unread = agent.rpc("mail.list", {"folder": "inbox", "unread": True})
+    unread_mails = unread.get("mails") or []
+    if len(unread_mails) == 1 and "未读" in unread_mails[0].get("subject", ""):
+        ok("FLAGS 未读解析正确")
+    else:
+        fail("未读解析", f"未读 {len(unread_mails)} 封")
+
+    unread_id = unread_mails[0]["id"] if unread_mails else None
+    if unread_id:
+        imap_state["store"].clear()
+        agent.rpc("mail.markRead", {"ids": [unread_id], "read": True})
+        stored = wait_until(lambda: imap_state["store"], 20)
+        if stored and any("+FLAGS" in entry[1] for entry in stored):
+            ok("已读状态回写服务器", str(stored[:2]))
+        else:
+            fail("已读回写", f"没有收到 UID STORE：{imap_state['store']}")
+
+    read_id = next((m["id"] for m in mails if "本地 E2E 测试邮件" in m.get("subject", "")), None)
+    got = agent.rpc("mail.get", {"id": read_id})
+    body_text = json.dumps(got, ensure_ascii=False)
+    if "第一封邮件" in body_text:
+        ok("正文解码入库正确")
+    else:
+        fail("正文解码", body_text[:200])
+
+    sent = agent.rpc("mail.send", {"to": ["dest@example.com"],
+                                   "subject": "E2E 发信测试",
+                                   "body": "本地 SMTP 端到端测试正文。"})
+    ok("mail.send 已入发件箱", str(sent.get("id", sent))[:60])
+
+    captured = wait_until(lambda: smtp_state["messages"], 25)
+    if captured:
+        raw = captured[0]
+        ok("SMTP 收到邮件", f"{len(raw)} 字节")
+        if "dest@example.com" in " ".join(smtp_state["rcpt"]):
+            ok("RCPT TO 正确")
+        else:
+            fail("RCPT TO", str(smtp_state["rcpt"]))
+        parsed = BytesParser(policy=policy.default).parsebytes(raw)
+        if parsed["Subject"] == "E2E 发信测试":
+            ok("SMTP 主题编码正确")
+        else:
+            fail("SMTP 主题", str(parsed["Subject"]))
+        if parsed["From"] and "test@example.com" in str(parsed["From"]):
+            ok("SMTP 发件人正确")
+        else:
+            fail("SMTP 发件人", str(parsed["From"]))
+        try:
+            body = parsed.get_content()
+        except Exception:  # noqa: BLE001
+            body = ""
+        if "本地 SMTP 端到端测试正文" in body:
+            ok("SMTP 正文编码正确")
+        else:
+            fail("SMTP 正文", body[:120])
+    else:
+        fail("SMTP 收到邮件", "25 秒内没有收到")
+
+    wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 20)
+    pending = agent.rpc("ui.state").get("pendingOutbox")
+    if pending == 0:
+        ok("发件箱已清空")
+    else:
+        fail("发件箱", f"仍有 {pending} 封待发")
+
+    sent_list = agent.rpc("mail.list", {"folder": "sent"})
+    sent_mails = sent_list.get("mails") or []
+    if any("E2E 发信测试" in m.get("subject", "") for m in sent_mails):
+        ok("已发送文件夹里有这封信")
+    else:
+        fail("已发送文件夹", str([m.get("subject") for m in sent_mails]))
+
+    print("[e2e] IMAP 命令序列：")
+    for cmd in imap_state["commands"][:12]:
+        print("        " + cmd)
+
+
+
+def check_smtp_retry(agent, smtp_state):
+    """SMTP 认证失败 → 界面标记发送失败 → 修复凭据后重试成功。"""
+    smtp_state["reject_auth"] = True
+    sent = agent.rpc("mail.send", {"to": ["dest@example.com"],
+                                   "subject": "重试发送测试",
+                                   "body": "第一次会被服务器拒绝。"})
+    ok("mail.send 已入发件箱", str(sent.get("id", sent))[:60])
+
+    wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 25)
+    state = agent.rpc("ui.state")
+    if state.get("failedSends") == 1:
+        ok("发送失败后 failedSends=1")
+    else:
+        fail("发送失败计数", json.dumps(state, ensure_ascii=False)[:200])
+
+    sent_list = agent.rpc("mail.list", {"folder": "sent"})
+    sent_mails = sent_list.get("mails") or []
+    item = next((m for m in sent_mails if "重试发送测试" in m.get("subject", "")), None)
+    if item and item.get("smtpStatus") == "failed" and "认证" in (item.get("smtpError") or ""):
+        ok("失败邮件带状态与原因", str(item.get("smtpError"))[:40])
+    else:
+        fail("失败邮件状态", json.dumps(item or {}, ensure_ascii=False)[:200])
+
+    smtp_state["reject_auth"] = False
+    smtp_state["messages"].clear()
+    retried = agent.rpc("mail.retrySend", {"id": (item or {}).get("id", "")})
+    if retried.get("requeued") == 1:
+        ok("重试重新入队")
+    else:
+        fail("重试入队", json.dumps(retried, ensure_ascii=False))
+
+    captured = wait_until(lambda: smtp_state["messages"], 25)
+    if captured:
+        ok("重试后 SMTP 收到邮件", f"{len(captured[0])} 字节")
+    else:
+        fail("重试后 SMTP 收到邮件", "25 秒内没有收到")
+
+    wait_until(lambda: agent.rpc("ui.state").get("failedSends") == 0, 20)
+    if agent.rpc("ui.state").get("failedSends") == 0:
+        ok("成功后 failedSends 归零")
+    else:
+        fail("成功后 failedSends", "没有归零")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", default=None)
     parser.add_argument("--app", default=None)
     parser.add_argument("--cli", default=None)
     parser.add_argument("--keep", action="store_true", help="保留临时数据目录，便于排查")
+    parser.add_argument("--scenario", choices=["happy", "smtp-auth-fail"], default="happy",
+                        help="happy=收信+发信全链路；smtp-auth-fail=认证失败后修复并重试")
     args = parser.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -298,7 +447,7 @@ def main():
             return 2
 
     imap_state = {"mailboxes": MAILS, "commands": [], "store": []}
-    smtp_state = {"commands": [], "rcpt": [], "messages": []}
+    smtp_state = {"commands": [], "rcpt": [], "messages": [], "reject_auth": False}
     imap_server = start_server(ImapHandler, imap_state)
     smtp_server = start_server(SmtpHandler, smtp_state)
     imap_port = imap_server.server_address[1]
@@ -317,8 +466,9 @@ def main():
         env.setdefault("QT_QPA_PLATFORM", "offscreen")
         env.setdefault("QT_QUICK_BACKEND", "software")
 
-    print(f"[e2e] 启动应用：{app}")
-    proc = subprocess.Popen([app, "--data-dir", data_dir],
+    log_path = os.path.join(work, "dearline.log")
+    print(f"[e2e] 启动应用：{app}（日志 {log_path}）")
+    proc = subprocess.Popen([app, "--data-dir", data_dir, "--log", log_path],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True)
     agent = Agent(cli, env, runtime_dir)
@@ -341,101 +491,10 @@ def main():
         })
         ok("写入 IMAP/SMTP 配置")
 
-        agent.rpc("account.mailSync", {"id": account_id})
-        wait_until(lambda: agent.rpc("ui.state").get("mailSyncing") is False, 30)
-        state = agent.rpc("ui.state")
-        if state.get("mailSyncing"):
-            fail("IMAP 同步结束", "30 秒内仍未结束")
+        if args.scenario == "smtp-auth-fail":
+            check_smtp_retry(agent, smtp_state)
         else:
-            ok("IMAP 同步结束")
-
-        listed = agent.rpc("mail.list", {"folder": "inbox"})
-        mails = listed.get("mails") or listed.get("items") or []
-        subjects = [m.get("subject", "") for m in mails]
-        if len(mails) == 2:
-            ok("收件箱收到 2 封", "、".join(subjects))
-        else:
-            fail("收件箱数量", f"期望 2，实际 {len(mails)}：{subjects}")
-        if any("本地 E2E 测试邮件" in s for s in subjects) and any("未读的 E2E 邮件" in s for s in subjects):
-            ok("主题 MIME 解码正确")
-        else:
-            fail("主题解码", str(subjects))
-
-        unread = agent.rpc("mail.list", {"folder": "inbox", "unread": True})
-        unread_mails = unread.get("mails") or []
-        if len(unread_mails) == 1 and "未读" in unread_mails[0].get("subject", ""):
-            ok("FLAGS 未读解析正确")
-        else:
-            fail("未读解析", f"未读 {len(unread_mails)} 封")
-
-        unread_id = unread_mails[0]["id"] if unread_mails else None
-        if unread_id:
-            imap_state["store"].clear()
-            agent.rpc("mail.markRead", {"ids": [unread_id], "read": True})
-            stored = wait_until(lambda: imap_state["store"], 20)
-            if stored and any("+FLAGS" in entry[1] for entry in stored):
-                ok("已读状态回写服务器", str(stored[:2]))
-            else:
-                fail("已读回写", f"没有收到 UID STORE：{imap_state['store']}")
-
-        read_id = next((m["id"] for m in mails if "本地 E2E 测试邮件" in m.get("subject", "")), None)
-        got = agent.rpc("mail.get", {"id": read_id})
-        body_text = json.dumps(got, ensure_ascii=False)
-        if "第一封邮件" in body_text:
-            ok("正文解码入库正确")
-        else:
-            fail("正文解码", body_text[:200])
-
-        sent = agent.rpc("mail.send", {"to": ["dest@example.com"],
-                                       "subject": "E2E 发信测试",
-                                       "body": "本地 SMTP 端到端测试正文。"})
-        ok("mail.send 已入发件箱", str(sent.get("id", sent))[:60])
-
-        captured = wait_until(lambda: smtp_state["messages"], 25)
-        if captured:
-            raw = captured[0]
-            ok("SMTP 收到邮件", f"{len(raw)} 字节")
-            if "dest@example.com" in " ".join(smtp_state["rcpt"]):
-                ok("RCPT TO 正确")
-            else:
-                fail("RCPT TO", str(smtp_state["rcpt"]))
-            parsed = BytesParser(policy=policy.default).parsebytes(raw)
-            if parsed["Subject"] == "E2E 发信测试":
-                ok("SMTP 主题编码正确")
-            else:
-                fail("SMTP 主题", str(parsed["Subject"]))
-            if parsed["From"] and "test@example.com" in str(parsed["From"]):
-                ok("SMTP 发件人正确")
-            else:
-                fail("SMTP 发件人", str(parsed["From"]))
-            try:
-                body = parsed.get_content()
-            except Exception:  # noqa: BLE001
-                body = ""
-            if "本地 SMTP 端到端测试正文" in body:
-                ok("SMTP 正文编码正确")
-            else:
-                fail("SMTP 正文", body[:120])
-        else:
-            fail("SMTP 收到邮件", "25 秒内没有收到")
-
-        wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 20)
-        pending = agent.rpc("ui.state").get("pendingOutbox")
-        if pending == 0:
-            ok("发件箱已清空")
-        else:
-            fail("发件箱", f"仍有 {pending} 封待发")
-
-        sent_list = agent.rpc("mail.list", {"folder": "sent"})
-        sent_mails = sent_list.get("mails") or []
-        if any("E2E 发信测试" in m.get("subject", "") for m in sent_mails):
-            ok("已发送文件夹里有这封信")
-        else:
-            fail("已发送文件夹", str([m.get("subject") for m in sent_mails]))
-
-        print("[e2e] IMAP 命令序列：")
-        for cmd in imap_state["commands"][:12]:
-            print("        " + cmd)
+            check_happy(agent, imap_state, smtp_state, account_id)
         print("[e2e] SMTP 命令序列：")
         for cmd in smtp_state["commands"][:10]:
             print("        " + cmd)

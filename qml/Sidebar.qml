@@ -230,6 +230,7 @@ Rectangle {
                 icon: modelData.icon
                 label: modelData.name
                 badge: modelData.badge
+                alert: modelData.id === "sent" && app.failedSends > 0
                 selected: store.folder === modelData.id
                 onClicked: app.setFolder(modelData.id)
             }

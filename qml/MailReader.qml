@@ -155,6 +155,63 @@ Rectangle {
             width: root.width - 60
             spacing: 0
 
+            // 发送失败提示：直接在这里重试，不用再去翻「已发送」。
+            Rectangle {
+                id: sendFailBanner
+                visible: (root.mail.smtpStatus || "") === "failed"
+                width: parent.width
+                height: visible ? 48 : 0
+                radius: 8
+                color: "#FDF0EE"
+                border.width: 1
+                border.color: "#F2CCC7"
+
+                Text {
+                    x: 14
+                    width: parent.width - 150
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "发送失败：" + ((root.mail.smtpError || "").length > 0 ? root.mail.smtpError : "未知原因")
+                    color: "#B42318"
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 80
+                    height: 28
+                    radius: 8
+                    color: sendFailRetryMouse.containsMouse ? "#FBE3DF" : "white"
+                    border.width: 1
+                    border.color: "#E7B4AC"
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "重试发送"
+                        color: "#B42318"
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                    }
+
+                    MouseArea {
+                        id: sendFailRetryMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: app.retrySend(root.mail.id)
+                    }
+                }
+            }
+
+            Item {
+                width: 1
+                height: sendFailBanner.visible ? 16 : 0
+            }
+
             Row {
                 id: subjectRow
                 spacing: 18

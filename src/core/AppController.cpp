@@ -1011,6 +1011,36 @@ bool AppController::smtpSending() const
     return m_outbox && m_outbox->busy();
 }
 
+int AppController::failedSends() const
+{
+    return m_store->failedOutboxCount();
+}
+
+void AppController::retryFailedSends()
+{
+    const int failed = failedSends();
+    if (failed == 0) {
+        showToast(QStringLiteral("没有发送失败的邮件"), false);
+        return;
+    }
+    const int requeued = m_store->retryOutbox();
+    if (requeued == 0) {
+        showToast(QStringLiteral("没有可以重试的邮件"), false);
+        return;
+    }
+    emit smtpChanged();
+    showToast(QStringLiteral("正在重新发送 %1 封邮件").arg(requeued), false);
+}
+
+bool AppController::retrySend(const QString &id)
+{
+    if (m_store->retryOutbox(id) == 0)
+        return false;
+    emit smtpChanged();
+    showToast(QStringLiteral("正在重新发送…"), false);
+    return true;
+}
+
 bool AppController::mailSyncing() const
 {
     return m_mailSync && m_mailSync->busy();

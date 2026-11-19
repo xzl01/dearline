@@ -932,6 +932,53 @@ bool MailStore::setSmtpResult(const QString &id, const QString &status, const QS
     return true;
 }
 
+QVariantList MailStore::failedOutbox() const
+{
+    QVariantList out;
+    for (const Mail &m : m_mails) {
+        if (m.smtpStatus == QStringLiteral("failed") && m.accountId == m_currentAccountId)
+            out << mail(m.id);
+    }
+    return out;
+}
+
+int MailStore::failedOutboxCount(const QString &accountId) const
+{
+    const QString target = accountId.isEmpty() ? m_currentAccountId : accountId;
+    int count = 0;
+    for (const Mail &m : m_mails) {
+        if (m.smtpStatus == QStringLiteral("failed") && m.accountId == target)
+            ++count;
+    }
+    return count;
+}
+
+int MailStore::retryOutbox(const QString &id)
+{
+    int requeued = 0;
+    // 必须改 m_mails 里的对象本身：pendingOutbox()/failedOutboxCount() 读的是内存，
+    // 只写数据库不会让发件箱看到排队状态。
+    for (Mail &m : m_mails) {
+        if (!id.isEmpty() && m.id != id)
+            continue;
+        if (m.smtpStatus != QStringLiteral("failed"))
+            continue;
+        m.smtpStatus = QStringLiteral("pending");
+        m.smtpError.clear();
+        saveMail(m);
+        emit mailUpdated(m.id);
+        ++requeued;
+        if (!id.isEmpty())
+            break;
+    }
+    if (requeued == 0)
+        return 0;
+    rebuild();
+    notifyCounts();
+    emit outboxQueued(); // 让 OutboxService 立刻重发，不用等下一次触发
+    return requeued;
+}
+
 QVariantList MailStore::syncTasks(const QString &accountId) const
 {
     QVariantList out;

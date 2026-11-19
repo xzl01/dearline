@@ -291,6 +291,8 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"), true)},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文（纯文本）"), true)},
                                       {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件：[{name,mime,size,path}] 或文件路径数组"))}}));
+    methods.append(method(QStringLiteral("mail.retrySend"), QStringLiteral("重新发送失败或待发的邮件（id 省略则全部）"),
+                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id，可省略"))}}));
     methods.append(method(QStringLiteral("mail.reply"), QStringLiteral("回复邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("原邮件 id"), true)},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("回复正文"), true)},
@@ -618,6 +620,11 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const bool changed = m_store->star(ids, starred, QStringLiteral("agent"));
         return ok(QJsonObject{{QStringLiteral("changed"), changed}, {QStringLiteral("starred"), starred}});
     }
+    if (methodName == QStringLiteral("mail.retrySend")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        const int requeued = m_store->retryOutbox(id);
+        return ok(QJsonObject{{QStringLiteral("requeued"), requeued}});
+    }
     if (methodName == QStringLiteral("mail.markRead")) {
         const QStringList ids = idsParam(params);
         const bool read = params.value(QStringLiteral("read")).toBool(true);
@@ -909,6 +916,7 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             {QStringLiteral("accounts"), QJsonArray::fromVariantList(m_store->accountList())},
             {QStringLiteral("mailSyncing"), m_app->mailSyncing()},
             {QStringLiteral("mailAutoSync"), m_app->mailAutoSync()},
+            {QStringLiteral("failedSends"), m_store->failedOutboxCount()},
             {QStringLiteral("smtpSending"), m_app->smtpSending()},
             {QStringLiteral("pendingOutbox"), int(m_store->pendingOutbox().size())},
             {QStringLiteral("folders"), folders},

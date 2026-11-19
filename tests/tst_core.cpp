@@ -118,6 +118,59 @@ private slots:
         QVERIFY(spy2.first().at(1).toString().contains(QStringLiteral("IMAP 失败")));
     }
 
+    void outboxRetry()
+    {
+        // 单独开一个 store：避免 AppController 的自动发件箱真的去连网络。
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MailStore store;
+        QString error;
+        QVERIFY2(store.open(dir.path(), &error), qPrintable(error));
+
+        const QString accountId = store.createAccount(QStringLiteral("发送测试"),
+                                                      QStringLiteral("sender@example.com"), QString());
+        QVERIFY(!accountId.isEmpty());
+        QVERIFY(store.updateAccount(accountId, QVariantMap{
+            {QStringLiteral("smtpHost"), QStringLiteral("smtp.example.com")},
+            {QStringLiteral("smtpPort"), 465},
+            {QStringLiteral("smtpSecurity"), QStringLiteral("ssl")},
+            {QStringLiteral("username"), QStringLiteral("sender@example.com")},
+            {QStringLiteral("password"), QStringLiteral("secret")},
+        }));
+
+        const QString id = store.send({QStringLiteral("dest@example.com")},
+                                      QStringLiteral("会失败的邮件"), QStringLiteral("正文"),
+                                      QStringLiteral("test"));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(store.pendingOutbox().size(), 1);
+        QCOMPARE(store.failedOutboxCount(), 0);
+
+        QVERIFY(store.setSmtpResult(id, QStringLiteral("failed"),
+                                    QStringLiteral("认证失败：请检查用户名与密码")));
+        QCOMPARE(store.pendingOutbox().size(), 0);
+        QCOMPARE(store.failedOutboxCount(), 1);
+        QCOMPARE(store.failedOutbox().size(), 1);
+        QCOMPARE(store.mail(id).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("failed"));
+        QVERIFY(store.mail(id).value(QStringLiteral("smtpError")).toString()
+                    .contains(QStringLiteral("认证失败")));
+
+        // 重试后回到待发队列、错误清空，并通知发件箱立刻重发。
+        QSignalSpy queued(&store, &MailStore::outboxQueued);
+        QCOMPARE(store.retryOutbox(id), 1);
+        QCOMPARE(queued.count(), 1);
+        QCOMPARE(store.pendingOutbox().size(), 1);
+        QCOMPARE(store.failedOutboxCount(), 0);
+        QCOMPARE(store.mail(id).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("pending"));
+        QVERIFY(store.mail(id).value(QStringLiteral("smtpError")).toString().isEmpty());
+
+        // 已在队列里的邮件重复重试不会再次入队；已发送的也不会。
+        QCOMPARE(store.retryOutbox(id), 0);
+        QVERIFY(store.setSmtpResult(id, QStringLiteral("sent")));
+        QCOMPARE(store.retryOutbox(), 0);
+    }
+
     void remoteUpsertMergesBatch()
     {
         const QString accountId = m_store->createAccount(QStringLiteral("网络"),
