@@ -5,6 +5,7 @@
 
 #include <QCommandLineParser>
 #include <QDir>
+#include <QScreen>
 #include <QElapsedTimer>
 
 #ifdef Q_OS_MACOS
@@ -222,6 +223,31 @@ int main(int argc, char *argv[])
         }
     }
 
+    else {
+        // 记住上次的窗口大小与位置；没有记录就用 QML 里的默认尺寸。
+        const int savedW = store.meta(QStringLiteral("windowWidth")).toInt();
+        const int savedH = store.meta(QStringLiteral("windowHeight")).toInt();
+        const int savedX = store.meta(QStringLiteral("windowX")).toInt();
+        const int savedY = store.meta(QStringLiteral("windowY")).toInt();
+        if (savedW >= 800 && savedH >= 600) {
+            window->setWidth(savedW);
+            window->setHeight(savedH);
+        }
+        if ((savedX != 0 || savedY != 0) && window->screen()) {
+            const QRect avail = window->screen()->availableGeometry();
+            const QPoint pos(savedX, savedY);
+            if (avail.adjusted(-40, -40, 40, 40).contains(pos))
+                window->setPosition(pos);
+        }
+    }
+
+    // 退出时把当前窗口几何写回数据目录，下次启动恢复。
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&store, window]() {
+        store.setMeta(QStringLiteral("windowWidth"), QString::number(window->width()));
+        store.setMeta(QStringLiteral("windowHeight"), QString::number(window->height()));
+        store.setMeta(QStringLiteral("windowX"), QString::number(window->x()));
+        store.setMeta(QStringLiteral("windowY"), QString::number(window->y()));
+    });
     if (parser.isSet(stateOpt) && screenshotMode) {
         const QString path = parser.value(stateOpt);
         QTimer::singleShot(300, &app, [&controller, &store, path]() {

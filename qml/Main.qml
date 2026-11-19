@@ -7,8 +7,8 @@ Window {
 
     width: 1750
     height: 899
-    minimumWidth: 1400
-    minimumHeight: 760
+    minimumWidth: 1180
+    minimumHeight: 700
     visible: true
     title: "见信"
     color: theme.windowBg

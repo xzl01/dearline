@@ -55,7 +55,8 @@ Rectangle {
 
     SmoothRect {
         id: searchBox
-        width: 790
+        // 窄窗口时收缩，避免和右侧齿轮/头像重叠。
+        width: Math.min(790, Math.max(320, parent.width - 640))
         height: 48
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: 80

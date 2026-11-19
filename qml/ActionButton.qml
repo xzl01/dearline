@@ -7,6 +7,8 @@ Item {
     property string icon: "archive"
     property string text: ""
     property string trailingIcon: ""
+    // 窄窗口下只显示图标，避免工具栏挤出阅读区。
+    property bool compact: false
     // 不重复声明 enabled：沿用 Item.enabled，禁用时子项也不再接收鼠标事件。
     signal clicked()
 
@@ -33,6 +35,7 @@ Item {
             strokeWidth: 1.7
         }
         Text {
+            visible: !root.compact
             text: root.text
             font.family: root.theme ? root.theme.fontFamily : "Noto Sans CJK SC"
             font.pixelSize: 16

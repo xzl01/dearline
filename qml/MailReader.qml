@@ -28,6 +28,7 @@ Rectangle {
                 theme: root.theme
                 icon: "archive"
                 text: "归档"
+                compact: root.width < 640
                 enabled: app.hasSelection && app.folder !== "trash"
                 onClicked: app.archiveSelected()
             }
@@ -35,6 +36,7 @@ Rectangle {
                 theme: root.theme
                 icon: "mail"
                 text: "标为未读"
+                compact: root.width < 640
                 enabled: app.hasSelection && app.folder !== "trash"
                 onClicked: app.markUnreadSelected()
             }
@@ -44,6 +46,7 @@ Rectangle {
                 icon: "folder"
                 text: "移动到"
                 trailingIcon: "chevron-down"
+                compact: root.width < 640
                 enabled: app.hasSelection && app.folder !== "trash"
                 onClicked: moveMenu.showAt(moveButton)
             }
