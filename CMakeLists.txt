@@ -20,6 +20,8 @@ add_library(dearline_core STATIC
     src/core/MailListModel.cpp
     src/core/MailStore.h
     src/core/MailStore.cpp
+    src/core/SearchQuery.h
+    src/core/SearchQuery.cpp
     src/core/SeedData.h
     src/core/SeedData.cpp
     src/core/AppController.h

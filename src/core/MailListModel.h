@@ -3,6 +3,7 @@
 #include "core/MailTypes.h"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QVector>
 
 namespace Dearline {
@@ -25,9 +26,18 @@ public:
         StarredRole,
         AttachmentRole,
         FolderRole,
-        LabelsRole
+        LabelsRole,
+        ThreadCountRole,
+        ThreadUnreadRole
     };
     Q_ENUM(Role)
+
+    struct Row {
+        Mail mail;
+        int threadCount = 1;
+        int threadUnread = 0;
+        QStringList threadIds;
+    };
 
     explicit MailListModel(QObject *parent = nullptr);
 
@@ -35,8 +45,8 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-    int count() const { return int(m_mails.size()); }
-    void setMails(const QVector<Mail> &mails);
+    int count() const { return int(m_rows.size()); }
+    void setRows(const QVector<Row> &rows, const QHash<QString, QString> &labelNames);
     Q_INVOKABLE QVariantMap at(int row) const;
     Q_INVOKABLE QString idAt(int row) const;
     Q_INVOKABLE int indexOf(const QString &id) const;
@@ -45,7 +55,8 @@ signals:
     void countChanged();
 
 private:
-    QVector<Mail> m_mails;
+    QVector<Row> m_rows;
+    QHash<QString, QString> m_labelNames;
 };
 
 } // namespace Dearline

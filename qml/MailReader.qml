@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 
 Rectangle {
     id: root
@@ -167,6 +168,64 @@ Rectangle {
                 }
             }
 
+            Item {
+                width: parent.width
+                height: app.threaded && app.threadMails.length > 1 ? 42 : 0
+                visible: height > 0
+
+                Flickable {
+                    width: parent.width
+                    height: 30
+                    contentWidth: threadRow.width
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Row {
+                        id: threadRow
+                        spacing: 8
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "会话 " + app.threadMails.length + " 封"
+                            color: root.theme.textMuted
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+
+                        Repeater {
+                            model: app.threadMails
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: Math.min(150, label.implicitWidth + 26)
+                                height: 28
+                                radius: 8
+                                color: modelData.selected ? root.theme.brandSoft
+                                                          : (threadMouse.containsMouse ? "#EEF2F9" : "#F4F6FA")
+
+                                Text {
+                                    id: label
+                                    anchors.centerIn: parent
+                                    width: parent.width - 20
+                                    text: modelData.fromName + " · " + modelData.dateLabel
+                                    color: modelData.selected ? root.theme.brandText : root.theme.textSecondary
+                                    font.family: root.theme.fontFamily
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+
+                                MouseArea {
+                                    id: threadMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: app.selectMail(modelData.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Item { width: 1; height: 26 }
 
             Item {
@@ -277,7 +336,10 @@ Rectangle {
                     model: root.mail.attachments !== undefined ? root.mail.attachments : []
                     delegate: AttachmentCard {
                         required property var modelData
+                        required property int index
                         theme: root.theme
+                        mailId: root.mail.id || ""
+                        attachmentIndex: index
                         fileName: modelData.name
                         fileSize: modelData.sizeLabel
                     }
@@ -382,10 +444,23 @@ Rectangle {
         parent: root
         theme: root.theme
         items: [
+            { label: "回复全部", action: function() { app.replyAllSelected() } },
             { label: "标为未读", action: function() { app.markUnreadSelected() } },
             { label: "标为已读", action: function() { if (app.selectedId) store.markRead([app.selectedId], true) } },
+            { label: "标签…", action: function() { app.openLabels() } },
+            { label: "查看原文", action: function() { app.openSource() } },
+            { label: "导出为 .eml", action: function() { saveDialog.open() } },
             { label: "移至垃圾邮件", action: function() { app.moveSelected("trash") } },
             { label: "Agent 活动", action: function() { app.toggleAgentPanel() } }
         ]
+    }
+
+    FileDialog {
+        id: saveDialog
+        title: "导出邮件"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "eml"
+        nameFilters: ["邮件 (*.eml)"]
+        onAccepted: app.exportSource(selectedFile)
     }
 }

@@ -104,6 +104,13 @@ QVector<Mail> buildSeed()
         m.folder = QStringLiteral("inbox");
         m.avatar = QStringLiteral("WJ");
         m.starred = true;
+        {
+            Attachment spec;
+            spec.name = QStringLiteral("品牌视觉规范.pdf");
+            spec.mime = QStringLiteral("application/pdf");
+            spec.size = 2457600;
+            m.attachments = {spec};
+        }
         mails << m;
     }
     {
@@ -294,6 +301,40 @@ QVector<Mail> buildSeed()
         m.date = at(5, 10, 12);
         m.folder = QStringLiteral("inbox");
         m.avatar = QStringLiteral("WJ");
+        mails << m;
+    }
+
+    {
+        Mail m;
+        m.id = QStringLiteral("m-1016");
+        m.threadId = QStringLiteral("t-1001");
+        m.fromName = QStringLiteral("林激");
+        m.fromEmail = QStringLiteral("lin.ji@xindong.design");
+        m.to = {QStringLiteral("我 <me@dearline.app>")};
+        m.subject = QStringLiteral("Re: 本周设计评审");
+        m.body = QStringLiteral(
+            "补充一下议程：\n\n"
+            "1. 登录流程走查\n"
+            "2. 收件箱的信息层级\n"
+            "3. 附件与标签的交互\n\n"
+            "周五见。\n\n林激");
+        m.date = at(3, 8, 0);
+        m.folder = QStringLiteral("inbox");
+        m.avatar = QStringLiteral("LC");
+        mails << m;
+    }
+    {
+        Mail m;
+        m.id = QStringLiteral("m-1017");
+        m.threadId = QStringLiteral("t-1005");
+        m.fromName = QStringLiteral("陈妍");
+        m.fromEmail = QStringLiteral("chen.yan@xindong.design");
+        m.to = {QStringLiteral("我 <me@dearline.app>")};
+        m.subject = QStringLiteral("Re: 下周同步会议");
+        m.body = QStringLiteral("会议链接已经发到日历，请查收。\n\n陈妍");
+        m.date = at(3, 9, 40);
+        m.folder = QStringLiteral("inbox");
+        m.avatar = QStringLiteral("CY");
         mails << m;
     }
 

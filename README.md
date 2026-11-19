@@ -6,9 +6,14 @@
 
 ## 特性
 
-- **三栏邮件界面**：侧边栏（文件夹 / 标签 / 写邮件）、邮件列表（全部 / 未读）、阅读器（归档、标为未读、移动、删除、星标、回复、转发、附件）。
-- **真实交互**：文件夹切换、未读筛选、全局搜索、写邮件 / 草稿、回复 / 转发、归档 / 删除 / 移动、撤销、通知提示、键盘快捷键。
-- **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件）。
+- **三栏邮件界面**：侧边栏（文件夹 / 标签 / 写邮件）、邮件列表（全部 / 未读）、阅读器（归档、标为未读、移动、删除、星标、回复 / 回复全部、转发、附件）。
+- **真实交互**：文件夹切换、未读筛选、全局搜索、写邮件 / 草稿续写、归档 / 删除 / 移动、撤销、通知提示、键盘快捷键。
+- **会话聚合**：按 `threadId` 分组，列表显示「N 封」，阅读器内可在会话成员间切换；支持日期 / 发件人 / 主题排序。
+- **标签体系**：自定义标签的新建、删除、勾选，侧栏动态出现；支持 `label:` 搜索。
+- **搜索语法**：`from:`、`to:`、`subject:`、`body:`、`has:attachment`、`is:unread`、`is:starred`、`label:`、`folder:`，支持引号短语。
+- **写信助手**：签名自动插入、添加 / 移除附件、忘记附件提醒、草稿续写（发送后转为已发送）。
+- **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
+- **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
 - **Agent 原生支持**：
   - 本地 JSON-RPC 2.0（Unix socket），带能力发现（`system.capabilities`）；
   - `dearline-cli` 命令行；
@@ -80,6 +85,11 @@ ctest --test-dir build --output-on-failure
 ./build/dearline-cli archive m-1002  # 归档
 ./build/dearline-cli undo            # 撤销
 ./build/dearline-cli activity        # 最近操作
+./build/dearline-cli labels          # 标签与计数
+./build/dearline-cli thread m-1001   # 同一会话
+./build/dearline-cli view --threaded # 切换会话聚合
+./build/dearline-cli source m-1001   # 原始邮件
+./build/dearline-cli export m-1001 /tmp/m1001.eml
 ./build/dearline-cli rpc ui.screenshot '{"path":"/tmp/ui.png"}'  # 截屏
 ```
 
@@ -105,9 +115,18 @@ MCP（stdio）配置示例：
 | `e` | 归档当前邮件 |
 | `Delete` | 删除当前邮件 |
 | `s` | 加/取消星标 |
-| `r` / `f` | 回复 / 转发 |
+| `r` / `a` / `f` | 回复 / 回复全部 / 转发 |
+| `t` | 会话聚合开关 |
 | `⌘/Ctrl + Shift + A` | Agent 活动面板 |
 | `Esc` | 清空搜索 / 关闭浮层 |
+
+## 本轮功能完善（对照 KMail）
+
+![会话聚合](docs/screenshots/threaded.png)
+
+![标签管理](docs/screenshots/labels.png)
+
+本轮对照 KMail 补齐了会话聚合、排序、自定义标签、搜索语法、签名、附件、草稿续写、回复全部、原文 / 导出；详细差距与后续计划见 [docs/kmail-gap.md](docs/kmail-gap.md)。
 
 ## 目录结构
 
@@ -133,5 +152,6 @@ scripts/     离屏渲染 / Agent 演示脚本
 ## 已知限制
 
 - 演示版使用本地邮箱，不包含 IMAP/SMTP；数据模型与 API 已为接入真实邮箱预留。
-- 附件只保存元数据，不下载/预览文件内容。
+- 附件可添加、移除并随信保存元数据；已有本地文件可打开，但没有拖放、预览与图片压缩。
+- 签名为全局单份；多身份、过滤规则、地址簿、打印、通知尚未实现（见 [docs/kmail-gap.md](docs/kmail-gap.md)）。
 - Agent 活动日志在应用会话内保存（撤销栈同样），重启后清空。

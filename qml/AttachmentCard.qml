@@ -6,6 +6,8 @@ Rectangle {
     property var theme
     property string fileName: ""
     property string fileSize: ""
+    property string mailId: ""
+    property int attachmentIndex: 0
 
     width: 445
     height: 86
@@ -56,6 +58,6 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: app.showToast("附件预览即将上线", false)
+        onClicked: app.openAttachment(root.mailId, root.attachmentIndex)
     }
 }

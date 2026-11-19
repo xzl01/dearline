@@ -136,6 +136,19 @@ QJsonObject toolList()
                       schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("邮件 id"))}},
                              QJsonArray{QStringLiteral("id")})));
     tools.append(tool(QStringLiteral("get_state"), QStringLiteral("读取界面当前状态"), schema({})));
+    tools.append(tool(QStringLiteral("list_labels"), QStringLiteral("列出标签及使用数量"), schema({})));
+    tools.append(tool(QStringLiteral("create_label"), QStringLiteral("新建标签"),
+                      schema(QJsonObject{{QStringLiteral("name"), prop(QStringLiteral("string"), QStringLiteral("标签名称"))}},
+                             QJsonArray{QStringLiteral("name")})));
+    tools.append(tool(QStringLiteral("thread"), QStringLiteral("读取同一会话的全部邮件"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("邮件 id"))}},
+                             QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("get_source"), QStringLiteral("读取原始邮件（头信息 + 正文）"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("邮件 id"))}},
+                             QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("set_signature"), QStringLiteral("设置邮件签名"),
+                      schema(QJsonObject{{QStringLiteral("signature"), prop(QStringLiteral("string"), QStringLiteral("新签名"))}},
+                             QJsonArray{QStringLiteral("signature")})));
     tools.append(tool(QStringLiteral("screenshot"), QStringLiteral("截取当前界面，返回图片路径"),
                       schema(QJsonObject{{QStringLiteral("path"), prop(QStringLiteral("string"), QStringLiteral("保存路径，省略则写入运行时目录"))}})));
     tools.append(tool(QStringLiteral("open_compose"), QStringLiteral("打开写邮件窗口并预填"),
@@ -168,6 +181,11 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         {"label_mail", "mail.label"},
         {"select_mail", "ui.select"},
         {"get_state", "ui.state"},
+        {"list_labels", "label.list"},
+        {"create_label", "label.create"},
+        {"thread", "mail.thread"},
+        {"get_source", "mail.source"},
+        {"set_signature", "settings.set"},
         {"screenshot", "ui.screenshot"},
         {"open_compose", "ui.compose"},
         {"undo", "undo"},

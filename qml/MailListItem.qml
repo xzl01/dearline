@@ -13,6 +13,7 @@ Item {
     property bool unread: false
     property bool starred: false
     property bool hasAttachment: false
+    property int threadCount: 1
     property bool selected: false
     signal clicked()
 
@@ -80,7 +81,7 @@ Item {
     Text {
         x: 95
         y: 41
-        width: parent.width - 95 - 22
+        width: parent.width - 95 - 22 - (root.threadCount > 1 ? 46 : 0)
         text: root.subject
         color: root.theme.text
         font.family: root.theme.fontFamily
@@ -88,6 +89,26 @@ Item {
         font.weight: Font.DemiBold
         elide: Text.ElideRight
         maximumLineCount: 1
+    }
+
+    Rectangle {
+        visible: root.threadCount > 1
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        y: 46
+        width: 40
+        height: 20
+        radius: 6
+        color: root.theme.brandSoft
+
+        Text {
+            anchors.centerIn: parent
+            text: root.threadCount + " 封"
+            color: root.theme.brandText
+            font.family: root.theme.fontFamily
+            font.pixelSize: 11
+            font.weight: Font.Medium
+        }
     }
 
     Text {

@@ -67,8 +67,11 @@
 | `folder.list` | — | 文件夹/标签、计数、未读数 |
 | `mail.list` | `folder`, `unread`, `query`, `limit`, `offset` | 列表（不含正文） |
 | `mail.get` | `id` | 单封邮件（含正文、附件元数据） |
-| `mail.search` | `query`, `limit` | 全局搜索 |
-| `mail.send` | `to`, `subject`, `body` | 发信（写入已发送） |
+| `mail.thread` | `id` | 同一会话的全部邮件 |
+| `mail.source` | `id` | 原始邮件（头信息 + 正文） |
+| `mail.export` | `id`, `path` | 导出 `.eml` |
+| `mail.search` | `query`, `limit` | 全局搜索（支持语法，见下） |
+| `mail.send` | `to`, `subject`, `body`, `attachments` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组 |
 | `mail.reply` | `id`, `body`, `all` | 回复，原邮件会标为已读 |
 | `mail.forward` | `id`, `to`, `body` | 转发 |
 | `mail.archive` | `ids` | 归档 |
@@ -77,13 +80,22 @@
 | `mail.move` | `ids`, `folder` | 移动到 inbox/drafts/sent/archive/trash/spam |
 | `mail.star` | `ids`, `starred` | 星标 |
 | `mail.markRead` | `ids`, `read` | 已读/未读 |
-| `mail.label` | `id`, `label`, `add` | 增删标签（project / subscription） |
-| `draft.save` | `id?`, `to`, `subject`, `body` | 新建或更新草稿 |
-| `ui.state` | — | 当前文件夹、搜索、选中邮件、浮层状态 |
+| `mail.label` | `id`, `label`, `add` | 增删标签（内置或自定义 id） |
+| `label.list` | — | 标签与使用数量 |
+| `label.create` | `name` | 新建标签，返回 `id` |
+| `label.delete` | `id` | 删除标签并从邮件移除 |
+| `draft.save` | `id?`, `to`, `subject`, `body`, `attachments` | 新建或更新草稿 |
+| `settings.get` | — | 签名、会话视图、排序、标签 |
+| `settings.set` | `signature?`, `threaded?`, `sort?` | 修改设置 |
+| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态 |
 | `ui.select` | `id` | 在界面中展示邮件（不标已读） |
 | `ui.folder` | `folder` | 切换文件夹（会清空搜索） |
 | `ui.search` | `query` | 在界面中搜索 |
+| `ui.view` | `threaded?`, `sort?` | 会话聚合与排序（0 日期↓ / 1 日期↑ / 2 发件人 / 3 主题） |
 | `ui.compose` | `to`, `subject`, `body` | 打开写邮件窗口并预填 |
+| `ui.attachCompose` | `path` | 给当前写邮件窗口添加附件 |
+| `ui.openDraft` | `id` | 在写邮件窗口续写草稿 |
+| `ui.labels` | `open` | 打开/关闭标签面板 |
 | `ui.sendCompose` | — | 发送当前写邮件窗口中预填的内容 |
 | `ui.dismiss` | — | 关闭所有浮层 |
 | `ui.agentPanel` | `open` | 打开/关闭 Agent 活动面板 |
@@ -94,7 +106,24 @@
 | `activity.subscribe` | — | 订阅事件通知 |
 | `undo` | — | 撤销最近一次修改 |
 
-`to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。
+`to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。标签 CRUD 不进入撤销栈（活动记录 `undoable=false`），给邮件加/删标签仍可撤销。
+
+### 搜索语法
+
+```text
+from:张璐
+subject:"设计评审"
+has:attachment
+is:unread is:starred
+label:项目
+folder:archive
+```
+
+- 支持 `from:` `to:` `subject:` `body:` `label:` `folder:`
+- `has:attachment`、`is:unread`、`is:read`、`is:starred`
+- 引号包住含空格的短语；剩余文本按全文匹配（主题/正文/发件人/收件人）
+- `label:` 同时接受标签 id 与显示名
+- 搜索默认排除垃圾邮件与已删除；`folder:` 可显式指定
 
 ## CLI 示例
 
@@ -111,6 +140,15 @@ dearline-cli move archive m-1005
 dearline-cli reply m-1001 --body "收到，周五见。"
 dearline-cli send --to a@b.com --subject "Hi" --body "正文，或从 stdin 读入"
 dearline-cli ui-search 设计
+dearline-cli labels
+dearline-cli label-create 待办
+dearline-cli label l-xxxx m-1002
+dearline-cli thread m-1001
+dearline-cli view --threaded --sort 2
+dearline-cli source m-1001
+dearline-cli export m-1001 /tmp/m1001.eml
+dearline-cli draft m-1009
+dearline-cli compose --to a@b.com --subject Hi --attach /tmp/spec.txt
 dearline-cli rpc ui.screenshot '{"path":"/tmp/ui.png"}'
 dearline-cli activity --count 10
 dearline-cli undo
@@ -135,7 +173,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `undo`。
 
 ## Agent 建议流程
 

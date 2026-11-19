@@ -11,14 +11,15 @@ int MailListModel::rowCount(const QModelIndex &parent) const
 {
     if (parent.isValid())
         return 0;
-    return int(m_mails.size());
+    return int(m_rows.size());
 }
 
 QVariant MailListModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_mails.size())
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
         return {};
-    const Mail &m = m_mails.at(index.row());
+    const Row &row = m_rows.at(index.row());
+    const Mail &m = row.mail;
     switch (role) {
     case IdRole: return m.id;
     case AvatarRole: return m.avatarText();
@@ -35,9 +36,11 @@ QVariant MailListModel::data(const QModelIndex &index, int role) const
     case LabelsRole: {
         QStringList names;
         for (const QString &l : m.labels)
-            names << labelDisplayName(l);
+            names << m_labelNames.value(l, l);
         return names;
     }
+    case ThreadCountRole: return row.threadCount;
+    case ThreadUnreadRole: return row.threadUnread;
     default:
         return {};
     }
@@ -59,35 +62,41 @@ QHash<int, QByteArray> MailListModel::roleNames() const
         {AttachmentRole, "hasAttachment"},
         {FolderRole, "folder"},
         {LabelsRole, "labels"},
+        {ThreadCountRole, "threadCount"},
+        {ThreadUnreadRole, "threadUnread"},
     };
 }
 
-void MailListModel::setMails(const QVector<Mail> &mails)
+void MailListModel::setRows(const QVector<Row> &rows, const QHash<QString, QString> &labelNames)
 {
     beginResetModel();
-    m_mails = mails;
+    m_rows = rows;
+    m_labelNames = labelNames;
     endResetModel();
     emit countChanged();
 }
 
 QVariantMap MailListModel::at(int row) const
 {
-    if (row < 0 || row >= m_mails.size())
+    if (row < 0 || row >= m_rows.size())
         return {};
-    return m_mails.at(row).toJson().toVariantMap();
+    QVariantMap map = m_rows.at(row).mail.toJson().toVariantMap();
+    map.insert(QStringLiteral("threadCount"), m_rows.at(row).threadCount);
+    map.insert(QStringLiteral("threadUnread"), m_rows.at(row).threadUnread);
+    return map;
 }
 
 QString MailListModel::idAt(int row) const
 {
-    if (row < 0 || row >= m_mails.size())
+    if (row < 0 || row >= m_rows.size())
         return {};
-    return m_mails.at(row).id;
+    return m_rows.at(row).mail.id;
 }
 
 int MailListModel::indexOf(const QString &id) const
 {
-    for (int i = 0; i < m_mails.size(); ++i) {
-        if (m_mails.at(i).id == id)
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows.at(i).mail.id == id || m_rows.at(i).threadIds.contains(id))
             return i;
     }
     return -1;

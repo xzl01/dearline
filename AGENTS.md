@@ -7,6 +7,7 @@
 1. `README.md` — 功能、构建、运行。
 2. `docs/agent-api.md` — 程序对外的 JSON-RPC / CLI / MCP 契约。
 3. `docs/design.md` — 设计 token、布局尺寸、视觉验收流程。
+4. `docs/kmail-gap.md` — 与 KMail 的功能对照与本轮补齐范围。
 
 ## 铁律
 
@@ -76,7 +77,10 @@ scripts/dev-render.sh /tmp/ui.png main
 - 程序启动后写 `$XDG_RUNTIME_DIR/dearline/agent.json`（socket / pid / dataDir）。
 - 先调 `system.capabilities` 拿到方法、参数和示例，再操作。
 - `ui.select` 只展示邮件，**不**标记已读；需要已读请调 `mail.markRead`。
-- 所有写操作都会记录活动（actor=`agent`），并可通过 `undo` 撤销最近一次。
+- **会话聚合**：threadId 相同的邮件在列表中合并为一行；列表模型带 threadCount/threadUnread，阅读器用 ui.state.threadMails 或 mail.thread 取会话成员。
+- **标签**：内置 project/subscription，自定义标签 id 形如 l-xxxxxxxx；mail.label 接受标签 id，搜索 label: 同时接受 id 与显示名。标签 CRUD 不进入撤销栈。
+- **附件**：mail.send / draft.save 的 attachments 支持元数据数组或路径数组；ui.attachCompose 可给当前写信窗口加附件。
+- 所有邮件写操作都会记录活动（actor=`agent`），并可通过 `undo` 撤销最近一次。
 - `ui.screenshot` 可以把当前窗口写成 PNG，适合做界面自查（不要把它当唯一验收手段）。
 
 ## 目录速查

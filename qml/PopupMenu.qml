@@ -8,7 +8,7 @@ Popup {
     property var items: []
     property var anchorItem: null
 
-    width: 186
+    width: 200
     padding: 6
     modal: false
     focus: true
@@ -46,6 +46,17 @@ Popup {
                     color: modelData.danger ? "#D92D20" : root.theme.text
                     font.family: root.theme.fontFamily
                     font.pixelSize: 14
+                }
+
+                Icon {
+                    visible: modelData.checked === true
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "check"
+                    size: 14
+                    color: root.theme.brand
+                    strokeWidth: 2
                 }
 
                 MouseArea {

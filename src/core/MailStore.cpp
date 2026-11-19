@@ -3,6 +3,8 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSqlError>
@@ -14,15 +16,14 @@ namespace Dearline {
 
 namespace {
 
-bool accepts(const Mail &m, const QString &folder, bool unreadOnly, const QString &query)
+const QString kDefaultSignature = QStringLiteral("-- \n见信团队\nme@dearline.app");
+
+bool accepts(const Mail &m, const QString &folder, bool unreadOnly, const SearchQuery &query)
 {
-    const QString q = query.trimmed();
-    if (!q.isEmpty()) {
-        if (m.folder == QStringLiteral("trash") || m.folder == QStringLiteral("spam"))
-            return false;
-        const QString haystack = m.subject + QLatin1Char('\n') + m.body + QLatin1Char('\n')
-            + m.fromName + QLatin1Char('\n') + m.fromEmail + QLatin1Char('\n') + m.to.join(QLatin1Char(' '));
-        if (!haystack.contains(q, Qt::CaseInsensitive))
+    const bool searching = !query.isEmpty();
+    if (searching) {
+        if (query.folder.isEmpty()
+            && (m.folder == QStringLiteral("trash") || m.folder == QStringLiteral("spam")))
             return false;
     } else if (folder == QStringLiteral("starred")) {
         if (!m.starred || m.folder == QStringLiteral("trash") || m.folder == QStringLiteral("spam"))
@@ -36,7 +37,33 @@ bool accepts(const Mail &m, const QString &folder, bool unreadOnly, const QStrin
     }
     if (unreadOnly && !m.unread)
         return false;
-    return true;
+    return query.matches(m);
+}
+
+bool mailLess(const Mail &a, const Mail &b, int mode)
+{
+    switch (mode) {
+    case 1:
+        if (a.date == b.date)
+            return a.id < b.id;
+        return a.date < b.date;
+    case 2: {
+        const int c = QString::localeAwareCompare(a.fromName, b.fromName);
+        if (c != 0)
+            return c < 0;
+        return a.date > b.date;
+    }
+    case 3: {
+        const int c = QString::localeAwareCompare(a.subject, b.subject);
+        if (c != 0)
+            return c < 0;
+        return a.date > b.date;
+    }
+    default:
+        if (a.date == b.date)
+            return a.id > b.id;
+        return a.date > b.date;
+    }
 }
 
 QString quoteBody(const QString &body)
@@ -48,13 +75,24 @@ QString quoteBody(const QString &body)
     return out.trimmed();
 }
 
-QString subjectWithPrefix(const QString &subject, const QString &prefix, const QStringList &existing)
+QString subjectWithPrefix(const QString &subject, const QString &prefix)
 {
+    const QStringList existing = {QStringLiteral("Re:"), QStringLiteral("Fwd:"), QStringLiteral("Fw:")};
     for (const QString &p : existing) {
         if (subject.startsWith(p, Qt::CaseInsensitive))
             return subject;
     }
     return prefix + QLatin1Char(' ') + subject;
+}
+
+QList<Attachment> cleanAttachments(const QList<Attachment> &attachments)
+{
+    QList<Attachment> out;
+    for (const Attachment &a : attachments) {
+        if (!a.name.trimmed().isEmpty())
+            out << a;
+    }
+    return out;
 }
 
 } // namespace
@@ -63,6 +101,7 @@ MailStore::MailStore(QObject *parent)
     : QObject(parent)
 {
     m_model = new MailListModel(this);
+    m_signature = kDefaultSignature;
 }
 
 MailStore::~MailStore()
@@ -99,7 +138,10 @@ bool MailStore::open(const QString &dataDir, QString *error)
         return false;
     }
     schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)"));
+    schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER DEFAULT 0)"));
 
+    loadLabels();
+    loadSettings();
     loadAll();
     if (m_mails.isEmpty()) {
         m_mails = buildSeed();
@@ -134,6 +176,60 @@ void MailStore::loadAll()
         if (!m.id.isEmpty())
             m_mails << m;
     }
+}
+
+void MailStore::loadLabels()
+{
+    m_labels.clear();
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT id, name FROM labels ORDER BY sort, name")))
+        return;
+    while (query.next())
+        m_labels.append({query.value(0).toString(), query.value(1).toString()});
+
+    if (m_labels.isEmpty()) {
+        const QVector<QPair<QString, QString>> defaults = {
+            {QStringLiteral("project"), QStringLiteral("项目")},
+            {QStringLiteral("subscription"), QStringLiteral("订阅")},
+        };
+        QSqlQuery insert(m_db);
+        insert.prepare(QStringLiteral("INSERT INTO labels (id, name, sort) VALUES (?, ?, ?)"));
+        int sort = 0;
+        for (const auto &label : defaults) {
+            insert.bindValue(0, label.first);
+            insert.bindValue(1, label.second);
+            insert.bindValue(2, sort++);
+            insert.exec();
+            m_labels.append(label);
+        }
+    }
+}
+
+void MailStore::loadSettings()
+{
+    const QString threaded = meta(QStringLiteral("threaded"));
+    m_threaded = threaded == QStringLiteral("1");
+    m_sortMode = meta(QStringLiteral("sort"), QStringLiteral("0")).toInt();
+    m_signature = meta(QStringLiteral("signature"), kDefaultSignature);
+}
+
+QString MailStore::meta(const QString &key, const QString &defaultValue) const
+{
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT value FROM meta WHERE key = ?"));
+    query.addBindValue(key);
+    if (query.exec() && query.next())
+        return query.value(0).toString();
+    return defaultValue;
+}
+
+void MailStore::setMeta(const QString &key, const QString &value)
+{
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)"));
+    query.addBindValue(key);
+    query.addBindValue(value);
+    query.exec();
 }
 
 void MailStore::saveMail(const Mail &mail)
@@ -198,20 +294,98 @@ QString MailStore::newId(const QString &prefix) const
     return id;
 }
 
+QHash<QString, QString> MailStore::labelNames() const
+{
+    QHash<QString, QString> names;
+    for (const auto &label : m_labels)
+        names.insert(label.first, label.second);
+    return names;
+}
+
+SearchQuery MailStore::normalizeQuery(SearchQuery query) const
+{
+    if (query.label.isEmpty())
+        return query;
+    bool isId = false;
+    for (const auto &label : m_labels) {
+        if (label.first == query.label) {
+            isId = true;
+            break;
+        }
+    }
+    if (isId)
+        return query;
+    for (const auto &label : m_labels) {
+        if (label.second.compare(query.label, Qt::CaseInsensitive) == 0) {
+            query.label = label.first;
+            break;
+        }
+    }
+    return query;
+}
+
+QVariantMap MailStore::enrich(QVariantMap map, const Mail &mail) const
+{
+    QStringList names;
+    for (const QString &l : mail.labels)
+        names << labelName(l);
+    map.insert(QStringLiteral("labelNames"), names);
+    map.insert(QStringLiteral("threadId"), mail.threadId.isEmpty() ? mail.id : mail.threadId);
+    return map;
+}
+
 void MailStore::rebuild()
 {
     QVector<Mail> filtered;
     filtered.reserve(m_mails.size());
+    const SearchQuery parsed = normalizeQuery(SearchQuery::parse(m_query));
     for (const Mail &m : m_mails) {
-        if (accepts(m, m_folder, m_unreadOnly, m_query))
+        if (accepts(m, m_folder, m_unreadOnly, parsed))
             filtered << m;
     }
-    std::sort(filtered.begin(), filtered.end(), [](const Mail &a, const Mail &b) {
-        if (a.date == b.date)
-            return a.id > b.id;
-        return a.date > b.date;
-    });
-    m_model->setMails(filtered);
+
+    QVector<MailListModel::Row> rows;
+    if (!m_threaded) {
+        std::sort(filtered.begin(), filtered.end(), [this](const Mail &a, const Mail &b) {
+            return mailLess(a, b, m_sortMode);
+        });
+        for (const Mail &m : filtered) {
+            MailListModel::Row row;
+            row.mail = m;
+            row.threadCount = 1;
+            row.threadUnread = m.unread ? 1 : 0;
+            row.threadIds = {m.id};
+            rows << row;
+        }
+    } else {
+        std::sort(filtered.begin(), filtered.end(), [](const Mail &a, const Mail &b) {
+            return mailLess(a, b, 0);
+        });
+        QHash<QString, int> byThread;
+        for (const Mail &m : filtered) {
+            const QString key = m.threadId.isEmpty() ? m.id : m.threadId;
+            auto it = byThread.find(key);
+            if (it == byThread.end()) {
+                MailListModel::Row row;
+                row.mail = m;
+                row.threadCount = 1;
+                row.threadUnread = m.unread ? 1 : 0;
+                row.threadIds = {m.id};
+                rows << row;
+                byThread.insert(key, int(rows.size()) - 1);
+            } else {
+                MailListModel::Row &row = rows[*it];
+                ++row.threadCount;
+                row.threadUnread += m.unread ? 1 : 0;
+                row.threadIds << m.id;
+            }
+        }
+        std::sort(rows.begin(), rows.end(), [this](const MailListModel::Row &a, const MailListModel::Row &b) {
+            return mailLess(a.mail, b.mail, m_sortMode);
+        });
+    }
+
+    m_model->setRows(rows, labelNames());
     emit changed();
 }
 
@@ -242,12 +416,46 @@ void MailStore::setFilter(const QString &folder, bool unreadOnly, const QString 
     rebuild();
 }
 
+void MailStore::setThreaded(bool threaded)
+{
+    if (m_threaded == threaded)
+        return;
+    m_threaded = threaded;
+    setMeta(QStringLiteral("threaded"), threaded ? QStringLiteral("1") : QStringLiteral("0"));
+    emit viewChanged();
+    rebuild();
+}
+
+void MailStore::setSortMode(int mode)
+{
+    const int clamped = qBound(0, mode, 3);
+    if (m_sortMode == clamped)
+        return;
+    m_sortMode = clamped;
+    setMeta(QStringLiteral("sort"), QString::number(clamped));
+    emit viewChanged();
+    rebuild();
+}
+
+void MailStore::setView(bool threaded, int sortMode)
+{
+    const int clamped = qBound(0, sortMode, 3);
+    if (m_threaded == threaded && m_sortMode == clamped)
+        return;
+    m_threaded = threaded;
+    m_sortMode = clamped;
+    setMeta(QStringLiteral("threaded"), threaded ? QStringLiteral("1") : QStringLiteral("0"));
+    setMeta(QStringLiteral("sort"), QString::number(clamped));
+    emit viewChanged();
+    rebuild();
+}
+
 QString MailStore::listTitle() const
 {
     if (!m_query.trimmed().isEmpty())
         return QStringLiteral("搜索结果");
     if (m_folder.startsWith(QStringLiteral("label:")))
-        return labelDisplayName(m_folder.mid(6));
+        return labelName(m_folder.mid(6));
     return folderDisplayName(m_folder);
 }
 
@@ -271,6 +479,31 @@ int MailStore::inboxUnread() const
     return n;
 }
 
+QString MailStore::labelName(const QString &id) const
+{
+    for (const auto &label : m_labels) {
+        if (label.first == id)
+            return label.second;
+    }
+    return labelDisplayName(id);
+}
+
+QVariantList MailStore::labels() const
+{
+    QVariantList out;
+    for (const auto &label : m_labels) {
+        int count = 0;
+        for (const Mail &m : m_mails) {
+            if (m.labels.contains(label.first))
+                ++count;
+        }
+        out << QVariantMap{{QStringLiteral("id"), label.first},
+                           {QStringLiteral("name"), label.second},
+                           {QStringLiteral("count"), count}};
+    }
+    return out;
+}
+
 QVariantList MailStore::folderList() const
 {
     auto make = [](const QString &id, const QString &name, const QString &icon,
@@ -289,18 +522,12 @@ QVariantList MailStore::folderList() const
     int drafts = 0;
     int sent = 0;
     int archiveCount = 0;
-    int spamUnread = 0;
-    int projectCount = 0;
-    int subscriptionCount = 0;
     for (const Mail &m : m_mails) {
         if (m.starred && m.folder != QStringLiteral("trash") && m.folder != QStringLiteral("spam"))
             ++starred;
         if (m.folder == QStringLiteral("drafts")) ++drafts;
         if (m.folder == QStringLiteral("sent")) ++sent;
         if (m.folder == QStringLiteral("archive")) ++archiveCount;
-        if (m.folder == QStringLiteral("spam") && m.unread) ++spamUnread;
-        if (m.labels.contains(QStringLiteral("project"))) ++projectCount;
-        if (m.labels.contains(QStringLiteral("subscription"))) ++subscriptionCount;
     }
 
     QVariantList list;
@@ -316,31 +543,36 @@ QVariantList MailStore::folderList() const
                  archiveCount, 0, QStringLiteral("folder"));
     list << make(QStringLiteral("spam"), QStringLiteral("垃圾邮件"), QStringLiteral("alert"),
                  0, 0, QStringLiteral("folder"));
-    list << make(QStringLiteral("label:project"), QStringLiteral("项目"), QStringLiteral("folder"),
-                 projectCount, 0, QStringLiteral("label"));
-    list << make(QStringLiteral("label:subscription"), QStringLiteral("订阅"), QStringLiteral("tag"),
-                 subscriptionCount, 0, QStringLiteral("label"));
+
+    for (const auto &label : m_labels) {
+        int count = 0;
+        for (const Mail &m : m_mails) {
+            if (m.labels.contains(label.first))
+                ++count;
+        }
+        list << make(QStringLiteral("label:") + label.first, label.second,
+                     QStringLiteral("folder"), count, 0, QStringLiteral("label"));
+    }
     return list;
 }
 
 QVariantList MailStore::list(const QString &folder, bool unreadOnly, const QString &query,
                              int limit, int offset) const
 {
+    const SearchQuery parsed = normalizeQuery(SearchQuery::parse(query));
     QVector<Mail> filtered;
     for (const Mail &m : m_mails) {
-        if (accepts(m, folder, unreadOnly, query))
+        if (accepts(m, folder, unreadOnly, parsed))
             filtered << m;
     }
     std::sort(filtered.begin(), filtered.end(), [](const Mail &a, const Mail &b) {
-        if (a.date == b.date)
-            return a.id > b.id;
-        return a.date > b.date;
+        return mailLess(a, b, 0);
     });
     QVariantList out;
     for (int i = qMax(0, offset); i < filtered.size(); ++i) {
         if (limit > 0 && out.size() >= limit)
             break;
-        QVariantMap map = filtered.at(i).toJson().toVariantMap();
+        QVariantMap map = enrich(filtered.at(i).toJson().toVariantMap(), filtered.at(i));
         map.remove(QStringLiteral("body"));
         out << map;
     }
@@ -357,9 +589,38 @@ QVariantMap MailStore::mail(const QString &id) const
     const Mail *m = findMail(id);
     if (!m)
         return {};
-    QVariantMap map = m->toJson().toVariantMap();
+    QVariantMap map = enrich(m->toJson().toVariantMap(), *m);
     map.insert(QStringLiteral("toText"), m->to.join(QStringLiteral(", ")));
     return map;
+}
+
+QVariantList MailStore::threadMails(const QString &id) const
+{
+    const Mail *m = findMail(id);
+    if (!m)
+        return {};
+    const QString key = m->threadId.isEmpty() ? m->id : m->threadId;
+    QVector<Mail> messages;
+    for (const Mail &other : m_mails) {
+        const QString otherKey = other.threadId.isEmpty() ? other.id : other.threadId;
+        if (otherKey == key && other.folder != QStringLiteral("trash") && other.folder != QStringLiteral("spam"))
+            messages << other;
+    }
+    std::sort(messages.begin(), messages.end(), [](const Mail &a, const Mail &b) {
+        return a.date < b.date;
+    });
+    QVariantList out;
+    for (const Mail &message : messages) {
+        out << QVariantMap{{QStringLiteral("id"), message.id},
+                           {QStringLiteral("fromName"), message.fromName},
+                           {QStringLiteral("avatar"), message.avatarText()},
+                           {QStringLiteral("subject"), message.subject},
+                           {QStringLiteral("dateLabel"), message.dateLabel()},
+                           {QStringLiteral("folder"), message.folder},
+                           {QStringLiteral("unread"), message.unread},
+                           {QStringLiteral("selected"), message.id == id}};
+    }
+    return out;
 }
 
 bool MailStore::contains(const QString &id) const
@@ -375,7 +636,8 @@ QStringList MailStore::allIds() const
     return ids;
 }
 
-void MailStore::recordActivity(const QString &actor, const QString &action, const QString &summary)
+void MailStore::recordActivity(const QString &actor, const QString &action, const QString &summary,
+                               bool undoable)
 {
     QVariantMap entry;
     entry.insert(QStringLiteral("id"), QStringLiteral("a-%1").arg(++m_activitySeq));
@@ -384,7 +646,7 @@ void MailStore::recordActivity(const QString &actor, const QString &action, cons
     entry.insert(QStringLiteral("actor"), actor);
     entry.insert(QStringLiteral("action"), action);
     entry.insert(QStringLiteral("summary"), summary);
-    entry.insert(QStringLiteral("undoable"), true);
+    entry.insert(QStringLiteral("undoable"), undoable);
     m_activities.prepend(entry);
     while (m_activities.size() > 100)
         m_activities.removeLast();
@@ -617,7 +879,66 @@ bool MailStore::setLabel(const QString &id, const QString &label, bool add, cons
     emit mailUpdated(m->id);
     recordActivity(actor, QStringLiteral("label"),
                    QStringLiteral("%1标签「%2」").arg(add ? QStringLiteral("已添加") : QStringLiteral("已移除"),
-                                               labelDisplayName(label)));
+                                               labelName(label)));
+    return true;
+}
+
+QString MailStore::createLabel(const QString &name, const QString &actor)
+{
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+    for (const auto &label : m_labels) {
+        if (label.second.compare(trimmed, Qt::CaseInsensitive) == 0)
+            return label.first;
+    }
+    const QString id = QStringLiteral("l-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    QSqlQuery insert(m_db);
+    insert.prepare(QStringLiteral("INSERT INTO labels (id, name, sort) VALUES (?, ?, ?)"));
+    insert.addBindValue(id);
+    insert.addBindValue(trimmed);
+    insert.addBindValue(int(m_labels.size()));
+    if (!insert.exec())
+        return {};
+    m_labels.append({id, trimmed});
+    notifyCounts();
+    recordActivity(actor, QStringLiteral("label_create"),
+                   QStringLiteral("新建标签「%1」").arg(trimmed), false);
+    return id;
+}
+
+bool MailStore::deleteLabel(const QString &id, const QString &actor)
+{
+    QString name;
+    for (int i = 0; i < m_labels.size(); ++i) {
+        if (m_labels.at(i).first == id) {
+            name = m_labels.at(i).second;
+            m_labels.removeAt(i);
+            break;
+        }
+    }
+    if (name.isEmpty())
+        return false;
+
+    QSqlQuery remove(m_db);
+    remove.prepare(QStringLiteral("DELETE FROM labels WHERE id = ?"));
+    remove.addBindValue(id);
+    remove.exec();
+
+    for (Mail &m : m_mails) {
+        if (m.labels.removeAll(id) > 0) {
+            saveMail(m);
+            emit mailUpdated(m.id);
+        }
+    }
+    if (m_folder == QStringLiteral("label:") + id) {
+        m_folder = QStringLiteral("inbox");
+        emit filterChanged();
+    }
+    rebuild();
+    notifyCounts();
+    recordActivity(actor, QStringLiteral("label_delete"),
+                   QStringLiteral("删除标签「%1」").arg(name), false);
     return true;
 }
 
@@ -653,8 +974,64 @@ bool MailStore::deleteForever(const QStringList &ids, const QString &actor)
     return true;
 }
 
+QString MailStore::buildSource(const Mail &m) const
+{
+    QString source;
+    source += QStringLiteral("From: %1 <%2>\n").arg(m.fromName, m.fromEmail);
+    source += QStringLiteral("To: %1\n").arg(m.to.join(QStringLiteral(", ")));
+    if (!m.cc.isEmpty())
+        source += QStringLiteral("Cc: %1\n").arg(m.cc.join(QStringLiteral(", ")));
+    source += QStringLiteral("Subject: %1\n").arg(m.subject);
+    source += QStringLiteral("Date: %1\n").arg(m.date.toString(Qt::RFC2822Date));
+    source += QStringLiteral("Message-ID: <%1@dearline.local>\n").arg(m.id);
+    source += QStringLiteral("X-Dearline-Folder: %1\n").arg(m.folder);
+    if (!m.labels.isEmpty()) {
+        QStringList names;
+        for (const QString &l : m.labels)
+            names << labelName(l);
+        source += QStringLiteral("X-Dearline-Labels: %1\n").arg(names.join(QStringLiteral(", ")));
+    }
+    for (const Attachment &a : m.attachments) {
+        source += QStringLiteral("X-Dearline-Attachment: %1 (%2)\n").arg(a.name, a.sizeLabel());
+    }
+    source += QLatin1Char('\n');
+    source += m.body;
+    return source;
+}
+
+QString MailStore::source(const QString &id) const
+{
+    const Mail *m = findMail(id);
+    return m ? buildSource(*m) : QString();
+}
+
+bool MailStore::exportEml(const QString &id, const QString &path, QString *error) const
+{
+    const Mail *m = findMail(id);
+    if (!m) {
+        if (error)
+            *error = QStringLiteral("找不到邮件: %1").arg(id);
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error)
+            *error = QStringLiteral("无法写入: %1").arg(path);
+        return false;
+    }
+    file.write(buildSource(*m).toUtf8());
+    file.close();
+    return true;
+}
+
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
                         const QString &actor, QString *error)
+{
+    return send(to, subject, body, {}, actor, error);
+}
+
+QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
+                        const QList<Attachment> &attachments, const QString &actor, QString *error)
 {
     QStringList recipients;
     for (const QString &r : to) {
@@ -679,6 +1056,7 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     m.date = QDateTime::currentDateTime();
     m.folder = QStringLiteral("sent");
     m.avatar = QStringLiteral("我");
+    m.attachments = cleanAttachments(attachments);
 
     upsertInMemory(m);
     saveMail(m);
@@ -693,6 +1071,50 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     recordActivity(actor, QStringLiteral("send"),
                    QStringLiteral("已发送邮件给 %1").arg(recipients.join(QStringLiteral("、"))));
     return m.id;
+}
+
+QString MailStore::sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
+                             const QString &body, const QList<Attachment> &attachments,
+                             const QString &actor, QString *error)
+{
+    Mail *draft = findMail(draftId);
+    if (!draft) {
+        if (error)
+            *error = QStringLiteral("找不到草稿: %1").arg(draftId);
+        return {};
+    }
+    QStringList recipients;
+    for (const QString &r : to) {
+        const QString t = r.trimmed();
+        if (!t.isEmpty())
+            recipients << t;
+    }
+    if (recipients.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("收件人不能为空");
+        return {};
+    }
+
+    const Mail before = *draft;
+    draft->to = recipients;
+    draft->subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
+    draft->body = body;
+    draft->date = QDateTime::currentDateTime();
+    draft->folder = QStringLiteral("sent");
+    draft->attachments = cleanAttachments(attachments);
+    saveMail(*draft);
+
+    UndoRecord rec;
+    rec.label = QStringLiteral("发送草稿");
+    rec.actor = actor;
+    rec.action = QStringLiteral("send");
+    rec.before = {before};
+    pushUndo(rec);
+    rebuild();
+    notifyCounts();
+    recordActivity(actor, QStringLiteral("send"),
+                   QStringLiteral("已发送草稿「%1」").arg(draft->subject));
+    return draft->id;
 }
 
 QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
@@ -716,8 +1138,7 @@ QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
                 replyMail.to << r;
         }
     }
-    replyMail.subject = subjectWithPrefix(original->subject, QStringLiteral("Re:"),
-                                          {QStringLiteral("Re:"), QStringLiteral("RE:")});
+    replyMail.subject = subjectWithPrefix(original->subject, QStringLiteral("Re:"));
     replyMail.body = body;
     if (!replyMail.body.endsWith(QLatin1Char('\n')))
         replyMail.body += QLatin1Char('\n');
@@ -774,8 +1195,7 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
     fwd.fromName = QStringLiteral("我");
     fwd.fromEmail = QStringLiteral("me@dearline.app");
     fwd.to = recipients;
-    fwd.subject = subjectWithPrefix(original->subject, QStringLiteral("Fwd:"),
-                                    {QStringLiteral("Fwd:"), QStringLiteral("FW:")});
+    fwd.subject = subjectWithPrefix(original->subject, QStringLiteral("Fwd:"));
     fwd.body = body;
     if (!fwd.body.isEmpty() && !fwd.body.endsWith(QLatin1Char('\n')))
         fwd.body += QLatin1Char('\n');
@@ -786,6 +1206,7 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
     fwd.date = QDateTime::currentDateTime();
     fwd.folder = QStringLiteral("sent");
     fwd.avatar = QStringLiteral("我");
+    fwd.attachments = original->attachments;
 
     upsertInMemory(fwd);
     saveMail(fwd);
@@ -805,29 +1226,36 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QString &actor)
 {
+    return saveDraft(draftId, to, subject, body, {}, actor);
+}
+
+QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
+                             const QString &body, const QList<Attachment> &attachments,
+                             const QString &actor)
+{
     Mail *existing = draftId.isEmpty() ? nullptr : findMail(draftId);
-    Mail m;
     if (existing && existing->folder == QStringLiteral("drafts")) {
-        m = *existing;
+        const Mail before = *existing;
+        existing->to = to;
+        existing->subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
+        existing->body = body;
+        existing->date = QDateTime::currentDateTime();
+        existing->attachments = cleanAttachments(attachments);
+        saveMail(*existing);
         UndoRecord rec;
         rec.label = QStringLiteral("保存草稿");
         rec.actor = actor;
         rec.action = QStringLiteral("draft");
-        rec.before = {*existing};
-        m.to = to;
-        m.subject = subject;
-        m.body = body;
-        m.date = QDateTime::currentDateTime();
-        upsertInMemory(m);
-        saveMail(m);
+        rec.before = {before};
         pushUndo(rec);
-        emit mailUpdated(m.id);
+        emit mailUpdated(existing->id);
         rebuild();
         notifyCounts();
         recordActivity(actor, QStringLiteral("draft"), QStringLiteral("已更新草稿"));
-        return m.id;
+        return existing->id;
     }
 
+    Mail m;
     m.id = newId(QStringLiteral("m"));
     m.threadId = m.id;
     m.fromName = QStringLiteral("我");
@@ -838,6 +1266,7 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
     m.date = QDateTime::currentDateTime();
     m.folder = QStringLiteral("drafts");
     m.avatar = QStringLiteral("我");
+    m.attachments = cleanAttachments(attachments);
     upsertInMemory(m);
     saveMail(m);
     UndoRecord rec;
@@ -850,6 +1279,20 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
     notifyCounts();
     recordActivity(actor, QStringLiteral("draft"), QStringLiteral("已保存草稿"));
     return m.id;
+}
+
+void MailStore::setSignature(const QString &signature)
+{
+    if (m_signature == signature)
+        return;
+    m_signature = signature;
+    setMeta(QStringLiteral("signature"), signature);
+    emit signatureChanged();
+}
+
+bool MailStore::matchesFilter(const Mail &mail) const
+{
+    return accepts(mail, m_folder, m_unreadOnly, SearchQuery::parse(m_query));
 }
 
 } // namespace Dearline

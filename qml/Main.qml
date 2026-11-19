@@ -15,7 +15,8 @@ Window {
 
     Theme { id: theme }
 
-    readonly property bool typing: topBar.searchActive || app.composeVisible || settings.shown
+    readonly property bool typing: topBar.searchActive || app.composeVisible || app.settingsVisible
+                                  || app.labelsVisible || app.sourceVisible
 
     Column {
         id: shell
@@ -62,6 +63,7 @@ Window {
     }
 
     ComposeDialog {
+        id: composeDialog
         anchors.fill: parent
         theme: theme
     }
@@ -71,6 +73,16 @@ Window {
         anchors.fill: parent
         theme: theme
         shown: app.settingsVisible
+    }
+
+    LabelDialog {
+        anchors.fill: parent
+        theme: theme
+    }
+
+    SourceDialog {
+        anchors.fill: parent
+        theme: theme
     }
 
     Rectangle {
@@ -172,6 +184,16 @@ Window {
         onActivated: app.replySelected()
     }
     Shortcut {
+        sequence: "a"
+        enabled: !typing && app.hasSelection
+        onActivated: app.replyAllSelected()
+    }
+    Shortcut {
+        sequence: "t"
+        enabled: !typing
+        onActivated: app.setThreaded(!app.threaded)
+    }
+    Shortcut {
         sequence: "f"
         enabled: !typing && app.hasSelection
         onActivated: app.forwardSelected()
@@ -183,6 +205,10 @@ Window {
             if (topBar.searchActive) {
                 app.setQuery("")
                 win.contentItem.forceActiveFocus()
+            } else if (app.labelsVisible) {
+                app.closeLabels()
+            } else if (app.sourceVisible) {
+                app.closeSource()
             } else if (app.settingsVisible) {
                 app.setSettingsVisible(false)
             } else if (app.agentPanelVisible) {
@@ -196,6 +222,14 @@ Window {
             app.selectMail(store.model.idAt(0))
         if (startupState === "compose")
             app.openCompose("new")
+        else if (startupState === "compose-warning") {
+            app.openCompose("new")
+            composeDialog.warningVisible = true
+        }
+        else if (startupState === "compose-attachment") {
+            app.openCompose("new")
+            app.addComposeAttachment("/tmp/spec.txt")
+        }
         else if (startupState === "settings")
             app.openSettings()
         else if (startupState === "agent")
@@ -204,5 +238,16 @@ Window {
             app.openCompose("reply", app.selectedId)
         else if (startupState === "search")
             app.setQuery("设计")
+        else if (startupState === "threaded")
+            app.setThreaded(true)
+        else if (startupState === "labels")
+            app.openLabels()
+        else if (startupState === "source")
+            app.openSource()
+        else if (startupState === "draft") {
+            app.setFolder("drafts")
+            if (store.model.count > 0)
+                app.openDraft(store.model.idAt(0))
+        }
     }
 }

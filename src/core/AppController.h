@@ -16,6 +16,7 @@ class AppController : public QObject
     Q_PROPERTY(QVariantMap selectedMail READ selectedMail NOTIFY selectedChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectedChanged)
+    Q_PROPERTY(QVariantList threadMails READ threadMails NOTIFY threadChanged)
     Q_PROPERTY(QString toastText READ toastText NOTIFY toastChanged)
     Q_PROPERTY(bool toastVisible READ toastVisible NOTIFY toastChanged)
     Q_PROPERTY(bool toastUndoable READ toastUndoable NOTIFY toastChanged)
@@ -25,10 +26,17 @@ class AppController : public QObject
     Q_PROPERTY(bool composeVisible READ composeVisible NOTIFY composeChanged)
     Q_PROPERTY(bool settingsVisible READ settingsVisible NOTIFY settingsVisibleChanged)
     Q_PROPERTY(QVariantMap composeData READ composeData NOTIFY composeChanged)
+    Q_PROPERTY(int composeRevision READ composeRevision NOTIFY composeChanged)
     Q_PROPERTY(QString folder READ folder NOTIFY filterStateChanged)
     Q_PROPERTY(bool unreadOnly READ unreadOnly NOTIFY filterStateChanged)
     Q_PROPERTY(QString query READ query NOTIFY filterStateChanged)
     Q_PROPERTY(QString listTitle READ listTitle NOTIFY filterStateChanged)
+    Q_PROPERTY(bool threaded READ threaded NOTIFY viewStateChanged)
+    Q_PROPERTY(int sortMode READ sortMode NOTIFY viewStateChanged)
+    Q_PROPERTY(QString signature READ signature NOTIFY signatureChanged)
+    Q_PROPERTY(bool sourceVisible READ sourceVisible NOTIFY sourceChanged)
+    Q_PROPERTY(bool labelsVisible READ labelsVisible NOTIFY labelsVisibleChanged)
+    Q_PROPERTY(QString sourceText READ sourceText NOTIFY sourceChanged)
 
 public:
     explicit AppController(MailStore *store, QObject *parent = nullptr);
@@ -37,6 +45,7 @@ public:
     QVariantMap selectedMail() const { return m_selected; }
     QString selectedId() const { return m_selectedId; }
     bool hasSelection() const { return !m_selectedId.isEmpty(); }
+    QVariantList threadMails() const { return m_threadMails; }
     QString toastText() const { return m_toastText; }
     bool toastVisible() const { return m_toastVisible; }
     bool toastUndoable() const { return m_toastUndoable; }
@@ -46,10 +55,17 @@ public:
     bool composeVisible() const { return m_composeVisible; }
     bool settingsVisible() const { return m_settingsVisible; }
     QVariantMap composeData() const { return m_composeData; }
+    int composeRevision() const { return m_composeRevision; }
     QString folder() const { return m_store->folder(); }
     bool unreadOnly() const { return m_store->unreadOnly(); }
     QString query() const { return m_store->query(); }
     QString listTitle() const { return m_store->listTitle(); }
+    bool threaded() const { return m_store->threaded(); }
+    int sortMode() const { return m_store->sortMode(); }
+    QString signature() const { return m_store->signature(); }
+    bool sourceVisible() const { return m_sourceVisible; }
+    bool labelsVisible() const { return m_labelsVisible; }
+    QString sourceText() const { return m_sourceText; }
 
     void setAgentClients(int count);
     void setAgentPanelVisible(bool visible);
@@ -61,6 +77,8 @@ public slots:
     void setFolder(const QString &folder);
     void setUnreadOnly(bool unreadOnly);
     void setQuery(const QString &query);
+    void setThreaded(bool threaded);
+    void setSortMode(int mode);
     void archiveSelected();
     void trashSelected();
     void toggleStarSelected();
@@ -71,18 +89,31 @@ public slots:
     void forwardSelected();
     void openCompose(const QString &mode = QStringLiteral("new"), const QString &id = QString());
     void openComposeWith(const QString &to, const QString &subject, const QString &body);
+    void openDraft(const QString &id);
     void closeCompose();
     bool sendCompose(const QString &to, const QString &subject, const QString &body);
     bool sendOpenCompose(const QString &actor = QStringLiteral("ui"));
     QString saveDraftCompose(const QString &to, const QString &subject, const QString &body);
+    void addComposeAttachment(const QString &path);
+    void removeComposeAttachment(int index);
+    void openAttachment(const QString &mailId, int index);
     void undo();
     void showToast(const QString &text, bool undoable = false);
     void hideToast();
     void toggleAgentPanel();
     void openSettings();
-    void dismissOverlays();
     void setSettingsVisible(bool visible);
+    void dismissOverlays();
     void copyToClipboard(const QString &text);
+    void setSignature(const QString &signature);
+    void toggleLabel(const QString &labelId);
+    QString createLabel(const QString &name);
+    bool deleteLabel(const QString &id);
+    void openSource();
+    void closeSource();
+    void openLabels();
+    void closeLabels();
+    void exportSource(const QString &path);
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
@@ -90,6 +121,7 @@ public slots:
 
 signals:
     void selectedChanged();
+    void threadChanged();
     void toastChanged();
     void activitiesChanged();
     void agentClientsChanged();
@@ -97,6 +129,10 @@ signals:
     void composeChanged();
     void settingsVisibleChanged();
     void filterStateChanged();
+    void viewStateChanged();
+    void signatureChanged();
+    void sourceChanged();
+    void labelsVisibleChanged();
     void agentCallLogged(const QString &method, bool ok);
 
 private:
@@ -104,10 +140,12 @@ private:
     void selectNearest(int row);
     void handleActivity(const QVariantMap &entry);
     QStringList splitRecipients(const QString &text) const;
+    QList<Attachment> composeAttachments() const;
 
     MailStore *m_store = nullptr;
     QVariantMap m_selected;
     QString m_selectedId;
+    QVariantList m_threadMails;
     QString m_toastText;
     bool m_toastVisible = false;
     bool m_toastUndoable = false;
@@ -117,6 +155,10 @@ private:
     bool m_composeVisible = false;
     bool m_settingsVisible = false;
     QVariantMap m_composeData;
+    int m_composeRevision = 0;
+    bool m_sourceVisible = false;
+    bool m_labelsVisible = false;
+    QString m_sourceText;
 };
 
 } // namespace Dearline

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 
 Item {
     id: root
@@ -9,6 +10,11 @@ Item {
     z: 200
 
     readonly property string mode: app.composeData.mode !== undefined ? app.composeData.mode : "new"
+    property bool warningVisible: false
+    property int loadedRevision: -1
+    property string initialTo: ""
+    property string initialSubject: ""
+    property string initialBody: ""
 
     function loadCompose() {
         const d = app.composeData
@@ -26,15 +32,36 @@ Item {
             body += (f.body || "")
         }
         bodyArea.text = body
+        root.initialTo = toField.text
+        root.initialSubject = subjectField.text
+        root.initialBody = bodyArea.text
+        root.loadedRevision = app.composeRevision
+        root.warningVisible = false
         if (toField.text.length === 0)
             toField.forceActiveFocus()
         else
             bodyArea.forceActiveFocus()
     }
 
+    function mentionsAttachment() {
+        return /(附件|attach)/i.test(subjectField.text + " " + bodyArea.text)
+    }
+
+    function requestSend(force) {
+        const attachments = app.composeData.attachments
+        if (!force && (!attachments || attachments.length === 0) && mentionsAttachment()) {
+            warningVisible = true
+            return
+        }
+        warningVisible = false
+        app.sendCompose(toField.text, subjectField.text, bodyArea.text)
+    }
+
     function closeAndSave() {
-        if (toField.text.trim().length > 0 || subjectField.text.trim().length > 0
-                || bodyArea.text.trim().length > 0) {
+        const changed = toField.text !== initialTo || subjectField.text !== initialSubject
+                        || bodyArea.text !== initialBody
+        if (changed && (toField.text.trim().length > 0 || subjectField.text.trim().length > 0
+                || bodyArea.text.trim().length > 0)) {
             app.saveDraftCompose(toField.text, subjectField.text, bodyArea.text)
         } else {
             app.closeCompose()
@@ -44,7 +71,7 @@ Item {
     Connections {
         target: app
         function onComposeChanged() {
-            if (app.composeVisible)
+            if (app.composeVisible && app.composeRevision !== root.loadedRevision)
                 root.loadCompose()
         }
     }
@@ -70,7 +97,8 @@ Item {
             x: 30
             y: 24
             text: root.mode === "reply" || root.mode === "replyAll" ? "回复邮件"
-                  : (root.mode === "forward" ? "转发邮件" : "写邮件")
+                  : (root.mode === "forward" ? "转发邮件"
+                  : (root.mode === "draft" ? "编辑草稿" : "写邮件"))
             color: root.theme.text
             font.family: root.theme.fontFamily
             font.pixelSize: 18
@@ -182,7 +210,7 @@ Item {
 
             ScrollView {
                 width: parent.width
-                height: 350
+                height: (app.composeData.attachments !== undefined && app.composeData.attachments.length > 0) ? 300 : 350
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -203,12 +231,226 @@ Item {
             }
         }
 
+        Flickable {
+            id: attachStrip
+            visible: app.composeData.attachments !== undefined && app.composeData.attachments.length > 0
+            x: 30
+            y: 490
+            width: card.width - 60
+            height: 34
+            contentWidth: attachRow.width
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            Row {
+                id: attachRow
+                spacing: 8
+
+                Repeater {
+                    model: app.composeData.attachments !== undefined ? app.composeData.attachments : []
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        width: Math.min(230, chipLabel.implicitWidth + 64)
+                        height: 30
+                        radius: 7
+                        color: "#F4F7FD"
+                        border.width: 1
+                        border.color: "#E5EBF5"
+
+                        Icon {
+                            x: 9
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "paperclip"
+                            size: 13
+                            color: root.theme.textMuted
+                            strokeWidth: 1.7
+                        }
+
+                        Text {
+                            id: chipLabel
+                            x: 27
+                            width: parent.width - 52
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.name
+                            color: root.theme.textSecondary
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                            elide: Text.ElideMiddle
+                        }
+
+                        Item {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22
+                            height: 22
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "x"
+                                size: 11
+                                color: removeMouse.containsMouse ? "#D92D20" : "#98A2B3"
+                                strokeWidth: 1.9
+                            }
+
+                            MouseArea {
+                                id: removeMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: app.removeComposeAttachment(index)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            visible: root.warningVisible
+            z: 10
+            x: 30
+            y: 476
+            width: card.width - 60
+            height: 64
+            radius: 10
+            color: "#FFF9E8"
+            border.width: 1
+            border.color: "#F0D48A"
+
+            Icon {
+                x: 14
+                y: 20
+                name: "alert"
+                size: 18
+                color: "#B7791F"
+                strokeWidth: 1.7
+            }
+
+            Text {
+                x: 42
+                y: 14
+                width: parent.width - 300
+                text: "正文提到了附件，但还没有添加附件。"
+                color: "#7A5310"
+                font.family: root.theme.fontFamily
+                font.pixelSize: 13
+            }
+
+            Text {
+                x: 42
+                y: 34
+                width: parent.width - 300
+                text: "需要的话先返回添加，或仍然发送。"
+                color: "#9A742F"
+                font.family: root.theme.fontFamily
+                font.pixelSize: 12
+            }
+
+            Rectangle {
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                width: 82
+                height: 32
+                radius: 7
+                color: stillMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "仍然发送"
+                    color: "white"
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+
+                MouseArea {
+                    id: stillMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.requestSend(true)
+                }
+            }
+
+            Rectangle {
+                anchors.right: parent.right
+                anchors.rightMargin: 102
+                anchors.verticalCenter: parent.verticalCenter
+                width: 62
+                height: 32
+                radius: 7
+                color: backMouse.containsMouse ? "#F6F8FC" : "#FFFFFF"
+                border.width: 1
+                border.color: "#E6D9B4"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "返回"
+                    color: "#7A5310"
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                }
+
+                MouseArea {
+                    id: backMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.warningVisible = false
+                }
+            }
+        }
+
         Rectangle {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 76
             width: parent.width
             height: 1
             color: "#EFF1F5"
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 28
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 18
+            width: 106
+            height: 42
+            radius: 9
+            color: attachMouse.containsMouse ? "#F6F8FC" : "#FFFFFF"
+            border.width: 1
+            border.color: "#E4E8EF"
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 7
+
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "paperclip"
+                    size: 14
+                    color: root.theme.textSecondary
+                    strokeWidth: 1.7
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "添加附件"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                }
+            }
+
+            MouseArea {
+                id: attachMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: attachDialog.open()
+            }
         }
 
         Row {
@@ -263,14 +505,14 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: app.sendCompose(toField.text, subjectField.text, bodyArea.text)
+                    onClicked: root.requestSend(false)
                 }
             }
         }
 
         Text {
             anchors.left: parent.left
-            anchors.leftMargin: 30
+            anchors.leftMargin: 150
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 26
             text: "Ctrl + Enter 发送"
@@ -282,12 +524,22 @@ Item {
         Shortcut {
             sequence: "Ctrl+Return"
             enabled: root.visible
-            onActivated: app.sendCompose(toField.text, subjectField.text, bodyArea.text)
+            onActivated: root.requestSend(false)
         }
         Shortcut {
             sequence: "Escape"
             enabled: root.visible
             onActivated: root.closeAndSave()
+        }
+    }
+
+    FileDialog {
+        id: attachDialog
+        title: "添加附件"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            for (let i = 0; i < selectedFiles.length; ++i)
+                app.addComposeAttachment(selectedFiles[i])
         }
     }
 }

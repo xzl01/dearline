@@ -21,14 +21,42 @@ Rectangle {
         width: parent.width
         height: 68
 
-        Text {
+        Row {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
-            text: app.listTitle
-            color: theme.text
-            font.family: theme.fontFamily
-            font.pixelSize: 23
-            font.weight: Font.Bold
+            spacing: 2
+
+            Text {
+                text: app.listTitle
+                color: theme.text
+                font.family: theme.fontFamily
+                font.pixelSize: 23
+                font.weight: Font.Bold
+            }
+
+            Item {
+                id: viewButton
+                width: 26
+                height: 26
+                anchors.verticalCenter: parent.verticalCenter
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "chevron-down"
+                    size: 15
+                    color: viewMouse.containsMouse ? theme.brand : theme.textMuted
+                    strokeWidth: 2
+                }
+
+                MouseArea {
+                    id: viewMouse
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: viewMenu.showAt(viewButton)
+                }
+            }
         }
 
         Row {
@@ -108,6 +136,19 @@ Rectangle {
         }
     }
 
+    PopupMenu {
+        id: viewMenu
+        parent: root
+        theme: root.theme
+        items: [
+            { label: "按会话分组", checked: app.threaded, action: function() { app.setThreaded(!app.threaded) } },
+            { label: "日期：新 → 旧", checked: app.sortMode === 0, action: function() { app.setSortMode(0) } },
+            { label: "日期：旧 → 新", checked: app.sortMode === 1, action: function() { app.setSortMode(1) } },
+            { label: "按发件人排序", checked: app.sortMode === 2, action: function() { app.setSortMode(2) } },
+            { label: "按主题排序", checked: app.sortMode === 3, action: function() { app.setSortMode(3) } }
+        ]
+    }
+
     ListView {
         id: listView
         anchors.top: header.bottom
@@ -134,8 +175,14 @@ Rectangle {
             unread: model.unread
             starred: model.starred
             hasAttachment: model.hasAttachment
+            threadCount: model.threadCount
             selected: app.selectedId === model.mailId
-            onClicked: app.selectMail(model.mailId)
+            onClicked: {
+                if (model.folder === "drafts")
+                    app.openDraft(model.mailId)
+                else
+                    app.selectMail(model.mailId)
+            }
         }
 
         Text {

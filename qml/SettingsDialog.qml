@@ -9,6 +9,11 @@ Item {
     visible: shown
     z: 210
 
+    onShownChanged: {
+        if (shown)
+            signatureArea.text = app.signature
+    }
+
     function copy(text, message) {
         app.copyToClipboard(text)
         app.showToast(message, false)
@@ -181,7 +186,87 @@ Item {
                     }
                 }
 
-                Item { width: 1; height: 18 }
+                Item { width: 1; height: 22 }
+
+                Text {
+                    text: "签名"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Item { width: 1; height: 8 }
+
+                Item {
+                    width: parent.width
+                    height: 96
+
+                    TextArea {
+                        id: signatureArea
+                        anchors.fill: parent
+                        padding: 10
+                        text: app.signature
+                        placeholderText: "新邮件与回复会自动带上这段签名"
+                        placeholderTextColor: "#A6AEBC"
+                        color: root.theme.text
+                        selectionColor: root.theme.brand
+                        wrapMode: TextEdit.Wrap
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 13
+                        background: Rectangle {
+                            radius: 8
+                            color: "#F7F9FD"
+                            border.width: 1
+                            border.color: signatureArea.activeFocus ? root.theme.brand : "#E8EDF6"
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 10 }
+
+                Item {
+                    width: parent.width
+                    height: 34
+
+                    Rectangle {
+                        width: 96
+                        height: 34
+                        radius: 8
+                        color: saveSigMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "保存签名"
+                            color: "white"
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                        }
+
+                        MouseArea {
+                            id: saveSigMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                app.setSignature(signatureArea.text)
+                                app.showToast("签名已保存", false)
+                            }
+                        }
+                    }
+
+                    Text {
+                        x: 110
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "新邮件与回复会自动带上签名"
+                        color: root.theme.textMuted
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                    }
+                }
+
+                Item { width: 1; height: 22 }
 
                 Text {
                     text: "Agent 接入"
