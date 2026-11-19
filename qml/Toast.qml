@@ -18,6 +18,15 @@ Item {
     Behavior on opacity { NumberAnimation { duration: 140 } }
     Behavior on y { NumberAnimation { duration: 140 } }
 
+    SoftShadow {
+        target: pill
+        radius: 12
+        blur: 18
+        offsetY: 6
+        color: "#55000000"
+        fillColor: root.theme.dark
+    }
+
     Rectangle {
         id: pill
         height: 46

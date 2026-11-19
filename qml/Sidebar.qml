@@ -68,6 +68,15 @@ Rectangle {
         }
     }
 
+    SoftShadow {
+        target: composeButton
+        radius: 12
+        blur: 20
+        offsetY: 8
+        color: "#401550E8"
+        fillColor: "#1A55E8"
+    }
+
     Rectangle {
         id: composeButton
         x: 20

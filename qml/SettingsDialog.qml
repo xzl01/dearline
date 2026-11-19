@@ -26,6 +26,14 @@ Item {
         MouseArea { anchors.fill: parent }
     }
 
+    SoftShadow {
+        target: card
+        radius: 16
+        blur: 28
+        offsetY: 10
+        color: "#5A000000"
+    }
+
     Rectangle {
         id: card
         width: 700
@@ -529,6 +537,20 @@ Item {
                 }
 
                 Item { width: 1; height: 20 }
+            }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 32
+            anchors.right: parent.right
+            anchors.rightMargin: 32
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 48
+            height: 32
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#00FFFFFF" }
+                GradientStop { position: 1.0; color: "#FFFFFFFF" }
             }
         }
 

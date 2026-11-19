@@ -64,12 +64,13 @@
 - 大按钮的渐变圆角曾出现明显锯齿（软件渲染下 gradient + radius 不抗锯齿），现已改用 `Canvas` 绘制圆角渐变，边缘平滑。
 - 带描边的圆角（搜索框、团队邮箱、回复 / 转发、附件卡）统一使用 `SmoothRect`：`Canvas` 先填充外圈边框色、再填充内圈背景色，避免 1px 描边出现阶梯。
 - 写邮件 / 设置 / 标签 / 原文等大卡片去掉了 1px 边框，白底在遮罩上直接以抗锯齿填充呈现，减少边框锯齿。
+- 弹窗卡片、Toast 与写邮件按钮使用 `SoftShadow`（Canvas 软阴影），在不依赖 GPU 特效的情况下提供层次；设置页底部加白色渐隐，滚动截断不再生硬。
 - 文档截图以 **2x** 渲染后平滑缩小（`--screenshot-scale 2`），同时保留 1x 运行路径。
 
 ## DTK Declarative 集成
 
 - 依赖：Arch 上安装 `dtk6declarative`；QML 导入 `org.deepin.dtk 1.0 as Dtk`，并在启动时设置 `QQuickStyle::setStyle("Chameleon")`。
-- 使用范围：列表标题旁的**视图与排序菜单**、阅读器**更多/移动菜单**（`Dtk.Menu` / `Dtk.MenuItem` / `Dtk.MenuSeparator`）、设置里的**按会话分组开关**（`Dtk.Switch`）。
+- 使用范围：列表标题旁的**视图与排序菜单**、阅读器**更多/移动菜单**（`Dtk.Menu` / `Dtk.MenuItem` / `Dtk.MenuSeparator`）、设置里的**按会话分组开关**（`Dtk.Switch`）；弹窗与 Toast 使用自绘 `SoftShadow` 柔和阴影。
 - 有意**不**替换主界面按钮、文本域和卡片：DTK 默认的浅蓝/灰填充与现有深蓝、留白的设计语言冲突；主界面仍使用自有 `SmoothRect` / `Icon` 组件，DTK 只用于其质感明显更好的菜单与开关。
 - 截图：`docs/screenshots/view-menu.png` 展示 DTK 菜单阴影与分组；`settings.png` 展示 DTK 开关。
 

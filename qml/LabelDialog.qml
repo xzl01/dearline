@@ -21,6 +21,14 @@ Item {
         MouseArea { anchors.fill: parent }
     }
 
+    SoftShadow {
+        target: card
+        radius: 16
+        blur: 26
+        offsetY: 9
+        color: "#5A000000"
+    }
+
     Rectangle {
         id: card
         width: 470
