@@ -18,6 +18,7 @@ class MockSmtpThread : public QThread
     Q_OBJECT
 public:
     quint16 port = 0;
+    bool rejectAuth = false;
     QByteArray data;
     QStringList commands;
 
@@ -60,8 +61,12 @@ protected:
                         if (line.startsWith("EHLO")) {
                             socket->write("250-mock\r\n250 AUTH LOGIN\r\n");
                         } else if (line == "AUTH LOGIN") {
-                            socket->setProperty("auth", 1);
-                            socket->write("334 VXNlcm5hbWU6\r\n");
+                            if (rejectAuth) {
+                                socket->write("535 5.7.8 Username and Password not accepted\r\n");
+                            } else {
+                                socket->setProperty("auth", 1);
+                                socket->write("334 VXNlcm5hbWU6\r\n");
+                            }
                         } else if (socket->property("auth").toInt() == 1) {
                             socket->setProperty("auth", 2);
                             socket->write("334 UGFzc3dvcmQ6\r\n");
@@ -96,6 +101,33 @@ class SmtpTest : public QObject
     Q_OBJECT
 
 private slots:
+void authFailureMessageIsFriendly()
+    {
+        // 服务器以 535 拒绝认证时，提示里要说明可能是应用专用密码问题。
+        MockSmtpThread server;
+        server.rejectAuth = true;
+        QSignalSpy ready(&server, &MockSmtpThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.email = QStringLiteral("me@example.com");
+        account.smtpHost = QStringLiteral("127.0.0.1");
+        account.smtpPort = server.port;
+        account.smtpSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("wrong");
+
+        SmtpClient client;
+        QString error;
+        QVERIFY(!client.testConnection(account, &error));
+        QVERIFY2(error.contains(QStringLiteral("认证失败")), qPrintable(error));
+        QVERIFY2(error.contains(QStringLiteral("应用专用密码")), qPrintable(error));
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
     void directSend()
     {
         MockSmtpThread server;

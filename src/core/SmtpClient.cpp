@@ -152,12 +152,29 @@ bool SmtpClient::login(const Account &account, QString *error)
 {
     if (account.username.isEmpty())
         return true;
-    if (!command("AUTH LOGIN", 334, error))
+    QString stepError;
+    auto authFailed = [&stepError, error]() {
+        // 535/534/538 基本都是凭据问题，翻译成可操作的提示。
+        const bool credential = stepError.contains(QStringLiteral("SMTP 535"))
+            || stepError.contains(QStringLiteral("SMTP 534"))
+            || stepError.contains(QStringLiteral("SMTP 538"))
+            || stepError.contains(QStringLiteral("AUTH"));
+        if (error) {
+            *error = credential
+                ? QStringLiteral("认证失败：请检查用户名与密码。Gmail / Outlook / QQ 等需要在服务商后台"
+                                 "生成「应用专用密码」（服务器返回：%1）")
+                      .arg(stepError)
+                : stepError;
+        }
         return false;
-    if (!command(base64Line(account.username).trimmed(), 334, error))
-        return false;
-    if (!command(base64Line(account.password).trimmed(), 235, error))
-        return false;
+    };
+
+    if (!command("AUTH LOGIN", 334, &stepError))
+        return authFailed();
+    if (!command(base64Line(account.username).trimmed(), 334, &stepError))
+        return authFailed();
+    if (!command(base64Line(account.password).trimmed(), 235, &stepError))
+        return authFailed();
     return true;
 }
 

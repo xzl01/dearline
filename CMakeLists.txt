@@ -180,6 +180,9 @@ if(DEARLINE_BUILD_BENCH)
 
     qt_add_executable(dearline-netcheck tools/netcheck.cpp)
     target_link_libraries(dearline-netcheck PRIVATE Qt6::Network)
+
+    qt_add_executable(dearline-livecheck tools/netcheck_client.cpp)
+    target_link_libraries(dearline-livecheck PRIVATE dearline_core)
 endif()
 
 if(APPLE)

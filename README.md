@@ -114,6 +114,10 @@ cmake --build build-bench -j20
 ./build-bench/dearline-netcheck imap imap.gmail.com 993 ssl
 ./build-bench/dearline-netcheck imap imap.163.com 143 starttls
 ./build-bench/dearline-netcheck smtp smtp.gmail.com 587 starttls
+
+# 用应用自己的 IMAP/SMTP 客户端跑一次真实登录（凭据只在本地使用）
+./build-bench/dearline-livecheck client imap imap.163.com 143 starttls <user> <pass>
+./build-bench/dearline-livecheck client smtp smtp.gmail.com 465 ssl <user> <pass>
 ```
 
 编译警告默认开启（`-Wall -Wextra -Wpedantic`，可用 `-DDEARLINE_WARNINGS=OFF` 关闭）；干净构建应当是零警告。
