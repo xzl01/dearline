@@ -8,6 +8,7 @@ Rectangle {
     signal composeClicked()
     signal teamMenuClicked()
     signal addAccountRequested()
+    signal mailSettingsRequested(var account)
 
     function showAccountMenu() {
         accountMenu.showAt(teamBox)
@@ -99,6 +100,30 @@ Rectangle {
         Dtk.MenuItem {
             text: "添加账户…"
             onTriggered: root.addAccountRequested()
+        }
+        Dtk.MenuItem {
+            text: "邮件同步设置…"
+            onTriggered: {
+                const list = store.accountList
+                for (let i = 0; i < list.length; ++i) {
+                    if (list[i].current) {
+                        root.mailSettingsRequested(list[i])
+                        break
+                    }
+                }
+            }
+        }
+        Dtk.MenuItem {
+            text: "立即收信"
+            onTriggered: {
+                const list = store.accountList
+                for (let i = 0; i < list.length; ++i) {
+                    if (list[i].current) {
+                        app.syncMailAccount(list[i].id)
+                        break
+                    }
+                }
+            }
         }
     }
 

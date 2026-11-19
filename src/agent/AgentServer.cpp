@@ -338,12 +338,24 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("syncUser"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 用户名"))},
                                       {QStringLiteral("syncPassword"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 密码/令牌"))},
                                       {QStringLiteral("syncCalendar"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 日历 id"))},
-                                      {QStringLiteral("syncEnabled"), arg(QStringLiteral("bool"), QStringLiteral("启用任务同步"))}}));
+                                      {QStringLiteral("syncEnabled"), arg(QStringLiteral("bool"), QStringLiteral("启用任务同步"))},
+                                      {QStringLiteral("imapHost"), arg(QStringLiteral("string"), QStringLiteral("IMAP 服务器"))},
+                                      {QStringLiteral("imapPort"), arg(QStringLiteral("int"), QStringLiteral("IMAP 端口"))},
+                                      {QStringLiteral("imapSecurity"), arg(QStringLiteral("string"), QStringLiteral("ssl|starttls|none"))},
+                                      {QStringLiteral("imapFolder"), arg(QStringLiteral("string"), QStringLiteral("收件箱文件夹，默认 INBOX"))},
+                                      {QStringLiteral("smtpHost"), arg(QStringLiteral("string"), QStringLiteral("SMTP 服务器"))},
+                                      {QStringLiteral("smtpPort"), arg(QStringLiteral("int"), QStringLiteral("SMTP 端口"))},
+                                      {QStringLiteral("smtpSecurity"), arg(QStringLiteral("string"), QStringLiteral("ssl|starttls|none"))},
+                                      {QStringLiteral("username"), arg(QStringLiteral("string"), QStringLiteral("IMAP/SMTP 用户名"))},
+                                      {QStringLiteral("password"), arg(QStringLiteral("string"), QStringLiteral("密码/应用令牌"))},
+                                      {QStringLiteral("mailSyncEnabled"), arg(QStringLiteral("bool"), QStringLiteral("启用 IMAP 收信/SMTP 发信"))}}));
     methods.append(method(QStringLiteral("account.delete"), QStringLiteral("删除空账户（仍有邮件或待办时拒绝）"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
     methods.append(method(QStringLiteral("account.switch"), QStringLiteral("切换当前账户"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
     methods.append(method(QStringLiteral("account.sync"), QStringLiteral("同步账户的 CalDAV 待办"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
+    methods.append(method(QStringLiteral("account.mailSync"), QStringLiteral("通过 IMAP 拉取账户收件箱"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
     methods.append(method(QStringLiteral("todo.list"), QStringLiteral("列出待办"),
                           QJsonObject{{QStringLiteral("account"), arg(QStringLiteral("string"), QStringLiteral("账户 id，默认当前账户"))},
@@ -671,12 +683,21 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         for (const QString &key : {QStringLiteral("name"), QStringLiteral("email"),
                                    QStringLiteral("color"), QStringLiteral("syncUrl"),
                                    QStringLiteral("syncUser"), QStringLiteral("syncPassword"),
-                                   QStringLiteral("syncCalendar")}) {
+                                   QStringLiteral("syncCalendar"), QStringLiteral("imapHost"),
+                                   QStringLiteral("imapSecurity"), QStringLiteral("imapFolder"),
+                                   QStringLiteral("smtpHost"), QStringLiteral("smtpSecurity"),
+                                   QStringLiteral("username"), QStringLiteral("password")}) {
             if (params.contains(key))
                 fields.insert(key, params.value(key).toString());
         }
         if (params.contains(QStringLiteral("syncEnabled")))
             fields.insert(QStringLiteral("syncEnabled"), params.value(QStringLiteral("syncEnabled")).toBool());
+        if (params.contains(QStringLiteral("mailSyncEnabled")))
+            fields.insert(QStringLiteral("mailSyncEnabled"), params.value(QStringLiteral("mailSyncEnabled")).toBool());
+        if (params.contains(QStringLiteral("imapPort")))
+            fields.insert(QStringLiteral("imapPort"), params.value(QStringLiteral("imapPort")).toInt());
+        if (params.contains(QStringLiteral("smtpPort")))
+            fields.insert(QStringLiteral("smtpPort"), params.value(QStringLiteral("smtpPort")).toInt());
         QString error;
         if (!m_store->updateAccount(id, fields, &error))
             return fail(404, error);
@@ -707,6 +728,16 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         m_app->syncAccount(id);
         return ok(QJsonObject{{QStringLiteral("account"), id},
                               {QStringLiteral("syncing"), m_app->syncing()}});
+    }
+    if (methodName == QStringLiteral("account.mailSync")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            return fail(-32602, QStringLiteral("id 不能为空"));
+        if (m_store->account(id).isEmpty())
+            return fail(404, QStringLiteral("找不到账户: %1").arg(id));
+        m_app->syncMailAccount(id);
+        return ok(QJsonObject{{QStringLiteral("account"), id},
+                              {QStringLiteral("syncing"), m_app->mailSyncing()}});
     }
     if (methodName == QStringLiteral("todo.list")) {
         const QString accountId = params.value(QStringLiteral("account")).toString();

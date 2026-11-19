@@ -21,9 +21,26 @@ cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$QT_PREFIX"
 cmake --build "$BUILD_DIR" -j"${JOBS:-8}"
 
-# 部署 Qt frameworks / Cocoa 插件。QML 模块单独复制，避免 macdeployqt
-# 的 qmlimportscanner 在大型 Qt QML 目录上长时间扫描。
-"$QT_PREFIX/bin/macdeployqt" "$APP" -always-overwrite
+# 清理上一次的签名，避免 macdeployqt 在校验旧签名时中断。
+find "$APP/Contents" -name _CodeSignature -type d -prune -exec rm -rf {} + 2>/dev/null || true
+codesign --remove-signature "$APP" 2>/dev/null || true
+
+# 部署 Qt frameworks；插件与 QML 手动复制。避免 macdeployqt 扫描
+# 大量 QML / 可选 SQL 插件时长时间阻塞。
+"$QT_PREFIX/bin/macdeployqt" "$APP" -always-overwrite -no-plugins -no-strip
+
+mkdir -p "$APP/Contents/PlugIns/platforms" "$APP/Contents/PlugIns/imageformats" \
+         "$APP/Contents/PlugIns/sqldrivers"
+for plugin in \
+    "platforms/libqcocoa.dylib" "platforms/libqminimal.dylib" "platforms/libqoffscreen.dylib" \
+    "imageformats/libqgif.dylib" "imageformats/libqico.dylib" "imageformats/libqjpeg.dylib" \
+    "sqldrivers/libqsqlite.dylib"; do
+    src="$QT_PREFIX/plugins/$plugin"
+    if [[ -f "$src" ]]; then
+        mkdir -p "$APP/Contents/PlugIns/$(dirname "$plugin")"
+        ditto "$src" "$APP/Contents/PlugIns/$plugin"
+    fi
+done
 
 rm -rf "$APP/Contents/Resources/qml"
 mkdir -p "$APP/Contents/Resources/qml"
@@ -32,11 +49,6 @@ for module in QtQuick QtQml Qt; do
         ditto "$QT_PREFIX/qml/$module" "$APP/Contents/Resources/qml/$module"
     fi
 done
-
-# 只保留实际使用的 SQL 驱动，避免把未安装的 ODBC/Postgres 依赖带进包。
-rm -f "$APP/Contents/PlugIns/sqldrivers/libqsqlodbc.dylib" \
-      "$APP/Contents/PlugIns/sqldrivers/libqsqlpsql.dylib" \
-      "$APP/Contents/PlugIns/sqldrivers/libqsqlmimer.dylib"
 
 xattr -cr "$APP" 2>/dev/null || true
 codesign --force --deep --sign - "$APP"

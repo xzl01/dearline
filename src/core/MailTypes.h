@@ -24,6 +24,11 @@ struct Mail
 {
     QString id;
     QString accountId = QStringLiteral("team");
+    QString remoteUid;
+    QString remoteFolder;
+    QString messageId;
+    QString smtpStatus;
+    QString smtpError;
     QString threadId;
     QString fromName;
     QString fromEmail;

@@ -13,7 +13,8 @@
 - **搜索语法**：`from:`、`to:`、`subject:`、`body:`、`has:attachment`、`is:unread`、`is:starred`、`label:`、`folder:`，支持引号短语。
 - **写信助手**：签名自动插入、添加 / 移除附件、忘记附件提醒、草稿续写（发送后转为已发送）。
 - **待办**：从邮件一键转为待办，或独立新建；支持标题 / 备注 / 截止时间 / 优先级 / 完成状态，截止提醒，完成与删除均可撤销。
-- **多邮箱账户**：本地账户的新建、切换、编辑、删除，邮件与待办按账户隔离；每个账户使用自己的发信身份。当前不含 IMAP/POP3/SMTP 收件与投递。
+- **多邮箱账户**：账户的新建、切换、编辑、删除，邮件与待办按账户隔离；每个账户使用自己的发信身份。
+- **IMAP / SMTP**：配置 IMAP 收件（SSL/TLS、STARTTLS 或无加密）与 SMTP 发信；手动同步收件箱，发出的邮件进入后台发件箱并通过 SMTP 投递。当前只同步 INBOX，不含 IDLE 推送与 OAuth2。
 - **CalDAV 同步**：为账户配置日历集合地址、用户名与密码/令牌后，可双向同步 VTODO（拉取远端、上传本地变更，按更新时间处理冲突）。
 - **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
 - **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
@@ -72,6 +73,7 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
 scripts/dev-render.sh /tmp/dearline.png          # 主界面
 scripts/dev-render.sh /tmp/compose.png compose   # 写邮件
 scripts/dev-render.sh /tmp/agent.png agent       # Agent 面板
+scripts/dev-render.sh /tmp/mail-settings.png mail-settings # IMAP/SMTP 设置
 ```
 
 ### 测试
@@ -84,6 +86,9 @@ ctest --test-dir build --output-on-failure
 ./build/tst_transport  # Unix socket JSON-RPC 传输
 ./build/tst_types      # 数据模型与序列化
 ./build/tst_sync       # CalDAV 同步（本地 mock 服务）
+./build/tst_mime       # MIME 解析与构造
+./build/tst_imap       # IMAP 收件（本地 mock 服务）
+./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
 ## Agent 快速开始
@@ -144,6 +149,8 @@ MCP（stdio）配置示例：
 
 ![待办](docs/screenshots/todo.png)
 
+![IMAP / SMTP 设置](docs/screenshots/mail-settings.png)
+
 本轮对照 KMail 补齐了会话聚合、排序、自定义标签、搜索语法、签名、附件、草稿续写、回复全部、原文 / 导出；详细差距与后续计划见 [docs/kmail-gap.md](docs/kmail-gap.md)。
 
 ## 目录结构
@@ -156,7 +163,7 @@ src/
   mcp/       dearline-mcp（MCP stdio）
   main.cpp   Qt Quick 应用入口（含离屏截图模式）
 qml/         Theme、三栏界面、写邮件、设置、Agent 面板、图标（QML Shapes）
-tests/       tst_core / tst_search / tst_transport / tst_types / tst_sync（Qt Test）
+tests/       tst_core / tst_search / tst_transport / tst_types / tst_mime / tst_imap / tst_smtp / tst_sync（Qt Test）
 docs/        设计说明、Agent 协议、截图
 scripts/     离屏渲染 / Agent 演示脚本
 ```
@@ -179,7 +186,8 @@ QT_PREFIX=/path/to/Qt/6.12.0/macos scripts/package-macos.sh
 
 ## 已知限制
 
-- 多邮箱账户目前是**本地账户**，不包含 IMAP/POP3/SMTP 收件与投递；账户、邮件隔离与发信身份已就绪，网络邮件后端待接入。
+- IMAP 只同步 INBOX 最近 30 封、手动触发，不含 IDLE 实时推送、POP3、OAuth2 和远端删除传播；附件当前只保存元数据，不落盘打开。
+- SMTP 发信采用后台发件箱；失败会在界面提示并记录活动，但不会自动重试。账号密码/令牌明文保存在本地 SQLite（数据目录 0700）。
 - CalDAV 待办同步为手动触发（账户设置里的「同步」或 `account.sync`），需要填写完整日历集合地址；暂不传播远端删除，密码/令牌以明文保存在本地 SQLite（数据目录已限制为当前用户可读写）。
 - 待办到期提醒目前是应用内 Toast；应用关闭时不会触发系统通知。
 - 附件可添加、移除并随信保存元数据；已有本地文件可打开，但没有拖放、预览与图片压缩。

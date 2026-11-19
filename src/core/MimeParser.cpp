@@ -1,0 +1,508 @@
+#include "core/MimeParser.h"
+
+#include <QFile>
+#include <QRegularExpression>
+#include <QStringList>
+#include <QTextDocument>
+#include <QUuid>
+
+namespace Dearline {
+
+namespace {
+
+struct Part {
+    QHash<QString, QString> headers;
+    QByteArray body;
+};
+
+QString fromBytes(const QByteArray &data, const QString &charset)
+{
+    const QString cs = charset.toLower();
+    if (cs.contains(QStringLiteral("8859")) || cs.contains(QStringLiteral("latin")))
+        return QString::fromLatin1(data);
+    const QString text = QString::fromUtf8(data);
+    if (text.contains(QChar::ReplacementCharacter))
+        return QString::fromLatin1(data);
+    return text;
+}
+
+QString decodeQuotedPrintableHeader(const QByteArray &data)
+{
+    QByteArray out;
+    for (int i = 0; i < data.size(); ++i) {
+        const char c = data.at(i);
+        if (c == '_') {
+            out += ' ';
+        } else if (c == '=' && i + 2 < data.size()) {
+            bool ok = false;
+            const int v = QString::fromLatin1(data.mid(i + 1, 2)).toInt(&ok, 16);
+            if (ok) {
+                out += char(v);
+                i += 2;
+            } else {
+                out += c;
+            }
+        } else {
+            out += c;
+        }
+    }
+    return QString::fromUtf8(out);
+}
+
+QString decodeHeader(const QString &value)
+{
+    static const QRegularExpression word(
+        QStringLiteral("=\\?([^?]+)\\?([bBqQ])\\?([^?]*)\\?="));
+    QString out;
+    int last = 0;
+    auto it = word.globalMatch(value);
+    while (it.hasNext()) {
+        const auto match = it.next();
+        out += value.mid(last, match.capturedStart() - last);
+        const QString charset = match.captured(1);
+        const QString encoding = match.captured(2).toLower();
+        const QString payload = match.captured(3);
+        if (encoding == QStringLiteral("b"))
+            out += fromBytes(QByteArray::fromBase64(payload.toLatin1()), charset);
+        else
+            out += decodeQuotedPrintableHeader(payload.toLatin1());
+        last = match.capturedEnd();
+    }
+    out += value.mid(last);
+    if (!out.contains(QStringLiteral("=?")))
+        return out;
+    return value;
+}
+
+QString headerValue(const QHash<QString, QString> &headers, const QString &key)
+{
+    return decodeHeader(headers.value(key.toLower()));
+}
+
+QHash<QString, QString> parseHeaders(const QByteArray &raw)
+{
+    QHash<QString, QString> headers;
+    QString currentKey;
+    const QStringList lines = QString::fromUtf8(raw).split(QLatin1Char('\n'));
+    for (QString line : lines) {
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        if (line.isEmpty())
+            break;
+        if ((line.startsWith(QLatin1Char(' ')) || line.startsWith(QLatin1Char('\t')))
+            && !currentKey.isEmpty()) {
+            headers[currentKey] += QLatin1Char(' ') + line.trimmed();
+            continue;
+        }
+        const int colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0)
+            continue;
+        currentKey = line.left(colon).trimmed().toLower();
+        headers[currentKey] = line.mid(colon + 1).trimmed();
+        if (currentKey == QStringLiteral("content-type")
+            || currentKey == QStringLiteral("content-disposition")) {
+            // Parameters may contain semicolons; keep the original string.
+        }
+    }
+    return headers;
+}
+
+void splitHeaderBody(const QByteArray &raw, QByteArray *header, QByteArray *body)
+{
+    int pos = raw.indexOf("\r\n\r\n");
+    int width = 4;
+    if (pos < 0) {
+        pos = raw.indexOf("\n\n");
+        width = 2;
+    }
+    if (pos < 0) {
+        *header = raw;
+        body->clear();
+        return;
+    }
+    *header = raw.left(pos);
+    *body = raw.mid(pos + width);
+}
+
+QByteArray transferDecode(const QByteArray &data, const QString &encoding)
+{
+    const QString enc = encoding.trimmed().toLower();
+    if (enc == QStringLiteral("base64")) {
+        QByteArray clean;
+        for (const char c : data) {
+            if (c != ' ' && c != '\r' && c != '\n' && c != '\t')
+                clean += c;
+        }
+        return QByteArray::fromBase64(clean);
+    }
+    if (enc == QStringLiteral("quoted-printable")) {
+        QByteArray out;
+        for (int i = 0; i < data.size(); ++i) {
+            if (data.at(i) == '=') {
+                if (i + 1 < data.size() && data.at(i + 1) == '\n') {
+                    ++i;
+                    continue;
+                }
+                if (i + 2 < data.size() && data.at(i + 1) == '\r' && data.at(i + 2) == '\n') {
+                    i += 2;
+                    continue;
+                }
+                if (i + 2 < data.size()) {
+                    bool ok = false;
+                    const int v = QString::fromLatin1(data.mid(i + 1, 2)).toInt(&ok, 16);
+                    if (ok) {
+                        out += char(v);
+                        i += 2;
+                        continue;
+                    }
+                }
+            }
+            out += data.at(i);
+        }
+        return out;
+    }
+    return data;
+}
+
+QList<QByteArray> splitBytes(const QByteArray &data, const QByteArray &needle)
+{
+    QList<QByteArray> out;
+    int start = 0;
+    while (start <= data.size()) {
+        const int pos = data.indexOf(needle, start);
+        if (pos < 0) {
+            out << data.mid(start);
+            break;
+        }
+        out << data.mid(start, pos - start);
+        start = pos + needle.size();
+    }
+    return out;
+}
+
+QString htmlToText(const QString &html)
+{
+    QString text = html;
+    text.replace(QRegularExpression(QStringLiteral("<(script|style)[^>]*>.*?</\\1>"),
+                                    QRegularExpression::CaseInsensitiveOption
+                                        | QRegularExpression::DotMatchesEverythingOption),
+                 QString());
+    text.replace(QRegularExpression(QStringLiteral("<br\\s*/?>"), QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("\n"));
+    text.replace(QRegularExpression(QStringLiteral("<[^>]+>")), QStringLiteral(" "));
+    text.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "));
+    text.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    text.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    text.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    text.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    text.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+    text.replace(QRegularExpression(QStringLiteral("[ \t]+")), QStringLiteral(" "));
+    return text.trimmed();
+}
+
+QString paramValue(const QString &header, const QString &name)
+{
+    const QString lower = header.toLower();
+    const QString key = name.toLower() + QLatin1Char('=');
+    int pos = lower.indexOf(key);
+    if (pos < 0)
+        return {};
+    pos += key.size();
+    QString value;
+    if (pos < header.size() && header.at(pos) == QLatin1Char('"')) {
+        ++pos;
+        const int end = header.indexOf(QLatin1Char('"'), pos);
+        value = header.mid(pos, end < 0 ? -1 : end - pos);
+    } else {
+        const int end = header.indexOf(QLatin1Char(';'), pos);
+        value = header.mid(pos, end < 0 ? -1 : end - pos).trimmed();
+    }
+    return decodeHeader(value);
+}
+
+QString contentTypeOf(const QHash<QString, QString> &headers)
+{
+    const QString type = headers.value(QStringLiteral("content-type")).toLower();
+    const int semi = type.indexOf(QLatin1Char(';'));
+    return (semi < 0 ? type : type.left(semi)).trimmed();
+}
+
+QString charsetOf(const QHash<QString, QString> &headers)
+{
+    return paramValue(headers.value(QStringLiteral("content-type")), QStringLiteral("charset"));
+}
+
+void parsePart(const Part &part, int depth, Mail &mail, bool *hasText, bool *hasHtml,
+               QString *htmlBody)
+{
+    if (depth > 6)
+        return;
+    const QString type = contentTypeOf(part.headers);
+    const QString encoding = part.headers.value(QStringLiteral("content-transfer-encoding"));
+    const QByteArray decoded = transferDecode(part.body, encoding);
+
+    if (type.startsWith(QStringLiteral("multipart/"))) {
+        const QString boundary = paramValue(part.headers.value(QStringLiteral("content-type")),
+                                            QStringLiteral("boundary"));
+        if (boundary.isEmpty())
+            return;
+        const QByteArray marker = (QStringLiteral("--") + boundary).toUtf8();
+        const QList<QByteArray> chunks = splitBytes(decoded, marker);
+        for (int i = 1; i < chunks.size(); ++i) {
+            QByteArray chunk = chunks.at(i);
+            if (chunk.startsWith("--"))
+                break;
+            if (chunk.startsWith("\r\n"))
+                chunk = chunk.mid(2);
+            else if (chunk.startsWith("\n"))
+                chunk = chunk.mid(1);
+            QByteArray header;
+            QByteArray body;
+            splitHeaderBody(chunk, &header, &body);
+            Part child;
+            child.headers = parseHeaders(header);
+            child.body = body;
+            parsePart(child, depth + 1, mail, hasText, hasHtml, htmlBody);
+        }
+        return;
+    }
+
+    const QString disposition = part.headers.value(QStringLiteral("content-disposition")).toLower();
+    QString filename = paramValue(part.headers.value(QStringLiteral("content-disposition")),
+                                  QStringLiteral("filename"));
+    if (filename.isEmpty())
+        filename = paramValue(part.headers.value(QStringLiteral("content-type")), QStringLiteral("name"));
+
+    if (!filename.isEmpty() || disposition.startsWith(QStringLiteral("attachment"))) {
+        if (filename.isEmpty())
+            filename = QStringLiteral("attachment");
+        Attachment a;
+        a.name = filename;
+        a.mime = type;
+        a.size = decoded.size();
+        mail.attachments << a;
+        return;
+    }
+    if (type.startsWith(QStringLiteral("text/plain")) && !*hasText) {
+        QString text = fromBytes(decoded, charsetOf(part.headers));
+        while (text.endsWith(QLatin1Char('\n')) || text.endsWith(QLatin1Char('\r')))
+            text.chop(1);
+        mail.body = text;
+        *hasText = true;
+        return;
+    }
+    if (type.startsWith(QStringLiteral("text/html")) && !*hasHtml) {
+        *htmlBody = fromBytes(decoded, charsetOf(part.headers));
+        *hasHtml = true;
+        return;
+    }
+}
+
+QStringList splitAddresses(const QString &value)
+{
+    QStringList out;
+    QString current;
+    bool quoted = false;
+    int angle = 0;
+    for (const QChar &c : value) {
+        if (c == QLatin1Char('"'))
+            quoted = !quoted;
+        else if (!quoted && c == QLatin1Char('<'))
+            ++angle;
+        else if (!quoted && c == QLatin1Char('>'))
+            --angle;
+        if (!quoted && angle == 0 && c == QLatin1Char(',')) {
+            if (!current.trimmed().isEmpty())
+                out << current.trimmed();
+            current.clear();
+            continue;
+        }
+        current += c;
+    }
+    if (!current.trimmed().isEmpty())
+        out << current.trimmed();
+    return out;
+}
+
+void parseAddress(const QString &value, QString *name, QString *email)
+{
+    const int lt = value.indexOf(QLatin1Char('<'));
+    const int gt = value.lastIndexOf(QLatin1Char('>'));
+    if (lt >= 0 && gt > lt) {
+        *email = value.mid(lt + 1, gt - lt - 1).trimmed();
+        *name = value.left(lt).trimmed();
+        if (name->startsWith(QLatin1Char('"')) && name->endsWith(QLatin1Char('"')))
+            *name = name->mid(1, name->size() - 2);
+        *name = decodeHeader(*name);
+    } else {
+        *email = value.trimmed();
+        name->clear();
+    }
+}
+
+QDateTime parseDate(const QString &value)
+{
+    const QString text = value.trimmed();
+    if (text.isEmpty())
+        return {};
+    QDateTime dt = QDateTime::fromString(text, Qt::RFC2822Date);
+    if (!dt.isValid()) {
+        const QStringList formats = {
+            QStringLiteral("ddd, d MMM yyyy HH:mm:ss Z"),
+            QStringLiteral("d MMM yyyy HH:mm:ss Z"),
+            QStringLiteral("ddd, d MMM yyyy HH:mm:ss"),
+        };
+        for (const QString &format : formats) {
+            dt = QDateTime::fromString(text, format);
+            if (dt.isValid())
+                break;
+        }
+    }
+    return dt.isValid() ? dt.toLocalTime() : QDateTime();
+}
+
+QString encodedHeader(const QString &value)
+{
+    bool ascii = true;
+    for (const QChar &c : value) {
+        if (c.unicode() > 127) {
+            ascii = false;
+            break;
+        }
+    }
+    if (ascii)
+        return value;
+    return QStringLiteral("=?UTF-8?B?")
+        + QString::fromLatin1(value.toUtf8().toBase64()) + QStringLiteral("?=");
+}
+
+} // namespace
+
+Mail MimeParser::parse(const QByteArray &raw, const QString &accountId,
+                       const QString &folder, QString *error)
+{
+    Mail mail;
+    mail.accountId = accountId;
+    mail.folder = folder;
+    QByteArray header;
+    QByteArray body;
+    splitHeaderBody(raw, &header, &body);
+    Part root;
+    root.headers = parseHeaders(header);
+    root.body = body;
+
+    const QString from = headerValue(root.headers, QStringLiteral("from"));
+    parseAddress(from, &mail.fromName, &mail.fromEmail);
+    if (mail.fromName.isEmpty())
+        mail.fromName = mail.fromEmail;
+
+    const QStringList to = splitAddresses(headerValue(root.headers, QStringLiteral("to")));
+    for (const QString &address : to) {
+        QString name;
+        QString email;
+        parseAddress(address, &name, &email);
+        if (!email.isEmpty())
+            mail.to << (name.isEmpty() ? email : name + QStringLiteral(" <") + email + QStringLiteral(">"));
+    }
+    const QStringList cc = splitAddresses(headerValue(root.headers, QStringLiteral("cc")));
+    for (const QString &address : cc) {
+        QString name;
+        QString email;
+        parseAddress(address, &name, &email);
+        if (!email.isEmpty())
+            mail.cc << (name.isEmpty() ? email : name + QStringLiteral(" <") + email + QStringLiteral(">"));
+    }
+
+    mail.subject = headerValue(root.headers, QStringLiteral("subject"));
+    mail.date = parseDate(headerValue(root.headers, QStringLiteral("date")));
+    if (!mail.date.isValid())
+        mail.date = QDateTime::currentDateTime();
+    mail.messageId = headerValue(root.headers, QStringLiteral("message-id"));
+    QString references = headerValue(root.headers, QStringLiteral("references"));
+    if (references.isEmpty())
+        references = headerValue(root.headers, QStringLiteral("in-reply-to"));
+    static const QRegularExpression idRe(QStringLiteral("<([^>]+)>"));
+    const auto refMatch = idRe.match(references);
+    if (refMatch.hasMatch())
+        mail.threadId = refMatch.captured(1);
+    else if (!mail.messageId.isEmpty())
+        mail.threadId = mail.messageId;
+    if (mail.threadId.startsWith(QLatin1Char('<')) && mail.threadId.endsWith(QLatin1Char('>')))
+        mail.threadId = mail.threadId.mid(1, mail.threadId.size() - 2);
+
+    bool hasText = false;
+    bool hasHtml = false;
+    QString html;
+    parsePart(root, 0, mail, &hasText, &hasHtml, &html);
+    if (!hasText && hasHtml)
+        mail.body = htmlToText(html);
+    if (mail.body.trimmed().isEmpty() && hasHtml)
+        mail.body = htmlToText(html);
+    if (mail.body.isEmpty() && error)
+        *error = QStringLiteral("邮件没有可显示的正文");
+    mail.avatar = mail.fromName;
+    return mail;
+}
+
+QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
+                             const QString &fromEmail)
+{
+    const QString boundary = QStringLiteral("----dearline-")
+        + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QString messageId = mail.messageId.isEmpty()
+        ? QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral("@dearline.local")
+        : mail.messageId;
+    QString out;
+    out += QStringLiteral("From: ")
+        + (fromName.isEmpty() ? encodedHeader(fromEmail)
+                              : encodedHeader(fromName) + QStringLiteral(" <") + fromEmail + QStringLiteral(">"))
+        + QStringLiteral("\r\n");
+    QStringList encodedRecipients;
+    for (const QString &recipient : mail.to) {
+        QString name;
+        QString email;
+        parseAddress(recipient, &name, &email);
+        if (email.isEmpty())
+            encodedRecipients << recipient;
+        else if (name.isEmpty())
+            encodedRecipients << email;
+        else
+            encodedRecipients << encodedHeader(name) + QStringLiteral(" <") + email + QStringLiteral(">");
+    }
+    out += QStringLiteral("To: ") + encodedRecipients.join(QStringLiteral(", ")) + QStringLiteral("\r\n");
+    out += QStringLiteral("Subject: ") + encodedHeader(mail.subject) + QStringLiteral("\r\n");
+    out += QStringLiteral("Date: ") + mail.date.toString(Qt::RFC2822Date) + QStringLiteral("\r\n");
+    out += QStringLiteral("Message-ID: <") + messageId + QStringLiteral(">\r\n");
+    out += QStringLiteral("MIME-Version: 1.0\r\n");
+
+    if (mail.attachments.isEmpty()) {
+        out += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
+        out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
+        out += QString::fromLatin1(mail.body.toUtf8().toBase64()) + QStringLiteral("\r\n");
+        return out.toUtf8();
+    }
+
+    out += QStringLiteral("Content-Type: multipart/mixed; boundary=\"") + boundary + QStringLiteral("\"\r\n\r\n");
+    out += QStringLiteral("--") + boundary + QStringLiteral("\r\n");
+    out += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
+    out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
+    out += QString::fromLatin1(mail.body.toUtf8().toBase64()) + QStringLiteral("\r\n");
+    for (const Attachment &a : mail.attachments) {
+        QByteArray data;
+        if (!a.localPath.isEmpty()) {
+            QFile file(a.localPath);
+            if (file.open(QIODevice::ReadOnly))
+                data = file.readAll();
+        }
+        out += QStringLiteral("--") + boundary + QStringLiteral("\r\n");
+        out += QStringLiteral("Content-Type: ") + (a.mime.isEmpty() ? QStringLiteral("application/octet-stream") : a.mime)
+            + QStringLiteral("; name=\"") + encodedHeader(a.name) + QStringLiteral("\"\r\n");
+        out += QStringLiteral("Content-Disposition: attachment; filename=\"") + encodedHeader(a.name) + QStringLiteral("\"\r\n");
+        out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
+        out += QString::fromLatin1(data.toBase64()) + QStringLiteral("\r\n");
+    }
+    out += QStringLiteral("--") + boundary + QStringLiteral("--\r\n");
+    return out.toUtf8();
+}
+
+} // namespace Dearline

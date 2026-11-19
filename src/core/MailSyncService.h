@@ -1,0 +1,37 @@
+#pragma once
+
+#include "core/Account.h"
+#include "core/MailTypes.h"
+
+#include <QObject>
+#include <QString>
+
+namespace Dearline {
+
+class MailStore;
+
+class MailSyncService : public QObject
+{
+    Q_OBJECT
+public:
+    explicit MailSyncService(MailStore *store, QObject *parent = nullptr);
+
+    bool busy() const { return m_busy; }
+    QString accountId() const { return m_accountId; }
+    void syncAccount(const QString &accountId);
+
+signals:
+    void started(const QString &accountId);
+    void finished(const QString &accountId, bool ok, const QString &message, int fetched);
+
+private:
+    void applyResult(const Account &account, bool ok, const QList<Mail> &mails,
+                     const QString &error);
+    void finish(const QString &accountId, bool ok, const QString &message, int fetched);
+
+    MailStore *m_store = nullptr;
+    bool m_busy = false;
+    QString m_accountId;
+};
+
+} // namespace Dearline

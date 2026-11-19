@@ -60,6 +60,7 @@ public:
 
     QVariantList accountList() const;
     QVariantMap account(const QString &id) const;
+    QVariantMap accountConfig(const QString &id) const;
     QString currentAccountId() const { return m_currentAccountId; }
     QString currentAccountName() const;
     QString currentAccountEmail() const;
@@ -89,6 +90,7 @@ public:
     QVariantMap mail(const QString &id) const;
     QVariantList threadMails(const QString &id) const;
     bool contains(const QString &id) const;
+    bool upsertRemoteMail(const Mail &mail, QString *error = nullptr);
     QVariantList activities() const { return m_activities; }
 
     bool archive(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
@@ -113,6 +115,10 @@ public:
                       const QString &actor = QStringLiteral("ui"));
     bool deleteTask(const QString &id, const QString &actor = QStringLiteral("ui"));
     void checkReminders(const QDateTime &now = QDateTime::currentDateTime());
+
+    bool accountUsesSmtp(const QString &accountId) const;
+    QVariantList pendingOutbox() const;
+    bool setSmtpResult(const QString &id, const QString &status, const QString &error = QString());
 
     QVariantList syncTasks(const QString &accountId) const;
     bool applyRemoteTask(const Task &task, QString *error = nullptr);
@@ -156,6 +162,7 @@ signals:
     void activity(const QVariantMap &entry);
     void tasksChanged();
     void accountsChanged();
+    void outboxQueued();
     void currentAccountChanged();
     void taskReminder(const QVariantMap &task);
 

@@ -9,6 +9,7 @@ Item {
     property bool shown: false
     signal addAccountRequested()
     signal editAccountRequested(var account)
+    signal mailSettingsRequested(var account)
     visible: shown
     z: 210
 
@@ -180,6 +181,25 @@ Item {
                             color: root.theme.textMuted
                             font.family: root.theme.fontFamily
                             font.pixelSize: 13
+                        }
+
+                        Text {
+                            anchors.right: deleteAccountButton.left
+                            anchors.rightMargin: 100
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "邮件"
+                            color: mailSettingsMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+
+                            MouseArea {
+                                id: mailSettingsMouse
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.mailSettingsRequested(modelData)
+                            }
                         }
 
                         Text {

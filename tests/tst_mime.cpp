@@ -1,0 +1,122 @@
+#include "core/MimeParser.h"
+
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Dearline;
+
+class MimeTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void plainMessage()
+    {
+        const QByteArray raw =
+            "From: =?UTF-8?B?5p6X5r+A?= <lin.ji@example.com>\r\n"
+            "To: Me <me@dearline.app>\r\n"
+            "Subject: =?UTF-8?B?5pys5ZGo6K6+6K6h6K+E5a6h?=\r\n"
+            "Date: Wed, 19 Nov 2026 10:42:00 +0800\r\n"
+            "Message-ID: <abc@example.com>\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "大家好，评审见。\r\n";
+        QString error;
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"), &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(mail.fromName, QStringLiteral("林激"));
+        QCOMPARE(mail.fromEmail, QStringLiteral("lin.ji@example.com"));
+        QCOMPARE(mail.subject, QStringLiteral("本周设计评审"));
+        QCOMPARE(mail.to.size(), 1);
+        QVERIFY(mail.to.first().contains(QStringLiteral("me@dearline.app")));
+        QVERIFY(mail.body.contains(QStringLiteral("评审见")));
+        QCOMPARE(mail.messageId, QStringLiteral("<abc@example.com>"));
+        QCOMPARE(mail.accountId, QStringLiteral("team"));
+        QCOMPARE(mail.folder, QStringLiteral("inbox"));
+        QVERIFY(mail.date.isValid());
+    }
+
+    void multipartAlternativeWithAttachment()
+    {
+        const QByteArray raw =
+            "From: Alice <alice@example.com>\r\n"
+            "To: Bob <bob@example.com>\r\n"
+            "Subject: Agenda\r\n"
+            "Date: Wed, 19 Nov 2026 09:00:00 +0000\r\n"
+            "Message-ID: <m2@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"BOUND\"\r\n\r\n"
+            "--BOUND\r\n"
+            "Content-Type: multipart/alternative; boundary=\"ALT\"\r\n\r\n"
+            "--ALT\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "Plain body\r\n"
+            "--ALT\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n\r\n"
+            "<p>HTML body</p>\r\n"
+            "--ALT--\r\n"
+            "--BOUND\r\n"
+            "Content-Type: application/pdf; name=\"agenda.pdf\"\r\n"
+            "Content-Disposition: attachment; filename=\"agenda.pdf\"\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "JVBERi0=\r\n"
+            "--BOUND--\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.subject, QStringLiteral("Agenda"));
+        QCOMPARE(mail.body, QStringLiteral("Plain body"));
+        QCOMPARE(mail.attachments.size(), 1);
+        QCOMPARE(mail.attachments.first().name, QStringLiteral("agenda.pdf"));
+        QCOMPARE(mail.attachments.first().mime, QStringLiteral("application/pdf"));
+        QCOMPARE(mail.attachments.first().size, 5);
+    }
+
+    void htmlOnlyAndQuotedPrintable()
+    {
+        const QByteArray raw =
+            "From: a@example.com\r\n"
+            "Subject: Hello\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+            "<p>Hello=20<b>world</b> &amp; friends</p>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.body, QStringLiteral("Hello world & friends"));
+    }
+
+    void buildRoundTrip()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + QStringLiteral("/spec.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("attachment body");
+        file.close();
+
+        Mail mail;
+        mail.accountId = QStringLiteral("team");
+        mail.to = {QStringLiteral("Bob <bob@example.com>")};
+        mail.subject = QStringLiteral("附件测试");
+        mail.body = QStringLiteral("见附件");
+        mail.date = QDateTime::currentDateTime();
+        Attachment a;
+        a.name = QStringLiteral("spec.txt");
+        a.mime = QStringLiteral("text/plain");
+        a.localPath = path;
+        mail.attachments = {a};
+
+        const QByteArray raw = MimeParser::build(mail, QStringLiteral("我"), QStringLiteral("me@example.com"));
+        const Mail copy = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(copy.subject, QStringLiteral("附件测试"));
+        QVERIFY(copy.body.contains(QStringLiteral("见附件")));
+        QCOMPARE(copy.to.size(), 1);
+        QVERIFY(copy.to.first().contains(QStringLiteral("bob@example.com")));
+        QCOMPARE(copy.attachments.size(), 1);
+        QCOMPARE(copy.attachments.first().name, QStringLiteral("spec.txt"));
+        QCOMPARE(copy.attachments.first().size, 15);
+    }
+};
+
+QTEST_GUILESS_MAIN(MimeTest)
+#include "tst_mime.moc"

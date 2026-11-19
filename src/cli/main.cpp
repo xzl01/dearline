@@ -75,7 +75,7 @@ int main(int argc, char *argv[])
         "status | caps | folders | list | search | read | send | reply | forward | archive | trash | "
         "delete | star | unstar | mark-read | mark-unread | move | label | unlabel | select | "
         "ui-folder | ui-search | compose | activity | undo | watch | rpc | "
-        "todo | todo-add | todo-done | todo-delete | accounts | account-add | account-use | account-sync"));
+        "todo | todo-add | todo-done | todo-delete | accounts | account-add | account-use | account-sync | mail-sync"));
     parser.addPositionalArgument(QStringLiteral("args"), QStringLiteral("命令参数"), QStringLiteral("[args...]"));
 
     QCommandLineOption jsonOpt(QStringLiteral("json"), QStringLiteral("输出原始 JSON"));
@@ -549,6 +549,21 @@ int main(int argc, char *argv[])
             printJson(result);
         else
             out << "当前账户: " << result.value(QStringLiteral("current")).toString() << Qt::endl;
+        return 0;
+    }
+    if (command == QStringLiteral("mail-sync")) {
+        if (rest.isEmpty()) {
+            err << "用法: mail-sync <账户 id>" << Qt::endl;
+            return 1;
+        }
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("account.mailSync"),
+                          QJsonObject{{QStringLiteral("id"), rest.at(0)}}, &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << "已开始收信: " << result.value(QStringLiteral("account")).toString() << Qt::endl;
         return 0;
     }
     if (command == QStringLiteral("account-sync")) {

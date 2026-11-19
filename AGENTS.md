@@ -42,7 +42,7 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
 ## 验证清单
 
 1. `cmake --build build -j20` 无错误（QML 也会被 `rcc` 打包，语法错误会在这里暴露）。
-2. `ctest --test-dir build --output-on-failure` 全绿（core / search / transport / types / sync）。
+2. `ctest --test-dir build --output-on-failure` 全绿（core / search / transport / types / mime / imap / smtp / sync）。
 3. `scripts/dev-render.sh /tmp/ui.png` 能生成截图且无 QML 运行时警告；需要高质量截图时用 `DEARLINE_SCALE=2`（2x 渲染后平滑缩小）。
 4. Agent 链路：
    ```bash
@@ -80,8 +80,10 @@ scripts/dev-render.sh /tmp/ui.png main
 - **会话聚合**：threadId 相同的邮件在列表中合并为一行；列表模型带 threadCount/threadUnread，阅读器用 ui.state.threadMails 或 mail.thread 取会话成员。
 - **标签**：内置 project/subscription，自定义标签 id 形如 l-xxxxxxxx；mail.label 接受标签 id，搜索 label: 同时接受 id 与显示名。标签 CRUD 不进入撤销栈。
 - **附件**：mail.send / draft.save 的 attachments 支持元数据数组或路径数组；ui.attachCompose 可给当前写信窗口加附件。
-- **账户**：邮件与待办按 `accountId` 隔离；`account.switch` 切换当前账户；本地账户不代表 IMAP 已接入。
+- **账户**：邮件与待办按 `accountId` 隔离；`account.switch` 切换当前账户；账户可配置 IMAP/SMTP，未配置时仍是本地账户。
 - **待办**：邮件转待办保留 mailId/threadId；截止提醒由 `MailStore::checkReminders` 触发；CalDAV 同步在 `TaskSync`，mock 测试在 `tst_sync`。
+- **邮件网络**：IMAP 收件在 `ImapClient` + `MailSyncService`；SMTP 发信在 `SmtpClient` + `OutboxService`，MIME 编解码在 `MimeParser`；测试用本地 mock 服务。
+- **发件箱**：配置 SMTP 的账户发信先标 `smtpStatus=pending`，OutboxService 后台发送后改为 `sent/failed`；不要绕过发件箱直接调用 SMTP。
 - 所有邮件写操作都会记录活动（actor=`agent`），并可通过 `undo` 撤销最近一次。
 - `ui.screenshot` 可以把当前窗口写成 PNG，适合做界面自查（不要把它当唯一验收手段）。
 
@@ -94,6 +96,9 @@ scripts/dev-render.sh /tmp/ui.png main
 | `src/agent/AgentServer.*` | JSON-RPC 分发、socket、事件广播 |
 | `src/agent/AgentClient.*` | CLI/MCP 的客户端 |
 | `src/core/TaskSync.*` | CalDAV VTODO 同步 |
+| `src/core/ImapClient.*` / `SmtpClient.*` | IMAP 收件 / SMTP 发信 |
+| `src/core/MimeParser.*` | MIME 解析与构造 |
+| `src/core/MailSyncService.*` / `OutboxService.*` | 邮件同步 / 发件箱 |
 | `qml/TodoPane.qml` / `TodoDialog.qml` | 待办视图与编辑器 |
 | `qml/AccountDialog.qml` | 本地账户 / CalDAV 配置 |
 | `src/cli/main.cpp` | `dearline-cli` |

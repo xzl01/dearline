@@ -112,6 +112,11 @@ QJsonObject Mail::toJson() const
     QJsonObject o;
     o.insert(QStringLiteral("id"), id);
     o.insert(QStringLiteral("accountId"), accountId);
+    o.insert(QStringLiteral("remoteUid"), remoteUid);
+    o.insert(QStringLiteral("remoteFolder"), remoteFolder);
+    o.insert(QStringLiteral("messageId"), messageId);
+    o.insert(QStringLiteral("smtpStatus"), smtpStatus);
+    o.insert(QStringLiteral("smtpError"), smtpError);
     o.insert(QStringLiteral("threadId"), threadId);
     o.insert(QStringLiteral("fromName"), fromName);
     o.insert(QStringLiteral("fromEmail"), fromEmail);
@@ -147,6 +152,11 @@ Mail Mail::fromJson(const QJsonObject &obj)
     Mail m;
     m.id = obj.value(QStringLiteral("id")).toString();
     m.accountId = obj.value(QStringLiteral("accountId")).toString(QStringLiteral("team"));
+    m.remoteUid = obj.value(QStringLiteral("remoteUid")).toString();
+    m.remoteFolder = obj.value(QStringLiteral("remoteFolder")).toString();
+    m.messageId = obj.value(QStringLiteral("messageId")).toString();
+    m.smtpStatus = obj.value(QStringLiteral("smtpStatus")).toString();
+    m.smtpError = obj.value(QStringLiteral("smtpError")).toString();
     m.threadId = obj.value(QStringLiteral("threadId")).toString();
     m.fromName = obj.value(QStringLiteral("fromName")).toString();
     m.fromEmail = obj.value(QStringLiteral("fromEmail")).toString();

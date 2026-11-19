@@ -10,6 +10,8 @@
 namespace Dearline {
 
 class TaskSync;
+class MailSyncService;
+class OutboxService;
 
 class AppController : public QObject
 {
@@ -45,6 +47,8 @@ class AppController : public QObject
     Q_PROPERTY(bool todoVisible READ todoVisible NOTIFY todoVisibleChanged)
     Q_PROPERTY(int openTaskCount READ openTaskCount NOTIFY tasksChanged)
     Q_PROPERTY(bool syncing READ syncing NOTIFY syncChanged)
+    Q_PROPERTY(bool mailSyncing READ mailSyncing NOTIFY mailSyncChanged)
+    Q_PROPERTY(bool smtpSending READ smtpSending NOTIFY smtpChanged)
 
 public:
     explicit AppController(MailStore *store, QObject *parent = nullptr);
@@ -80,6 +84,8 @@ public:
     bool todoVisible() const { return m_todoVisible; }
     int openTaskCount() const { return m_store->openTaskCount(); }
     bool syncing() const;
+    bool mailSyncing() const;
+    bool smtpSending() const;
 
     void setAgentClients(int count);
     void setAgentPanelVisible(bool visible);
@@ -142,6 +148,7 @@ public slots:
     bool updateAccount(const QString &id, const QVariantMap &fields);
     bool deleteAccount(const QString &id);
     void syncAccount(const QString &id);
+    void syncMailAccount(const QString &id);
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
@@ -165,6 +172,8 @@ signals:
     void currentAccountChanged();
     void todoVisibleChanged();
     void syncChanged();
+    void mailSyncChanged();
+    void smtpChanged();
 
 private:
     void refreshSelected();
@@ -191,6 +200,8 @@ private:
     bool m_labelsVisible = false;
     bool m_todoVisible = false;
     TaskSync *m_sync = nullptr;
+    MailSyncService *m_mailSync = nullptr;
+    OutboxService *m_outbox = nullptr;
     QString m_sourceText;
 };
 

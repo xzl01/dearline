@@ -1,0 +1,209 @@
+#include "core/SmtpClient.h"
+
+#include <QNetworkProxy>
+
+namespace Dearline {
+
+namespace {
+
+QByteArray base64Line(const QString &value)
+{
+    return value.toUtf8().toBase64() + "\r\n";
+}
+
+} // namespace
+
+SmtpClient::SmtpClient()
+{
+    m_socket.setProxy(QNetworkProxy::NoProxy);
+}
+
+bool SmtpClient::waitFor(const char *signal, int timeout, QString *error)
+{
+    if (m_socket.waitForReadyRead(timeout))
+        return true;
+    if (error)
+        *error = QStringLiteral("SMTP 读取超时：%1").arg(m_socket.errorString());
+    return false;
+}
+
+bool SmtpClient::readResponse(int *code, QString *text, QString *error)
+{
+    *code = 0;
+    text->clear();
+    while (true) {
+        if (!m_socket.canReadLine() && !waitFor("readyRead", 15000, error))
+            return false;
+        const QByteArray line = m_socket.readLine();
+        if (line.size() < 3) {
+            if (error)
+                *error = QStringLiteral("SMTP 响应格式错误");
+            return false;
+        }
+        bool ok = false;
+        const int value = line.left(3).toInt(&ok);
+        if (!ok) {
+            if (error)
+                *error = QStringLiteral("SMTP 响应格式错误：%1").arg(QString::fromUtf8(line).trimmed());
+            return false;
+        }
+        *code = value;
+        *text += QString::fromUtf8(line.mid(4)).trimmed();
+        if (line.size() > 3 && line.at(3) == '-')
+            continue;
+        break;
+    }
+    return true;
+}
+
+bool SmtpClient::command(const QByteArray &line, int expected, QString *error)
+{
+    return commandAny(line, {expected}, error);
+}
+
+bool SmtpClient::commandAny(const QByteArray &line, const QList<int> &expected, QString *error)
+{
+    const QByteArray payload = line + "\r\n";
+    if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(10000)) {
+        if (error)
+            *error = QStringLiteral("SMTP 写入失败");
+        return false;
+    }
+    int code = 0;
+    QString text;
+    if (!readResponse(&code, &text, error))
+        return false;
+    if (!expected.contains(code)) {
+        if (error)
+            *error = QStringLiteral("SMTP %1：%2").arg(code).arg(text);
+        return false;
+    }
+    return true;
+}
+
+bool SmtpClient::connectToServer(const Account &account, QString *error)
+{
+    if (account.smtpHost.trimmed().isEmpty()) {
+        if (error)
+            *error = QStringLiteral("SMTP 服务器为空");
+        return false;
+    }
+    const QString security = account.smtpSecurity.toLower();
+    const bool implicitTls = security == QStringLiteral("ssl") || security == QStringLiteral("tls");
+    if (implicitTls) {
+        m_socket.connectToHostEncrypted(account.smtpHost, quint16(account.smtpPort));
+        if (!m_socket.waitForEncrypted(20000)) {
+            if (error)
+                *error = QStringLiteral("SMTP TLS 连接失败：%1").arg(m_socket.errorString());
+            return false;
+        }
+    } else {
+        m_socket.connectToHost(account.smtpHost, quint16(account.smtpPort));
+        if (!m_socket.waitForConnected(15000)) {
+            if (error)
+                *error = QStringLiteral("SMTP 连接失败：%1").arg(m_socket.errorString());
+            return false;
+        }
+    }
+    int code = 0;
+    QString text;
+    if (!readResponse(&code, &text, error))
+        return false;
+    if (code != 220) {
+        if (error)
+            *error = QStringLiteral("SMTP 未就绪：%1 %2").arg(code).arg(text);
+        return false;
+    }
+    if (security == QStringLiteral("starttls")) {
+        if (!command("EHLO dearline", 250, error))
+            return false;
+        if (!command("STARTTLS", 220, error))
+            return false;
+        m_socket.startClientEncryption();
+        if (!m_socket.waitForEncrypted(20000)) {
+            if (error)
+                *error = QStringLiteral("SMTP STARTTLS 失败：%1").arg(m_socket.errorString());
+            return false;
+        }
+    }
+    if (!command("EHLO dearline", 250, error)) {
+        if (!command("HELO dearline", 250, error))
+            return false;
+    }
+    return true;
+}
+
+bool SmtpClient::login(const Account &account, QString *error)
+{
+    if (account.username.isEmpty())
+        return true;
+    if (!command("AUTH LOGIN", 334, error))
+        return false;
+    if (!command(base64Line(account.username).trimmed(), 334, error))
+        return false;
+    if (!command(base64Line(account.password).trimmed(), 235, error))
+        return false;
+    return true;
+}
+
+bool SmtpClient::send(const Account &account, const Mail &mail, const QByteArray &mime,
+                      QString *error)
+{
+    if (!connectToServer(account, error))
+        return false;
+    if (!login(account, error)) {
+        m_socket.close();
+        return false;
+    }
+    if (!command("MAIL FROM:<" + account.email.toUtf8() + ">", 250, error)) {
+        m_socket.close();
+        return false;
+    }
+    for (const QString &recipient : mail.to) {
+        QString name;
+        QString email = recipient;
+        const int lt = recipient.indexOf(QLatin1Char('<'));
+        const int gt = recipient.lastIndexOf(QLatin1Char('>'));
+        if (lt >= 0 && gt > lt)
+            email = recipient.mid(lt + 1, gt - lt - 1).trimmed();
+        if (email.isEmpty())
+            continue;
+        if (!commandAny("RCPT TO:<" + email.toUtf8() + ">", {250, 251}, error)) {
+            m_socket.close();
+            return false;
+        }
+    }
+    if (!command("DATA", 354, error)) {
+        m_socket.close();
+        return false;
+    }
+    QByteArray body;
+    for (const QByteArray &line : mime.split('\n')) {
+        QByteArray clean = line;
+        if (clean.endsWith('\r'))
+            clean.chop(1);
+        if (clean.startsWith('.'))
+            clean.prepend('.');
+        body += clean + "\r\n";
+    }
+    body += ".\r\n";
+    if (m_socket.write(body) != body.size() || !m_socket.waitForBytesWritten(30000)) {
+        if (error)
+            *error = QStringLiteral("SMTP 正文写入失败");
+        m_socket.close();
+        return false;
+    }
+    int code = 0;
+    QString text;
+    if (!readResponse(&code, &text, error) || code != 250) {
+        if (error && code != 250)
+            *error = QStringLiteral("SMTP 发信失败：%1 %2").arg(code).arg(text);
+        m_socket.close();
+        return false;
+    }
+    command("QUIT", 221, nullptr);
+    m_socket.close();
+    return true;
+}
+
+} // namespace Dearline

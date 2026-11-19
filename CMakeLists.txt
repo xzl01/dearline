@@ -20,6 +20,16 @@ add_library(dearline_core STATIC
     src/core/Task.cpp
     src/core/TaskSync.h
     src/core/TaskSync.cpp
+    src/core/MimeParser.h
+    src/core/MimeParser.cpp
+    src/core/ImapClient.h
+    src/core/ImapClient.cpp
+    src/core/MailSyncService.h
+    src/core/MailSyncService.cpp
+    src/core/SmtpClient.h
+    src/core/SmtpClient.cpp
+    src/core/OutboxService.h
+    src/core/OutboxService.cpp
     src/core/MailTypes.h
     src/core/MailTypes.cpp
     src/core/MailListModel.h
@@ -97,6 +107,18 @@ add_test(NAME transport COMMAND tst_transport)
 qt_add_executable(tst_types tests/tst_types.cpp)
 target_link_libraries(tst_types PRIVATE dearline_core Qt6::Test)
 add_test(NAME types COMMAND tst_types)
+
+qt_add_executable(tst_smtp tests/tst_smtp.cpp)
+target_link_libraries(tst_smtp PRIVATE dearline_core Qt6::Test)
+add_test(NAME smtp COMMAND tst_smtp)
+
+qt_add_executable(tst_imap tests/tst_imap.cpp)
+target_link_libraries(tst_imap PRIVATE dearline_core Qt6::Test)
+add_test(NAME imap COMMAND tst_imap)
+
+qt_add_executable(tst_mime tests/tst_mime.cpp)
+target_link_libraries(tst_mime PRIVATE dearline_core Qt6::Test)
+add_test(NAME mime COMMAND tst_mime)
 
 qt_add_executable(tst_sync tests/tst_sync.cpp)
 target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)

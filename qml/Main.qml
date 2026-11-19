@@ -41,6 +41,7 @@ Window {
                 theme: theme
                 onComposeClicked: app.openCompose("new")
                 onAddAccountRequested: accountDialog.openNew()
+                onMailSettingsRequested: function(account) { mailAccountDialog.openAccount(account) }
             }
 
             MailListPane {
@@ -90,6 +91,7 @@ Window {
         shown: app.settingsVisible
         onAddAccountRequested: accountDialog.openNew()
         onEditAccountRequested: function(account) { accountDialog.openAccount(account) }
+        onMailSettingsRequested: function(account) { mailAccountDialog.openAccount(account) }
     }
 
     LabelDialog {
@@ -110,6 +112,12 @@ Window {
 
     AccountDialog {
         id: accountDialog
+        anchors.fill: parent
+        theme: theme
+    }
+
+    MailAccountDialog {
+        id: mailAccountDialog
         anchors.fill: parent
         theme: theme
     }
@@ -283,6 +291,15 @@ Window {
             sidebar.showAccountMenu()
         else if (startupState === "account-dialog")
             accountDialog.openNew()
+        else if (startupState === "mail-settings") {
+            const list = store.accountList
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].current) {
+                    mailAccountDialog.openAccount(list[i])
+                    break
+                }
+            }
+        }
         else if (startupState === "todo-save") {
             app.openTodo()
             todoDialog.openNew("", "QML 保存测试", "来自 QML", "2026-11-25 15:30")

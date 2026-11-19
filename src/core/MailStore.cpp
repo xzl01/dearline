@@ -315,9 +315,40 @@ void MailStore::saveAccount(const Account &account)
     query.exec();
 }
 
+QVariantMap MailStore::accountConfig(const QString &id) const
+{
+    for (const Account &a : m_accounts) {
+        if (a.id != id)
+            continue;
+        QVariantMap map = a.toJson().toVariantMap();
+        int mailCount = 0;
+        int taskCount = 0;
+        int openCount = 0;
+        for (const Mail &m : m_mails) {
+            if (m.accountId == a.id)
+                ++mailCount;
+        }
+        for (const Task &t : m_tasks) {
+            if (t.accountId == a.id) {
+                ++taskCount;
+                if (!t.completed)
+                    ++openCount;
+            }
+        }
+        map.insert(QStringLiteral("mailCount"), mailCount);
+        map.insert(QStringLiteral("taskCount"), taskCount);
+        map.insert(QStringLiteral("openTaskCount"), openCount);
+        map.insert(QStringLiteral("current"), a.id == m_currentAccountId);
+        return map;
+    }
+    return {};
+}
+
 QVariantMap MailStore::accountMap(const Account &a) const
 {
-    QVariantMap map = a.toJson().toVariantMap();
+    QVariantMap map = accountConfig(a.id);
+    map.remove(QStringLiteral("password"));
+    map.remove(QStringLiteral("syncPassword"));
     int mailCount = 0;
     int taskCount = 0;
     int openCount = 0;
@@ -441,6 +472,33 @@ bool MailStore::updateAccount(const QString &id, const QVariantMap &fields, QStr
             a.syncCalendar = fields.value(QStringLiteral("syncCalendar")).toString();
         if (fields.contains(QStringLiteral("syncEnabled")))
             a.syncEnabled = fields.value(QStringLiteral("syncEnabled")).toBool();
+        if (fields.contains(QStringLiteral("imapHost")))
+            a.imapHost = fields.value(QStringLiteral("imapHost")).toString();
+        if (fields.contains(QStringLiteral("imapPort")))
+            a.imapPort = fields.value(QStringLiteral("imapPort")).toInt();
+        if (fields.contains(QStringLiteral("imapSecurity")))
+            a.imapSecurity = fields.value(QStringLiteral("imapSecurity")).toString();
+        if (fields.contains(QStringLiteral("imapFolder")))
+            a.imapFolder = fields.value(QStringLiteral("imapFolder")).toString();
+        if (fields.contains(QStringLiteral("smtpHost")))
+            a.smtpHost = fields.value(QStringLiteral("smtpHost")).toString();
+        if (fields.contains(QStringLiteral("smtpPort")))
+            a.smtpPort = fields.value(QStringLiteral("smtpPort")).toInt();
+        if (fields.contains(QStringLiteral("smtpSecurity")))
+            a.smtpSecurity = fields.value(QStringLiteral("smtpSecurity")).toString();
+        if (fields.contains(QStringLiteral("username")))
+            a.username = fields.value(QStringLiteral("username")).toString();
+        if (fields.contains(QStringLiteral("password")))
+            a.password = fields.value(QStringLiteral("password")).toString();
+        if (fields.contains(QStringLiteral("mailSyncEnabled")))
+            a.mailSyncEnabled = fields.value(QStringLiteral("mailSyncEnabled")).toBool();
+        if (a.mailSyncEnabled)
+            a.kind = QStringLiteral("imap");
+        if (fields.contains(QStringLiteral("lastMailSync"))) {
+            const QVariant v = fields.value(QStringLiteral("lastMailSync"));
+            a.lastMailSync = v.canConvert<QDateTime>() ? v.toDateTime()
+                                                       : QDateTime::fromString(v.toString(), Qt::ISODate);
+        }
         if (fields.contains(QStringLiteral("lastSync"))) {
             const QVariant v = fields.value(QStringLiteral("lastSync"));
             a.lastSync = v.canConvert<QDateTime>() ? v.toDateTime()
@@ -803,6 +861,45 @@ bool MailStore::deleteTask(const QString &id, const QString &actor)
     return true;
 }
 
+
+
+bool MailStore::accountUsesSmtp(const QString &accountId) const
+{
+    const QVariantMap a = account(accountId);
+    return !a.value(QStringLiteral("smtpHost")).toString().trimmed().isEmpty()
+        && !a.value(QStringLiteral("username")).toString().trimmed().isEmpty();
+}
+
+QVariantList MailStore::pendingOutbox() const
+{
+    QVariantList out;
+    for (const Mail &m : m_mails) {
+        if (m.smtpStatus == QStringLiteral("pending"))
+            out << mail(m.id);
+    }
+    return out;
+}
+
+bool MailStore::setSmtpResult(const QString &id, const QString &status, const QString &error)
+{
+    Mail *m = findMail(id);
+    if (!m)
+        return false;
+    m->smtpStatus = status;
+    m->smtpError = error;
+    saveMail(*m);
+    emit mailUpdated(id);
+    rebuild();
+    notifyCounts();
+    recordActivity(QStringLiteral("smtp"),
+                   status == QStringLiteral("sent") ? QStringLiteral("smtp_sent")
+                                                    : QStringLiteral("smtp_failed"),
+                   status == QStringLiteral("sent")
+                       ? QStringLiteral("已通过 SMTP 发送「%1」").arg(m->subject)
+                       : QStringLiteral("SMTP 发送失败「%1」：%2").arg(m->subject, error),
+                   false);
+    return true;
+}
 
 QVariantList MailStore::syncTasks(const QString &accountId) const
 {
@@ -1325,6 +1422,52 @@ QVariantList MailStore::threadMails(const QString &id) const
     return out;
 }
 
+
+bool MailStore::upsertRemoteMail(const Mail &mail, QString *error)
+{
+    if (mail.accountId.isEmpty() || account(mail.accountId).isEmpty()) {
+        if (error)
+            *error = QStringLiteral("找不到账户: %1").arg(mail.accountId);
+        return false;
+    }
+    Mail *existing = nullptr;
+    for (Mail &m : m_mails) {
+        if (m.accountId != mail.accountId)
+            continue;
+        if (!mail.remoteUid.isEmpty() && !m.remoteUid.isEmpty()
+            && m.remoteFolder == mail.remoteFolder && m.remoteUid == mail.remoteUid) {
+            existing = &m;
+            break;
+        }
+        if (!mail.messageId.isEmpty() && !m.messageId.isEmpty() && m.messageId == mail.messageId) {
+            existing = &m;
+            break;
+        }
+    }
+    if (existing) {
+        const QString id = existing->id;
+        const QStringList labels = existing->labels;
+        *existing = mail;
+        existing->id = id;
+        existing->labels = labels;
+        if (existing->threadId.isEmpty())
+            existing->threadId = existing->id;
+        saveMail(*existing);
+        emit mailUpdated(existing->id);
+    } else {
+        Mail m = mail;
+        if (m.id.isEmpty())
+            m.id = newId(QStringLiteral("m"));
+        if (m.threadId.isEmpty())
+            m.threadId = m.id;
+        m_mails << m;
+        saveMail(m);
+    }
+    rebuild();
+    notifyCounts();
+    return true;
+}
+
 bool MailStore::contains(const QString &id) const
 {
     return findMail(id) != nullptr;
@@ -1788,9 +1931,12 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     m.folder = QStringLiteral("sent");
     m.avatar = QStringLiteral("我");
     m.attachments = cleanAttachments(attachments);
+    m.smtpStatus = accountUsesSmtp(m.accountId) ? QStringLiteral("pending") : QStringLiteral("local");
 
     upsertInMemory(m);
     saveMail(m);
+    if (m.smtpStatus == QStringLiteral("pending"))
+        emit outboxQueued();
     UndoRecord rec;
     rec.label = QStringLiteral("发送邮件");
     rec.actor = actor;
@@ -1833,7 +1979,11 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
     draft->date = QDateTime::currentDateTime();
     draft->folder = QStringLiteral("sent");
     draft->attachments = cleanAttachments(attachments);
+    draft->smtpStatus = accountUsesSmtp(draft->accountId) ? QStringLiteral("pending")
+                                                          : QStringLiteral("local");
     saveMail(*draft);
+    if (draft->smtpStatus == QStringLiteral("pending"))
+        emit outboxQueued();
 
     UndoRecord rec;
     rec.label = QStringLiteral("发送草稿");
@@ -1883,9 +2033,13 @@ QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
     replyMail.date = QDateTime::currentDateTime();
     replyMail.folder = QStringLiteral("sent");
     replyMail.avatar = QStringLiteral("我");
+    replyMail.smtpStatus = accountUsesSmtp(replyMail.accountId) ? QStringLiteral("pending")
+                                                                : QStringLiteral("local");
 
     upsertInMemory(replyMail);
     saveMail(replyMail);
+    if (replyMail.smtpStatus == QStringLiteral("pending"))
+        emit outboxQueued();
     if (original.unread) {
         Mail updated = original;
         updated.unread = false;
@@ -1949,9 +2103,12 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
     fwd.folder = QStringLiteral("sent");
     fwd.avatar = QStringLiteral("我");
     fwd.attachments = original.attachments;
+    fwd.smtpStatus = accountUsesSmtp(fwd.accountId) ? QStringLiteral("pending") : QStringLiteral("local");
 
     upsertInMemory(fwd);
     saveMail(fwd);
+    if (fwd.smtpStatus == QStringLiteral("pending"))
+        emit outboxQueued();
     UndoRecord rec;
     rec.label = QStringLiteral("转发邮件");
     rec.actor = actor;

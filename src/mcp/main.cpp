@@ -174,6 +174,9 @@ QJsonObject toolList()
     tools.append(tool(QStringLiteral("delete_todo"), QStringLiteral("删除待办"),
                       schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("待办 id"))}},
                               QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("sync_mail"), QStringLiteral("通过 IMAP 拉取账户收件箱"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("账户 id"))}},
+                             QJsonArray{QStringLiteral("id")})));
     tools.append(tool(QStringLiteral("sync_account"), QStringLiteral("同步账户的 CalDAV 待办"),
                       schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("账户 id"))}},
                               QJsonArray{QStringLiteral("id")})));
@@ -217,6 +220,7 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         {"complete_todo", "todo.complete"},
         {"delete_todo", "todo.delete"},
         {"sync_account", "account.sync"},
+        {"sync_mail", "account.mailSync"},
         {"convert_to_todo", "ui.convertToTodo"},
         {"undo", "undo"},
     };

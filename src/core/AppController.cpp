@@ -1,4 +1,6 @@
 #include "core/AppController.h"
+#include "core/MailSyncService.h"
+#include "core/OutboxService.h"
 #include "core/TaskSync.h"
 
 #include <QClipboard>
@@ -65,6 +67,37 @@ AppController::AppController(MailStore *store, QObject *parent)
                     showToast(message, false);
                 }
             });
+
+    m_mailSync = new MailSyncService(m_store, this);
+    connect(m_mailSync, &MailSyncService::started, this, [this](const QString &) {
+        emit mailSyncChanged();
+    });
+    connect(m_mailSync, &MailSyncService::finished, this,
+            [this](const QString &, bool ok, const QString &message, int) {
+                emit mailSyncChanged();
+                showToast(message, false);
+                Q_UNUSED(ok)
+            });
+
+    m_outbox = new OutboxService(m_store, this);
+    connect(m_outbox, &OutboxService::started, this, [this](int) {
+        emit smtpChanged();
+    });
+    connect(m_outbox, &OutboxService::finished, this,
+            [this](int sent, int failed, const QString &lastError) {
+                emit smtpChanged();
+                if (failed > 0) {
+                    showToast(QStringLiteral("邮件发送失败：%1")
+                                  .arg(lastError.isEmpty() ? QStringLiteral("%1 封").arg(failed)
+                                                           : lastError), false);
+                } else if (sent > 0) {
+                    showToast(QStringLiteral("邮件已发送"), false);
+                }
+            });
+    connect(m_store, &MailStore::outboxQueued, this, [this]() {
+        QTimer::singleShot(0, m_outbox, &OutboxService::sendPending);
+    });
+    QTimer::singleShot(1500, m_outbox, &OutboxService::sendPending);
 }
 
 void AppController::handleActivity(const QVariantMap &entry)
@@ -393,7 +426,9 @@ bool AppController::sendCompose(const QString &to, const QString &subject, const
     closeCompose();
     if (!draftId.isEmpty())
         clearSelection();
-    showToast(QStringLiteral("邮件已发送"), true);
+    const bool queued = m_store->mail(id).value(QStringLiteral("smtpStatus")).toString()
+        == QStringLiteral("pending");
+    showToast(queued ? QStringLiteral("邮件已加入发件箱") : QStringLiteral("邮件已发送"), !queued);
     return true;
 }
 
@@ -421,7 +456,9 @@ bool AppController::sendOpenCompose(const QString &actor)
     closeCompose();
     if (!draftId.isEmpty())
         clearSelection();
-    showToast(QStringLiteral("邮件已发送"), true);
+    const bool queued = m_store->mail(id).value(QStringLiteral("smtpStatus")).toString()
+        == QStringLiteral("pending");
+    showToast(queued ? QStringLiteral("邮件已加入发件箱") : QStringLiteral("邮件已发送"), !queued);
     return true;
 }
 
@@ -751,6 +788,27 @@ QString AppController::createAccount(const QString &name, const QString &email, 
 bool AppController::syncing() const
 {
     return m_sync && m_sync->busy();
+}
+
+bool AppController::smtpSending() const
+{
+    return m_outbox && m_outbox->busy();
+}
+
+bool AppController::mailSyncing() const
+{
+    return m_mailSync && m_mailSync->busy();
+}
+
+void AppController::syncMailAccount(const QString &id)
+{
+    if (!m_mailSync)
+        return;
+    if (m_mailSync->busy()) {
+        showToast(QStringLiteral("邮件同步正在进行中"), false);
+        return;
+    }
+    m_mailSync->syncAccount(id);
 }
 
 void AppController::syncAccount(const QString &id)

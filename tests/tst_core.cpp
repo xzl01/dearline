@@ -688,6 +688,14 @@ private slots:
                  QStringLiteral("设计工作室"));
         QCOMPARE(m_store->account(work).value(QStringLiteral("color")).toString(),
                  QStringLiteral("#0F766E"));
+        QVERIFY(m_store->updateAccount(work, QVariantMap{{QStringLiteral("password"), QStringLiteral("secret")},
+                                                          {QStringLiteral("syncPassword"), QStringLiteral("caldav-secret")}}));
+        QVERIFY(!m_store->account(work).contains(QStringLiteral("password")));
+        QVERIFY(!m_store->account(work).contains(QStringLiteral("syncPassword")));
+        QCOMPARE(m_store->accountConfig(work).value(QStringLiteral("password")).toString(),
+                 QStringLiteral("secret"));
+        QCOMPARE(m_store->accountConfig(work).value(QStringLiteral("syncPassword")).toString(),
+                 QStringLiteral("caldav-secret"));
 
         QVERIFY(m_store->setCurrentAccount(QStringLiteral("team")));
         QVERIFY(!m_store->deleteAccount(QStringLiteral("team")));

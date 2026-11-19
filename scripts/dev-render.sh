@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 在 dev233 上离屏渲染见信界面，用于视觉回归。
-# 用法: scripts/dev-render.sh [输出路径] [状态: main|todo|todo-dialog|accounts|account-dialog|compose|compose-warning|compose-attachment|settings|agent|reply|search|threaded|labels|source|draft]
+# 用法: scripts/dev-render.sh [输出路径] [状态: main|todo|todo-dialog|accounts|account-dialog|mail-settings|compose|compose-warning|compose-attachment|settings|agent|reply|search|threaded|labels|source|draft]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

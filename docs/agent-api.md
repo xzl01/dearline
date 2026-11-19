@@ -71,7 +71,7 @@
 | `mail.source` | `id` | 原始邮件（头信息 + 正文） |
 | `mail.export` | `id`, `path` | 导出 `.eml` |
 | `mail.search` | `query`, `limit`, `account` | 全局搜索（支持语法，见下） |
-| `mail.send` | `to`, `subject`, `body`, `attachments` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组 |
+| `mail.send` | `to`, `subject`, `body`, `attachments` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组；配置 SMTP 时进入后台发件箱 |
 | `mail.reply` | `id`, `body`, `all` | 回复，原邮件会标为已读 |
 | `mail.forward` | `id`, `to`, `body` | 转发 |
 | `mail.archive` | `ids` | 归档 |
@@ -86,10 +86,11 @@
 | `label.delete` | `id` | 删除标签并从邮件移除 |
 | `account.list` | — | 账户列表、当前账户与邮件/待办计数 |
 | `account.create` | `name`, `email`, `color?`, `switch?` | 新建本地账户 |
-| `account.update` | `id`, `name?`, `email?`, `color?`, `syncUrl?`, `syncUser?`, `syncPassword?`, `syncCalendar?`, `syncEnabled?` | 修改账户与 CalDAV 配置 |
+| `account.update` | `id`, `name?`, `email?`, `color?`, CalDAV 字段, `imapHost?`, `imapPort?`, `imapSecurity?`, `imapFolder?`, `smtpHost?`, `smtpPort?`, `smtpSecurity?`, `username?`, `password?`, `mailSyncEnabled?` | 修改账户、CalDAV 与 IMAP/SMTP 配置 |
 | `account.delete` | `id` | 删除空账户（仍有邮件/待办时拒绝） |
 | `account.switch` | `id` | 切换当前账户 |
 | `account.sync` | `id` | 触发该账户的 CalDAV 待办同步（异步，结果通过 Toast/活动反馈） |
+| `account.mailSync` | `id` | 通过 IMAP 拉取该账户收件箱（异步） |
 | `todo.list` | `account?`, `completed?` | 列出待办，省略 `completed` 为全部 |
 | `todo.get` | `id` | 读取单个待办 |
 | `todo.create` | `title`, `due?`, `notes?`, `mailId?`, `priority?`, `account?` | 新建待办；`mailId` 可从邮件派生 |
@@ -122,6 +123,34 @@
 
 `to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。标签 CRUD 不进入撤销栈（活动记录 `undoable=false`），给邮件加/删标签仍可撤销。
 
+
+
+### IMAP / SMTP
+
+账户可同时配置收信与发信：
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"account.update","params":{
+  "id":"a-xxxxxxxx",
+  "imapHost":"imap.example.com",
+  "imapPort":993,
+  "imapSecurity":"ssl",
+  "imapFolder":"INBOX",
+  "smtpHost":"smtp.example.com",
+  "smtpPort":465,
+  "smtpSecurity":"ssl",
+  "username":"me@example.com",
+  "password":"app-token",
+  "mailSyncEnabled":true
+}}
+```
+
+然后调用 `account.mailSync` 拉取收件箱。安全选项为 `ssl`（隐式 TLS）、`starttls`、`none`。
+
+- 收件：只拉取 INBOX 最近 30 封，按 IMAP UID / Message-ID 去重；解析 MIME 纯文本/HTML/附件元数据。
+- 发信：`mail.send` / 回复 / 转发会先写入已发送并发件箱；后台 SMTP 投递后把 `smtpStatus` 从 `pending` 改为 `sent` 或 `failed`。
+- 当前不包含 IDLE 推送、POP3、OAuth2、远端删除传播；附件不落盘。
+- 密码/令牌明文保存在本地 SQLite，数据目录权限 0700。
 
 ### 待办与账户
 
@@ -206,6 +235,7 @@ dearline-cli accounts
 dearline-cli account-add 工作室 work@studio.design
 dearline-cli account-use a-xxxxxxxx
 dearline-cli account-sync a-xxxxxxxx
+dearline-cli mail-sync a-xxxxxxxx
 dearline-cli activity --count 10
 dearline-cli undo
 dearline-cli watch
@@ -229,7 +259,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `convert_to_todo`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
 
 ## Agent 建议流程
 

@@ -86,7 +86,7 @@ void TaskSync::syncAccount(const QString &accountId)
 {
     if (m_busy)
         return;
-    const QVariantMap data = m_store->account(accountId);
+    const QVariantMap data = m_store->accountConfig(accountId);
     if (data.isEmpty()) {
         emit finished(accountId, false, QStringLiteral("找不到账户"), 0, 0);
         return;

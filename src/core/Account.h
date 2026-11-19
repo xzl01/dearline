@@ -20,6 +20,18 @@ struct Account
     QDateTime lastSync;
     bool syncEnabled = false;
 
+    QString imapHost;
+    int imapPort = 993;
+    QString imapSecurity = QStringLiteral("ssl"); // ssl | starttls | none
+    QString imapFolder = QStringLiteral("INBOX");
+    QString smtpHost;
+    int smtpPort = 465;
+    QString smtpSecurity = QStringLiteral("ssl");
+    QString username;
+    QString password;
+    bool mailSyncEnabled = false;
+    QDateTime lastMailSync;
+
     QJsonObject toJson() const;
     static Account fromJson(const QJsonObject &obj);
 };

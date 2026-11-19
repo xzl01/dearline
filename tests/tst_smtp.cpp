@@ -1,0 +1,173 @@
+#include "core/MailStore.h"
+#include "core/MimeParser.h"
+#include "core/OutboxService.h"
+#include "core/SmtpClient.h"
+
+#include <QHostAddress>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QtTest>
+
+using namespace Dearline;
+
+class MockSmtpThread : public QThread
+{
+    Q_OBJECT
+public:
+    quint16 port = 0;
+    QByteArray data;
+    QStringList commands;
+
+signals:
+    void ready();
+
+protected:
+    void run() override
+    {
+        QTcpServer server;
+        if (!server.listen(QHostAddress::LocalHost, 0))
+            return;
+        port = server.serverPort();
+        emit ready();
+        connect(&server, &QTcpServer::newConnection, &server, [&server, this]() {
+            while (QTcpSocket *socket = server.nextPendingConnection()) {
+                socket->write("220 mock SMTP\r\n");
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, this]() {
+                    QByteArray buffer = socket->property("buf").toByteArray();
+                    buffer += socket->readAll();
+                    int nl = buffer.indexOf('\n');
+                    bool inData = socket->property("data").toBool();
+                    while (nl >= 0) {
+                        QByteArray line = buffer.left(nl);
+                        buffer.remove(0, nl + 1);
+                        nl = buffer.indexOf('\n');
+                        if (line.endsWith('\r'))
+                            line.chop(1);
+                        if (inData) {
+                            if (line == ".") {
+                                inData = false;
+                                socket->setProperty("data", false);
+                                socket->write("250 queued\r\n");
+                            } else {
+                                data += line + "\n";
+                            }
+                            continue;
+                        }
+                        commands << QString::fromUtf8(line.left(80));
+                        if (line.startsWith("EHLO")) {
+                            socket->write("250-mock\r\n250 AUTH LOGIN\r\n");
+                        } else if (line == "AUTH LOGIN") {
+                            socket->setProperty("auth", 1);
+                            socket->write("334 VXNlcm5hbWU6\r\n");
+                        } else if (socket->property("auth").toInt() == 1) {
+                            socket->setProperty("auth", 2);
+                            socket->write("334 UGFzc3dvcmQ6\r\n");
+                        } else if (socket->property("auth").toInt() == 2) {
+                            socket->setProperty("auth", 0);
+                            socket->write("235 authenticated\r\n");
+                        } else if (line == "MAIL FROM" || line.startsWith("MAIL FROM:")) {
+                            socket->write("250 ok\r\n");
+                        } else if (line.startsWith("RCPT TO:")) {
+                            socket->write("250 ok\r\n");
+                        } else if (line == "DATA") {
+                            inData = true;
+                            socket->setProperty("data", true);
+                            socket->write("354 go ahead\r\n");
+                        } else if (line == "QUIT") {
+                            socket->write("221 bye\r\n");
+                            socket->disconnectFromHost();
+                        } else {
+                            socket->write("250 ok\r\n");
+                        }
+                    }
+                    socket->setProperty("buf", buffer);
+                });
+            }
+        });
+        exec();
+    }
+};
+
+class SmtpTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void directSend()
+    {
+        MockSmtpThread server;
+        QSignalSpy ready(&server, &MockSmtpThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.email = QStringLiteral("me@example.com");
+        account.name = QStringLiteral("我");
+        account.smtpHost = QStringLiteral("127.0.0.1");
+        account.smtpPort = server.port;
+        account.smtpSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        Mail mail;
+        mail.to = {QStringLiteral("Bob <bob@example.com>")};
+        mail.subject = QStringLiteral("SMTP 测试");
+        mail.body = QStringLiteral("正文");
+        mail.date = QDateTime::currentDateTime();
+        const QByteArray mime = MimeParser::build(mail, account.name, account.email);
+        SmtpClient client;
+        QString error;
+        QVERIFY2(client.send(account, mail, mime, &error), qPrintable(error));
+        QVERIFY(server.data.contains("Subject:"));
+        QVERIFY(server.data.contains("To: Bob <bob@example.com>"));
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void outboxSendsPending()
+    {
+        MockSmtpThread server;
+        QSignalSpy ready(&server, &MockSmtpThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MailStore store;
+        QString error;
+        QVERIFY2(store.open(dir.path(), &error), qPrintable(error));
+        const QString accountId = store.createAccount(QStringLiteral("网络邮箱"),
+                                                      QStringLiteral("me@example.com"), QString());
+        QVERIFY(store.updateAccount(accountId,
+                                    QVariantMap{{QStringLiteral("smtpHost"), QStringLiteral("127.0.0.1")},
+                                                {QStringLiteral("smtpPort"), int(server.port)},
+                                                {QStringLiteral("smtpSecurity"), QStringLiteral("none")},
+                                                {QStringLiteral("username"), QStringLiteral("user")},
+                                                {QStringLiteral("password"), QStringLiteral("pass")}}));
+        QVERIFY(store.setCurrentAccount(accountId));
+        const QString id = store.send({QStringLiteral("bob@example.com")},
+                                      QStringLiteral("Outbox 测试"), QStringLiteral("正文"));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(store.mail(id).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("pending"));
+
+        OutboxService outbox(&store);
+        QSignalSpy finished(&outbox, &OutboxService::finished);
+        outbox.sendPending();
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QCOMPARE(finished.first().at(0).toInt(), 1);
+        QCOMPARE(store.mail(id).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("sent"));
+        QVERIFY(!server.data.isEmpty());
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+};
+
+QTEST_GUILESS_MAIN(SmtpTest)
+#include "tst_smtp.moc"
