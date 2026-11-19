@@ -150,6 +150,13 @@ QJsonObject toolList()
     tools.append(tool(QStringLiteral("set_signature"), QStringLiteral("设置邮件签名"),
                       schema(QJsonObject{{QStringLiteral("signature"), prop(QStringLiteral("string"), QStringLiteral("新签名"))}},
                              QJsonArray{QStringLiteral("signature")})));
+    tools.append(tool(QStringLiteral("get_settings"), QStringLiteral("读取签名、会话分组、排序与自动收信设置"), schema({})));
+    tools.append(tool(QStringLiteral("set_view"), QStringLiteral("设置会话分组与排序"),
+                      schema(QJsonObject{{QStringLiteral("threaded"), prop(QStringLiteral("boolean"), QStringLiteral("按会话分组"))},
+                                         {QStringLiteral("sort"), prop(QStringLiteral("integer"), QStringLiteral("0 日期↓ / 1 日期↑ / 2 发件人 / 3 主题"))}})));
+    tools.append(tool(QStringLiteral("set_auto_sync"), QStringLiteral("开关每 5 分钟自动收信"),
+                      schema(QJsonObject{{QStringLiteral("enabled"), prop(QStringLiteral("boolean"), QStringLiteral("true 开启"))}},
+                             QJsonArray{QStringLiteral("enabled")})));
     tools.append(tool(QStringLiteral("screenshot"), QStringLiteral("截取当前界面，返回图片路径"),
                       schema(QJsonObject{{QStringLiteral("path"), prop(QStringLiteral("string"), QStringLiteral("保存路径，省略则写入运行时目录"))}})));
     tools.append(tool(QStringLiteral("open_compose"), QStringLiteral("打开写邮件窗口并预填"),
@@ -214,6 +221,9 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         {"thread", "mail.thread"},
         {"get_source", "mail.source"},
         {"set_signature", "settings.set"},
+        {"get_settings", "settings.get"},
+        {"set_view", "settings.set"},
+        {"set_auto_sync", "settings.set"},
         {"screenshot", "ui.screenshot"},
         {"open_compose", "ui.compose"},
         {"list_accounts", "account.list"},
@@ -241,8 +251,13 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         if (!client.connectToServer(AgentClient::discoverSocket(), &error))
             return textResult(QJsonObject{{QStringLiteral("error"), error}}, true);
     }
+    // set_auto_sync 的入参是 enabled，转成 settings.set 的 autoSync。
+    QJsonObject arguments = args;
+    if (name == QStringLiteral("set_auto_sync"))
+        arguments = QJsonObject{{QStringLiteral("autoSync"),
+                                 args.value(QStringLiteral("enabled")).toBool(true)}};
     QString error;
-    const QJsonObject result = client.call(method, args, &error);
+    const QJsonObject result = client.call(method, arguments, &error);
     if (!error.isEmpty())
         return textResult(QJsonObject{{QStringLiteral("error"), error}}, true);
     return textResult(result);

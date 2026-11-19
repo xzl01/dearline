@@ -264,7 +264,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `get_settings`, `set_view`, `set_auto_sync`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
 
 ## Agent 建议流程
 
