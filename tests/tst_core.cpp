@@ -33,6 +33,7 @@ private slots:
         QVERIFY(m_dir.isValid());
         m_store = new MailStore(this);
         QString error;
+        m_store->setDemoSeed(true);
         QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
         m_app = new AppController(m_store, this);
         m_agent = new AgentServer(m_store, m_app, this);
@@ -50,6 +51,46 @@ private slots:
         QDir().mkpath(m_dir.path());
     }
 
+
+    void addAccountDialogFields()
+    {
+        // 复刻“添加邮箱账户”对话框的保存路径：先建账户，再写入服务器配置。
+        const QString id = m_app->createAccount(QStringLiteral("工作室"),
+                                                QStringLiteral("work@studio.design"),
+                                                QStringLiteral("#0F766E"));
+        QVERIFY(!id.isEmpty());
+        QVariantMap fields{
+            {QStringLiteral("name"), QStringLiteral("工作室")},
+            {QStringLiteral("email"), QStringLiteral("work@studio.design")},
+            {QStringLiteral("color"), QStringLiteral("#0F766E")},
+            {QStringLiteral("syncUrl"), QString()},
+            {QStringLiteral("syncUser"), QString()},
+            {QStringLiteral("syncEnabled"), false},
+            {QStringLiteral("imapHost"), QStringLiteral("imap.studio.design")},
+            {QStringLiteral("imapPort"), 993},
+            {QStringLiteral("imapSecurity"), QStringLiteral("ssl")},
+            {QStringLiteral("imapFolder"), QStringLiteral("INBOX")},
+            {QStringLiteral("smtpHost"), QStringLiteral("smtp.studio.design")},
+            {QStringLiteral("smtpPort"), 465},
+            {QStringLiteral("smtpSecurity"), QStringLiteral("ssl")},
+            {QStringLiteral("username"), QStringLiteral("work@studio.design")},
+            {QStringLiteral("password"), QStringLiteral("token")},
+            {QStringLiteral("mailSyncEnabled"), true},
+        };
+        QVERIFY(m_app->updateAccount(id, fields));
+        const QVariantMap account = m_store->account(id);
+        QCOMPARE(account.value(QStringLiteral("imapHost")).toString(),
+                 QStringLiteral("imap.studio.design"));
+        QCOMPARE(account.value(QStringLiteral("smtpHost")).toString(),
+                 QStringLiteral("smtp.studio.design"));
+        QCOMPARE(account.value(QStringLiteral("username")).toString(),
+                 QStringLiteral("work@studio.design"));
+        QCOMPARE(account.value(QStringLiteral("mailSyncEnabled")).toBool(), true);
+        QCOMPARE(account.value(QStringLiteral("kind")).toString(), QStringLiteral("imap"));
+        QCOMPARE(m_store->currentAccountId(), id);
+        // 密码不进入对外暴露的账户数据。
+        QVERIFY(!account.contains(QStringLiteral("password")));
+    }
 
     void mailSettingsTestConnection()
     {
@@ -557,6 +598,7 @@ private slots:
                                                    QStringLiteral("持久草稿"), QStringLiteral("正文"));
 
         QString error;
+        m_store->setDemoSeed(true);
         QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
         QCOMPARE(m_store->signature(), QStringLiteral("-- \n持久化签名"));
         QVERIFY(m_store->threaded());
@@ -945,6 +987,7 @@ private slots:
         const QString id = m_store->createTask(QStringLiteral("持久待办"), QDateTime());
         QVERIFY(!id.isEmpty());
         QString error;
+        m_store->setDemoSeed(true);
         QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
         QVERIFY(!m_store->task(id).isEmpty());
         QCOMPARE(m_store->task(id).value(QStringLiteral("title")).toString(), QStringLiteral("持久待办"));

@@ -141,37 +141,54 @@ Rectangle {
         viewMenu.showAt(viewButton)
     }
 
-    Dtk.Menu {
+    AppMenu {
         id: viewMenu
         parent: root
+        theme: root.theme
+        preferredWidth: 200
 
-        Dtk.MenuItem {
-            text: (app.threaded ? "✓  " : "     ") + "按会话分组"
+        AppMenuItem {
+            theme: root.theme
+            menu: viewMenu
+            text: "按会话分组"
+            checkable: true
+            checked: app.threaded
             onTriggered: app.setThreaded(!app.threaded)
         }
-        Dtk.MenuSeparator { }
-        Dtk.MenuItem {
-            text: (app.sortMode === 0 ? "✓  " : "     ") + "日期：新 → 旧"
+
+        AppMenuSeparator { theme: root.theme }
+
+        AppMenuItem {
+            theme: root.theme
+            menu: viewMenu
+            text: "日期：新 → 旧"
+            checkable: true
+            checked: app.sortMode === 0
             onTriggered: app.setSortMode(0)
         }
-        Dtk.MenuItem {
-            text: (app.sortMode === 1 ? "✓  " : "     ") + "日期：旧 → 新"
+        AppMenuItem {
+            theme: root.theme
+            menu: viewMenu
+            text: "日期：旧 → 新"
+            checkable: true
+            checked: app.sortMode === 1
             onTriggered: app.setSortMode(1)
         }
-        Dtk.MenuItem {
-            text: (app.sortMode === 2 ? "✓  " : "     ") + "按发件人排序"
+        AppMenuItem {
+            theme: root.theme
+            menu: viewMenu
+            text: "按发件人排序"
+            checkable: true
+            checked: app.sortMode === 2
             onTriggered: app.setSortMode(2)
         }
-        Dtk.MenuItem {
-            text: (app.sortMode === 3 ? "✓  " : "     ") + "按主题排序"
+        AppMenuItem {
+            theme: root.theme
+            menu: viewMenu
+            text: "按主题排序"
+            checkable: true
+            checked: app.sortMode === 3
             onTriggered: app.setSortMode(3)
-        }
-
-        function showAt(item) {
-            const p = item.mapToItem(root, 0, item.height + 6)
-            x = p.x
-            y = p.y
-            open()
         }
     }
 
@@ -211,13 +228,63 @@ Rectangle {
             }
         }
 
-        Text {
+        Item {
             anchors.centerIn: parent
             visible: listView.count === 0
-            text: app.query.length > 0 ? "没有找到匹配的邮件" : "这里还没有邮件"
-            color: root.theme.textMuted
-            font.family: root.theme.fontFamily
-            font.pixelSize: 14
+            width: parent.width - 80
+            height: emptyColumn.height
+
+            Column {
+                id: emptyColumn
+                width: parent.width
+                spacing: 14
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: app.query.length > 0 ? "没有找到匹配的邮件" : "这里还没有邮件"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 14
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: app.query.length === 0
+                    text: "添加一个邮箱账户，填好 IMAP / SMTP 就能收发"
+                    color: root.theme.textFaint
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    width: parent.width
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: app.query.length === 0
+                    width: 132
+                    height: 38
+                    radius: 9
+                    color: addAccountMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "添加邮箱账户"
+                        color: "white"
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        id: addAccountMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: app.requestAddAccount()
+                    }
+                }
+            }
         }
     }
 }

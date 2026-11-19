@@ -122,6 +122,14 @@ Window {
         theme: theme
     }
 
+    // 空邮箱时的“添加邮箱账户”按钮、以及其它入口都走同一条路径。
+    Connections {
+        target: app
+        function onAddAccountRequested() {
+            accountDialog.openNew()
+        }
+    }
+
     Rectangle {
         id: agentChip
         visible: agentServer.clientCount > 0 && !app.agentPanelVisible

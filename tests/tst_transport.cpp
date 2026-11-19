@@ -76,6 +76,7 @@ private slots:
         QVERIFY(m_dir.isValid());
         m_store = new MailStore(this);
         QString error;
+        m_store->setDemoSeed(true);
         QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
         m_app = new AppController(m_store, this);
         m_server = new AgentServer(m_store, m_app, this);

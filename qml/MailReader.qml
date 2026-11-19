@@ -434,50 +434,104 @@ Rectangle {
         }
     }
 
-    Dtk.Menu {
+    AppMenu {
         id: moveMenu
         parent: root
+        theme: root.theme
+        preferredWidth: 180
 
-        function showAt(item) {
-            const p = item.mapToItem(root, 0, item.height + 6)
-            x = p.x
-            y = p.y
-            open()
+        AppMenuItem {
+            theme: root.theme
+            menu: moveMenu
+            text: "收件箱"
+            onTriggered: app.moveSelected("inbox")
         }
-
-        Dtk.MenuItem { text: "收件箱"; onTriggered: app.moveSelected("inbox") }
-        Dtk.MenuItem { text: "归档"; onTriggered: app.moveSelected("archive") }
-        Dtk.MenuItem { text: "垃圾邮件"; onTriggered: app.moveSelected("trash") }
+        AppMenuItem {
+            theme: root.theme
+            menu: moveMenu
+            text: "归档"
+            onTriggered: app.moveSelected("archive")
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moveMenu
+            text: "垃圾邮件"
+            onTriggered: app.moveSelected("trash")
+        }
     }
 
-    Dtk.Menu {
+    AppMenu {
         id: moreMenu
         parent: root
+        theme: root.theme
+        preferredWidth: 200
 
-        function showAt(item) {
-            const p = item.mapToItem(root, 0, item.height + 6)
-            x = p.x
-            y = p.y
-            open()
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "回复全部"
+            onTriggered: app.replyAllSelected()
         }
-
-        Dtk.MenuItem { text: "回复全部"; onTriggered: app.replyAllSelected() }
-        Dtk.MenuItem { text: "标为未读"; onTriggered: app.markUnreadSelected() }
-        Dtk.MenuItem {
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "标为未读"
+            onTriggered: app.markUnreadSelected()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
             text: "标为已读"
             onTriggered: {
                 if (app.selectedId)
                     store.markRead([app.selectedId], true)
             }
         }
-        Dtk.MenuSeparator { }
-        Dtk.MenuItem { text: "标签…"; onTriggered: app.openLabels() }
-        Dtk.MenuItem { text: "转为待办"; onTriggered: { app.convertSelectedToTask(); app.openTodo() } }
-        Dtk.MenuItem { text: "查看原文"; onTriggered: app.openSource() }
-        Dtk.MenuItem { text: "导出为 .eml"; onTriggered: saveDialog.open() }
-        Dtk.MenuSeparator { }
-        Dtk.MenuItem { text: "移至垃圾邮件"; onTriggered: app.moveSelected("trash") }
-        Dtk.MenuItem { text: "Agent 活动"; onTriggered: app.toggleAgentPanel() }
+
+        AppMenuSeparator { theme: root.theme }
+
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "标签…"
+            onTriggered: app.openLabels()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "转为待办"
+            onTriggered: {
+                app.convertSelectedToTask()
+                app.openTodo()
+            }
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "查看原文"
+            onTriggered: app.openSource()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "导出为 .eml"
+            onTriggered: saveDialog.open()
+        }
+
+        AppMenuSeparator { theme: root.theme }
+
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "移至垃圾邮件"
+            onTriggered: app.moveSelected("trash")
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "Agent 活动"
+            onTriggered: app.toggleAgentPanel()
+        }
     }
 
     FileDialog {

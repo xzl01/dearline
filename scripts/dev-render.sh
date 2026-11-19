@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 在 dev233 上离屏渲染见信界面，用于视觉回归。
+# 截图需要演示邮件，所以固定带 --demo；应用本身默认是空邮箱。
 # 用法: scripts/dev-render.sh [输出路径] [状态: main|todo|todo-dialog|accounts|account-dialog|mail-settings|compose|compose-warning|compose-attachment|settings|agent|reply|search|threaded|labels|source|draft]
 set -euo pipefail
 
@@ -18,6 +19,7 @@ trap 'rm -rf "$DATA_DIR"' EXIT
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   "$BUILD_DIR/dearline" \
   --data-dir "$DATA_DIR" \
+  --demo \
   --qml-dir "$ROOT/qml" \
   --size 1750x899 \
   --state "$STATE" \

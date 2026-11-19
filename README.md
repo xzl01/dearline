@@ -17,7 +17,7 @@
 - **IMAP / SMTP**：配置 IMAP 收件（SSL/TLS、STARTTLS 或无加密）与 SMTP 发信；配置界面自带“测试连接”（只做握手与认证，不发送不拉取）；同步按 UID 增量拉取（一条 FETCH 取多封），本地已读、星标与归档状态不会被服务器副本覆盖；发出的邮件先进后台发件箱再投递，Message-ID 在发送前固定，重试不会变成两封不同邮件。当前只同步 INBOX，不含 IDLE 推送、POP3 与 OAuth2。
 - **CalDAV 同步**：为账户配置日历集合地址、用户名与密码/令牌后，可双向同步 VTODO（拉取远端、上传本地变更，按更新时间处理冲突）。
 - **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
-- **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
+- **本地持久化**：SQLite（`mail.db`）。首次启动是**空邮箱**，不会塞入演示邮件；需要演示数据时加 `--demo`（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
 - **DTK 控件**：引入 `dtk6declarative`，视图/更多/移动菜单与设置开关使用 DTK 控件，整体启用 Chameleon 样式；弹窗与 Toast 增加柔和阴影与滚动渐隐，其余界面保持自有设计语言。
 - **Agent 原生支持**：
   - 本地 JSON-RPC 2.0（Unix socket），带能力发现（`system.capabilities`）；
@@ -51,12 +51,14 @@ cmake --build build -j20
 ./build/dearline
 ```
 
-数据目录默认是 `~/.local/share/Dearline`；可用 `--data-dir` 指定，或用 `--reset` 清空后重新生成演示邮箱。
+数据目录默认是 `~/.local/share/Dearline`；可用 `--data-dir` 指定，`--reset` 清空后重新开始。
 
 确认自己跑的是哪个构建：设置页底部的「构建 …」，或 `dearline-cli status` 输出的括号内容（形如 `4d582cf · 11-19 16:26`；Linux 侧从源码同步构建时显示 `sync · 时间`）。
 
 ```bash
-./build/dearline --data-dir /tmp/dd --reset
+./build/dearline --data-dir /tmp/dd            # 空邮箱，先添加账户
+./build/dearline --data-dir /tmp/dd --demo     # 带演示邮件，用于看效果与截图
+./build/dearline --data-dir /tmp/dd --reset    # 清空数据
 ```
 
 ### 无显示器环境（dev233 默认）

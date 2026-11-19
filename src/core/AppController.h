@@ -150,6 +150,7 @@ public slots:
     void syncAccount(const QString &id);
     void syncMailAccount(const QString &id);
     Q_INVOKABLE void testMailSettings(const QVariantMap &fields);
+    Q_INVOKABLE void requestAddAccount();
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
@@ -175,6 +176,7 @@ signals:
     void syncChanged();
     void mailSyncChanged();
     void mailTestFinished(bool ok, const QString &message);
+    void addAccountRequested();
     void smtpChanged();
 
 private:

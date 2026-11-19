@@ -97,10 +97,12 @@ int main(int argc, char *argv[])
     QCommandLineOption socketOpt(QStringLiteral("socket"), QStringLiteral("agent socket 路径"), QStringLiteral("path"));
     QCommandLineOption noAgentOpt(QStringLiteral("no-agent"), QStringLiteral("不启动 agent 服务"));
     QCommandLineOption resetOpt(QStringLiteral("reset"), QStringLiteral("清空本地邮件数据后启动"));
+    QCommandLineOption demoOpt(QStringLiteral("demo"), QStringLiteral("写入演示邮件（默认是空邮箱）"));
     QCommandLineOption stateOpt(QStringLiteral("dump-state"), QStringLiteral("将界面状态写入 JSON"), QStringLiteral("path"));
     QCommandLineOption uiStateOpt(QStringLiteral("state"), QStringLiteral("启动后打开的界面状态（compose/settings/agent/reply/search）"), QStringLiteral("name"));
     QCommandLineOption shotScaleOpt(QStringLiteral("screenshot-scale"), QStringLiteral("以 N 倍分辨率渲染后平滑缩小（默认 1）"), QStringLiteral("n"), QStringLiteral("1"));
-    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, stateOpt, uiStateOpt, shotScaleOpt});
+    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt,
+                       demoOpt, stateOpt, uiStateOpt, shotScaleOpt});
     parser.process(app);
 
     // DEARLINE_TRACE=1 时输出启动各阶段耗时，便于定位首帧慢的问题。
@@ -129,6 +131,7 @@ int main(int argc, char *argv[])
     }
 
     MailStore store;
+    store.setDemoSeed(parser.isSet(demoOpt));
     QString error;
     if (!store.open(dataDir, &error)) {
         qCritical().noquote() << QStringLiteral("无法打开邮箱数据: %1").arg(error);

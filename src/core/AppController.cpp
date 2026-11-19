@@ -818,6 +818,11 @@ void AppController::syncMailAccount(const QString &id)
     m_mailSync->syncAccount(id);
 }
 
+void AppController::requestAddAccount()
+{
+    emit addAccountRequested();
+}
+
 void AppController::testMailSettings(const QVariantMap &fields)
 {
     if (m_testingMail) {

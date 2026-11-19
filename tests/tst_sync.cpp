@@ -112,6 +112,7 @@ private slots:
         QVERIFY(m_dir.isValid());
         m_store = new MailStore(this);
         QString error;
+        m_store->setDemoSeed(true);
         QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
         m_server = new MockCalDav;
         QVERIFY(m_server->listen(QHostAddress::LocalHost, 0));

@@ -41,6 +41,8 @@ public:
     explicit MailStore(QObject *parent = nullptr);
     ~MailStore() override;
 
+    // 默认不写入演示邮件；需要演示数据时在 open() 之前打开。
+    void setDemoSeed(bool enabled) { m_demoSeed = enabled; }
     bool open(const QString &dataDir, QString *error = nullptr);
     void close();
     QString dataDir() const { return m_dataDir; }
@@ -229,6 +231,7 @@ private:
     QString m_signature;
     QVector<QPair<QString, QString>> m_labels; // id, name
     QTimer m_reminderTimer;
+    bool m_demoSeed = false;
     int m_activitySeq = 0;
 };
 

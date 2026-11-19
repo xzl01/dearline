@@ -75,33 +75,38 @@ Rectangle {
         }
     }
 
-    Dtk.Menu {
+    AppMenu {
         id: accountMenu
         parent: root
-
-        function showAt(item) {
-            const p = item.mapToItem(root, 0, item.height + 6)
-            x = p.x
-            y = p.y
-            open()
-        }
+        theme: root.theme
+        preferredWidth: 220
 
         Repeater {
             model: store.accountList
 
-            Dtk.MenuItem {
+            AppMenuItem {
                 required property var modelData
-                text: (modelData.current ? "✓  " : "     ") + modelData.name
+                theme: root.theme
+                menu: accountMenu
+                text: modelData.name
+                checkable: true
+                checked: modelData.current === true
                 onTriggered: app.setCurrentAccount(modelData.id)
             }
         }
 
-        Dtk.MenuSeparator { }
-        Dtk.MenuItem {
+        AppMenuSeparator { theme: root.theme }
+
+        AppMenuItem {
+            theme: root.theme
+            menu: accountMenu
             text: "添加账户…"
             onTriggered: root.addAccountRequested()
         }
-        Dtk.MenuItem {
+
+        AppMenuItem {
+            theme: root.theme
+            menu: accountMenu
             text: "邮件同步设置…"
             onTriggered: {
                 const list = store.accountList
@@ -113,7 +118,10 @@ Rectangle {
                 }
             }
         }
-        Dtk.MenuItem {
+
+        AppMenuItem {
+            theme: root.theme
+            menu: accountMenu
             text: "立即收信"
             onTriggered: {
                 const list = store.accountList

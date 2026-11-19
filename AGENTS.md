@@ -15,6 +15,8 @@
 - **界面状态只放在 `AppController`**（选中邮件、搜索、浮层、toast、todoVisible、当前账户）。Agent 的 `ui.*` 方法也走这里。
 - **不要引入新的第三方依赖**。构建机有 Qt 6.12 基础模块（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）和已批准的 `dtk6declarative`（`org.deepin.dtk` 1.0 / Chameleon 样式）。DTK 仅用于视图/更多/移动菜单与设置开关，新增用法前先确认视觉一致性；不要引入其它依赖。图标仍用 QML Shapes 手绘（`qml/IconPaths.js`）。
 - **中文 UI 文案**，代码注释可用中文或英文，保持简洁。
+- **菜单用 `AppMenu`**（`qml/AppMenu.qml` + `AppMenuItem` / `AppMenuSeparator`），不要再用 `Dtk.Menu`：DTK 的菜单样式与设计稿不一致，且 macOS 上没有 DTK 只能用兜底模块。
+- **默认是空邮箱**：演示邮件只有加 `--demo` 才写入。测试与截图脚本要显式打开（`MailStore::setDemoSeed(true)` / `--demo`）。
 - QML 中 **Column/Row 会忽略子项的 `y`/`x`**，用 spacer Item 或嵌套布局，不要靠坐标硬塞。
 - **不要用 Canvas 画阴影或圆角**：`ctx.shadowBlur` 是 CPU 高斯模糊，13 个弹窗阴影会让首帧卡 6 秒以上（实测 6.8s → 0.29s）。阴影用多层 `Rectangle` 叠加（见 `qml/SoftShadow.qml`），圆角直接用 `Rectangle { radius }`。
 - 首帧耗时可复现：`DEARLINE_TRACE=1 ./build/dearline ...` 会打印各阶段与首帧时间。

@@ -157,7 +157,7 @@ bool MailStore::open(const QString &dataDir, QString *error)
     loadAccounts();
     loadSettings();
     loadAll();
-    if (m_mails.isEmpty()) {
+    if (m_demoSeed && m_mails.isEmpty()) {
         m_mails = buildSeed();
         for (Mail &m : m_mails) {
             if (m.accountId.isEmpty())
