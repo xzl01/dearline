@@ -181,6 +181,7 @@ public slots:
     bool blockedInTrash();
     void autoSyncAccounts();
     void pushReadState(const QString &mailId);
+    void pushReadStates(const QStringList &mailIds);
 
 signals:
     void selectedChanged();

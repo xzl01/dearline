@@ -97,7 +97,14 @@ ctest --test-dir build --output-on-failure
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
-当前共 8 个测试目标、105 个用例。
+当前共 9 个测试目标（含 `qml_load` 的 QML 启动检查）、125 个用例。
+
+应用级端到端测试会起两个只实现最小协议子集的本地 IMAP/SMTP 服务器，通过 Agent API 让真实的应用走完「配置账户 → IMAP 收信 → 主题/正文/未读解析 → 已读回写 → SMTP 发信 → 已发送入库」，不需要真实邮箱账号：
+
+```bash
+python3 scripts/e2e-local.py --build-dir build       # Linux（dev233）
+python3 scripts/e2e-local.py --build-dir build-mac12 # macOS
+```
 
 ### 诊断工具
 

@@ -61,6 +61,7 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
    - 警告构建：`cmake -S . -B build-warn -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic"`，应当零警告；
    - 内存/未定义行为：`-fsanitize=address,undefined` 构建后跑 `ctest`；
    - 性能：`-DDEARLINE_BUILD_BENCH=ON` 构建 `dearline-bench`（存储）与 `dearline-netcheck`（真实 IMAP/SMTP TLS 握手，不需要凭据）。
+7. 端到端（不需要真实账号）：`python3 scripts/e2e-local.py --build-dir build` —— 本地假 IMAP/SMTP 服务器，覆盖「配置账户 → 收信 → 主题/正文/未读解析 → 已读回写 → 发信 → 已发送」全链路。
 
 ## 视觉回归
 

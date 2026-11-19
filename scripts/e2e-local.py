@@ -1,0 +1,468 @@
+#!/usr/bin/env python3
+"""本地 IMAP/SMTP 假服务器 + 见信客户端应用级端到端测试。
+
+只用标准库：起两个只实现最小协议子集的本地服务器，然后通过 Agent API
+让真实的应用连上去收信、发信，验证 配置 -> 同步 -> 入库 -> 读取 -> 发件 整条链路。
+
+用法:
+    scripts/e2e-local.py                 # 默认用 build-mac12（macOS）或 build（Linux）
+    scripts/e2e-local.py --build-dir build-warn
+    scripts/e2e-local.py --app /path/to/Dearline --cli /path/to/dearline-cli
+"""
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from email import policy
+from email.parser import BytesParser
+
+FAILS = []
+
+
+def ok(name, detail=""):
+    print(f"[e2e] PASS {name}{(' — ' + detail) if detail else ''}")
+
+
+def fail(name, detail=""):
+    FAILS.append(name)
+    print(f"[e2e] FAIL {name}{(' — ' + detail) if detail else ''}")
+
+
+# ---------------------------------------------------------------- 测试邮件
+def build_raw(subject, from_addr, body, message_id, seen):
+    body_b64 = base64.b64encode(body.encode("utf-8")).decode("ascii")
+    wrapped = "\r\n".join(body_b64[i:i + 76] for i in range(0, len(body_b64), 76))
+    headers = [
+        f"From: =?UTF-8?B?{base64.b64encode(from_addr[1].encode()).decode()}?= <{from_addr[0]}>",
+        "To: test@example.com",
+        f"Subject: =?UTF-8?B?{base64.b64encode(subject.encode()).decode()}?=",
+        "Date: Thu, 20 Nov 2026 06:00:00 +0000",
+        f"Message-ID: <{message_id}>",
+        "MIME-Version: 1.0",
+        'Content-Type: text/plain; charset="UTF-8"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        wrapped,
+        "",
+    ]
+    return "\r\n".join(headers).encode("utf-8")
+
+
+MAILS = [
+    {
+        "uid": 1,
+        "flags": [r"\Seen"],
+        "raw": build_raw("本地 E2E 测试邮件", ("sender@example.com", "测试发件人"),
+                         "你好，这是本地假 IMAP 服务器上的第一封邮件。", "e2e-1@example.com", True),
+    },
+    {
+        "uid": 2,
+        "flags": [],
+        "raw": build_raw("未读的 E2E 邮件", ("unread@example.com", "未读发件人"),
+                         "第二封邮件保持未读，用来验证 FLAGS 解析。", "e2e-2@example.com", False),
+    },
+]
+
+
+# ---------------------------------------------------------------- IMAP 假服务器
+class ImapHandler(socketserver.StreamRequestHandler):
+    def reply(self, data):
+        self.wfile.write(data if isinstance(data, bytes) else data.encode())
+        self.wfile.flush()
+
+    def handle(self):
+        state = self.server.state
+        self.reply("* OK [CAPABILITY IMAP4rev1] fake imap ready\r\n")
+        selected = False
+        while True:
+            line = self.rfile.readline()
+            if not line:
+                return
+            text = line.decode("utf-8", "replace").rstrip("\r\n")
+            if not text:
+                continue
+            state["commands"].append(text)
+            parts = text.split(" ", 2)
+            tag = parts[0]
+            cmd = parts[1].upper() if len(parts) > 1 else ""
+            rest = parts[2] if len(parts) > 2 else ""
+            if cmd == "CAPABILITY":
+                self.reply(f"* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n{tag} OK CAPABILITY completed\r\n")
+            elif cmd in ("LOGIN", "AUTHENTICATE"):
+                self.reply(f"{tag} OK LOGIN completed\r\n")
+            elif cmd in ("SELECT", "EXAMINE"):
+                selected = True
+                boxes = self.server.state["mailboxes"]
+                self.reply(f"* {len(boxes)} EXISTS\r\n* 0 RECENT\r\n")
+                self.reply("* OK [UIDVALIDITY 1] UIDs valid\r\n")
+                self.reply("* OK [UIDNEXT 3] Predicted next UID\r\n")
+                self.reply(f"{tag} OK [READ-WRITE] SELECT completed\r\n")
+            elif cmd == "UID":
+                sub, _, args = rest.partition(" ")
+                sub = sub.upper()
+                boxes = self.server.state["mailboxes"]
+                if sub == "SEARCH":
+                    uids = " ".join(str(m["uid"]) for m in boxes)
+                    self.reply(f"* SEARCH {uids}\r\n{tag} OK SEARCH completed\r\n")
+                elif sub == "FETCH":
+                    wanted, _, attrs = args.partition(" ")
+                    wanted = wanted.strip()
+                    if wanted.isdigit():
+                        targets = [int(wanted)]
+                    elif ":" in wanted:
+                        lo, hi = wanted.split(":", 1)
+                        targets = [m["uid"] for m in boxes
+                                   if m["uid"] >= int(lo) and (hi == "*" or m["uid"] <= int(hi))]
+                    else:
+                        targets = [int(x) for x in wanted.split(",") if x.strip().isdigit()]
+                    for seq, mail in enumerate(boxes, start=1):
+                        if mail["uid"] not in targets:
+                            continue
+                        flags = " ".join(mail["flags"])
+                        raw = mail["raw"]
+                        self.reply(
+                            f"* {seq} FETCH (UID {mail['uid']} FLAGS ({flags}) "
+                            f'INTERNALDATE "20-Nov-2026 06:00:00 +0000" '
+                            f"BODY[] {{{len(raw)}}}\r\n")
+                        self.wfile.write(raw)
+                        self.reply("\r\n)\r\n")
+                    self.reply(f"{tag} OK FETCH completed\r\n")
+                elif sub == "STORE":
+                    uid_txt, _, flag_args = args.partition(" ")
+                    self.server.state["store"].append((uid_txt.strip(), flag_args.strip()))
+                    self.reply(f"* 1 FETCH (UID {uid_txt.strip()} FLAGS (\\Seen))\r\n")
+                    self.reply(f"{tag} OK STORE completed\r\n")
+                else:
+                    self.reply(f"{tag} BAD unsupported UID command\r\n")
+            elif cmd == "NOOP":
+                self.reply(f"{tag} OK NOOP completed\r\n")
+            elif cmd == "LOGOUT":
+                self.reply(f"* BYE fake imap logging out\r\n{tag} OK LOGOUT completed\r\n")
+                return
+            else:
+                self.reply(f"{tag} BAD unsupported command {cmd}\r\n")
+
+
+# ---------------------------------------------------------------- SMTP 假服务器
+class SmtpHandler(socketserver.StreamRequestHandler):
+    def reply(self, data):
+        self.wfile.write(data if isinstance(data, bytes) else data.encode())
+        self.wfile.flush()
+
+    def handle(self):
+        state = self.server.state
+        self.reply("220 localhost ESMTP fake ready\r\n")
+        while True:
+            line = self.rfile.readline()
+            if not line:
+                return
+            text = line.decode("utf-8", "replace").rstrip("\r\n")
+            upper = text.upper()
+            state["commands"].append(text)
+            if upper.startswith("EHLO"):
+                self.reply("250-localhost\r\n250-AUTH LOGIN PLAIN\r\n250 SIZE 10485760\r\n")
+            elif upper.startswith("HELO"):
+                self.reply("250 localhost\r\n")
+            elif upper.startswith("AUTH LOGIN"):
+                self.reply("334 VXNlcm5hbWU6\r\n")
+                self.rfile.readline()
+                self.reply("334 UGFzc3dvcmQ6\r\n")
+                self.rfile.readline()
+                self.reply("235 2.7.0 Authentication successful\r\n")
+            elif upper.startswith("AUTH PLAIN"):
+                if " " not in text:
+                    self.rfile.readline()
+                self.reply("235 2.7.0 Authentication successful\r\n")
+            elif upper.startswith("MAIL FROM"):
+                self.reply("250 2.1.0 Ok\r\n")
+            elif upper.startswith("RCPT TO"):
+                state["rcpt"].append(text)
+                self.reply("250 2.1.5 Ok\r\n")
+            elif upper.startswith("DATA"):
+                self.reply("354 End data with <CR><LF>.<CR><LF>\r\n")
+                buf = bytearray()
+                while True:
+                    chunk = self.rfile.readline()
+                    if not chunk:
+                        return
+                    if chunk in (b".\r\n", b".\n"):
+                        break
+                    if chunk.startswith(b".."):
+                        chunk = chunk[1:]
+                    buf += chunk
+                state["messages"].append(bytes(buf))
+                self.reply("250 2.0.0 Ok: queued\r\n")
+            elif upper.startswith("QUIT"):
+                self.reply("221 2.0.0 Bye\r\n")
+                return
+            elif upper.startswith("RSET"):
+                self.reply("250 2.0.0 Ok\r\n")
+            else:
+                self.reply("250 2.0.0 Ok\r\n")
+
+
+class FakeServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def start_server(handler, state):
+    server = FakeServer(("127.0.0.1", 0), handler)
+    server.state = state
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+# ---------------------------------------------------------------- Agent CLI
+class Agent:
+    def __init__(self, cli, env, runtime_dir):
+        self.cli = cli
+        self.env = env
+        self.runtime_dir = runtime_dir
+        self.agent_json = os.path.join(runtime_dir, "dearline", "agent.json")
+
+    def wait_ready(self, timeout=40):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if os.path.exists(self.agent_json):
+                try:
+                    with open(self.agent_json, "r", encoding="utf-8") as fh:
+                        info = json.load(fh)
+                    if info.get("socket"):
+                        return info
+                except (OSError, ValueError):
+                    pass
+            time.sleep(0.2)
+        raise RuntimeError("agent.json 未就绪")
+
+    def rpc(self, method, params=None, timeout=30):
+        payload = json.dumps(params or {}, ensure_ascii=False)
+        proc = subprocess.run([self.cli, "rpc", method, payload],
+                              env=self.env, capture_output=True, text=True, timeout=timeout)
+        out = proc.stdout.strip()
+        if proc.returncode != 0:
+            raise RuntimeError(f"RPC {method} 失败（{proc.returncode}）：{out or proc.stderr.strip()}")
+        try:
+            body = json.loads(out)
+        except ValueError:
+            raise RuntimeError(f"RPC {method} 返回非 JSON：{out[:300]}")
+        if isinstance(body, dict) and body.get("result") is not None and "error" not in body:
+            return body["result"]
+        if isinstance(body, dict) and body.get("error"):
+            raise RuntimeError(f"RPC {method} 错误：{body['error']}")
+        return body
+
+
+def wait_until(fn, timeout, interval=0.3):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = fn()
+        if last:
+            return last
+        time.sleep(interval)
+    return last
+
+
+# ---------------------------------------------------------------- 主流程
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--build-dir", default=None)
+    parser.add_argument("--app", default=None)
+    parser.add_argument("--cli", default=None)
+    parser.add_argument("--keep", action="store_true", help="保留临时数据目录，便于排查")
+    args = parser.parse_args()
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if sys.platform == "darwin":
+        default_build = os.path.join(root, "build-mac12")
+        app_rel = "Dearline.app/Contents/MacOS/Dearline"
+    else:
+        default_build = os.path.join(root, "build")
+        app_rel = "dearline"
+    build_dir = args.build_dir or default_build
+    app = args.app or os.path.join(build_dir, app_rel)
+    cli = args.cli or os.path.join(build_dir, "dearline-cli")
+    for path, label in ((app, "应用"), (cli, "dearline-cli")):
+        if not os.path.exists(path):
+            print(f"[e2e] 找不到{label}：{path}")
+            return 2
+
+    imap_state = {"mailboxes": MAILS, "commands": [], "store": []}
+    smtp_state = {"commands": [], "rcpt": [], "messages": []}
+    imap_server = start_server(ImapHandler, imap_state)
+    smtp_server = start_server(SmtpHandler, smtp_state)
+    imap_port = imap_server.server_address[1]
+    smtp_port = smtp_server.server_address[1]
+    print(f"[e2e] 假 IMAP 127.0.0.1:{imap_port}，假 SMTP 127.0.0.1:{smtp_port}")
+
+    work = tempfile.mkdtemp(prefix="dearline-e2e-")
+    data_dir = os.path.join(work, "data")
+    runtime_dir = os.path.join(work, "runtime")
+    os.makedirs(data_dir, exist_ok=True)
+    os.makedirs(runtime_dir, exist_ok=True)
+    env = dict(os.environ)
+    env["XDG_RUNTIME_DIR"] = runtime_dir
+    if sys.platform != "darwin":
+        # 构建机没有显示服务，用离屏平台跑真实事件循环。
+        env.setdefault("QT_QPA_PLATFORM", "offscreen")
+        env.setdefault("QT_QUICK_BACKEND", "software")
+
+    print(f"[e2e] 启动应用：{app}")
+    proc = subprocess.Popen([app, "--data-dir", data_dir],
+                            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True)
+    agent = Agent(cli, env, runtime_dir)
+    try:
+        agent.wait_ready()
+        ok("agent 已就绪", agent.agent_json)
+
+        created = agent.rpc("account.create",
+                            {"name": "E2E 测试邮箱", "email": "test@example.com", "switch": True})
+        account_id = created["id"]
+        ok("创建账户", account_id)
+
+        agent.rpc("account.update", {
+            "id": account_id,
+            "imapHost": "127.0.0.1", "imapPort": imap_port, "imapSecurity": "none",
+            "imapFolder": "INBOX",
+            "smtpHost": "127.0.0.1", "smtpPort": smtp_port, "smtpSecurity": "none",
+            "username": "test@example.com", "password": "secret",
+            "mailSyncEnabled": True,
+        })
+        ok("写入 IMAP/SMTP 配置")
+
+        agent.rpc("account.mailSync", {"id": account_id})
+        wait_until(lambda: agent.rpc("ui.state").get("mailSyncing") is False, 30)
+        state = agent.rpc("ui.state")
+        if state.get("mailSyncing"):
+            fail("IMAP 同步结束", "30 秒内仍未结束")
+        else:
+            ok("IMAP 同步结束")
+
+        listed = agent.rpc("mail.list", {"folder": "inbox"})
+        mails = listed.get("mails") or listed.get("items") or []
+        subjects = [m.get("subject", "") for m in mails]
+        if len(mails) == 2:
+            ok("收件箱收到 2 封", "、".join(subjects))
+        else:
+            fail("收件箱数量", f"期望 2，实际 {len(mails)}：{subjects}")
+        if any("本地 E2E 测试邮件" in s for s in subjects) and any("未读的 E2E 邮件" in s for s in subjects):
+            ok("主题 MIME 解码正确")
+        else:
+            fail("主题解码", str(subjects))
+
+        unread = agent.rpc("mail.list", {"folder": "inbox", "unread": True})
+        unread_mails = unread.get("mails") or []
+        if len(unread_mails) == 1 and "未读" in unread_mails[0].get("subject", ""):
+            ok("FLAGS 未读解析正确")
+        else:
+            fail("未读解析", f"未读 {len(unread_mails)} 封")
+
+        unread_id = unread_mails[0]["id"] if unread_mails else None
+        if unread_id:
+            imap_state["store"].clear()
+            agent.rpc("mail.markRead", {"ids": [unread_id], "read": True})
+            stored = wait_until(lambda: imap_state["store"], 20)
+            if stored and any("+FLAGS" in entry[1] for entry in stored):
+                ok("已读状态回写服务器", str(stored[:2]))
+            else:
+                fail("已读回写", f"没有收到 UID STORE：{imap_state['store']}")
+
+        read_id = next((m["id"] for m in mails if "本地 E2E 测试邮件" in m.get("subject", "")), None)
+        got = agent.rpc("mail.get", {"id": read_id})
+        body_text = json.dumps(got, ensure_ascii=False)
+        if "第一封邮件" in body_text:
+            ok("正文解码入库正确")
+        else:
+            fail("正文解码", body_text[:200])
+
+        sent = agent.rpc("mail.send", {"to": ["dest@example.com"],
+                                       "subject": "E2E 发信测试",
+                                       "body": "本地 SMTP 端到端测试正文。"})
+        ok("mail.send 已入发件箱", str(sent.get("id", sent))[:60])
+
+        captured = wait_until(lambda: smtp_state["messages"], 25)
+        if captured:
+            raw = captured[0]
+            ok("SMTP 收到邮件", f"{len(raw)} 字节")
+            if "dest@example.com" in " ".join(smtp_state["rcpt"]):
+                ok("RCPT TO 正确")
+            else:
+                fail("RCPT TO", str(smtp_state["rcpt"]))
+            parsed = BytesParser(policy=policy.default).parsebytes(raw)
+            if parsed["Subject"] == "E2E 发信测试":
+                ok("SMTP 主题编码正确")
+            else:
+                fail("SMTP 主题", str(parsed["Subject"]))
+            if parsed["From"] and "test@example.com" in str(parsed["From"]):
+                ok("SMTP 发件人正确")
+            else:
+                fail("SMTP 发件人", str(parsed["From"]))
+            try:
+                body = parsed.get_content()
+            except Exception:  # noqa: BLE001
+                body = ""
+            if "本地 SMTP 端到端测试正文" in body:
+                ok("SMTP 正文编码正确")
+            else:
+                fail("SMTP 正文", body[:120])
+        else:
+            fail("SMTP 收到邮件", "25 秒内没有收到")
+
+        wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 20)
+        pending = agent.rpc("ui.state").get("pendingOutbox")
+        if pending == 0:
+            ok("发件箱已清空")
+        else:
+            fail("发件箱", f"仍有 {pending} 封待发")
+
+        sent_list = agent.rpc("mail.list", {"folder": "sent"})
+        sent_mails = sent_list.get("mails") or []
+        if any("E2E 发信测试" in m.get("subject", "") for m in sent_mails):
+            ok("已发送文件夹里有这封信")
+        else:
+            fail("已发送文件夹", str([m.get("subject") for m in sent_mails]))
+
+        print("[e2e] IMAP 命令序列：")
+        for cmd in imap_state["commands"][:12]:
+            print("        " + cmd)
+        print("[e2e] SMTP 命令序列：")
+        for cmd in smtp_state["commands"][:10]:
+            print("        " + cmd)
+    except Exception as exc:  # noqa: BLE001
+        fail("异常", str(exc))
+        if proc.poll() is not None and proc.stdout is not None:
+            print("[e2e] 应用输出：")
+            print(proc.stdout.read()[-2000:])
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        imap_server.shutdown()
+        smtp_server.shutdown()
+        if args.keep:
+            print(f"[e2e] 保留临时目录：{work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+    if FAILS:
+        print(f"[e2e] 结果：{len(FAILS)} 项失败 — {'、'.join(FAILS)}")
+        return 1
+    print("[e2e] 结果：全部通过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

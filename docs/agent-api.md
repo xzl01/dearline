@@ -80,7 +80,7 @@
 | `mail.emptyTrash` | — | 清空当前账户回收站，返回删除数量（可撤销） |
 | `mail.move` | `ids`, `folder` | 移动到 inbox/drafts/sent/archive/trash/spam |
 | `mail.star` | `ids`, `starred` | 星标 |
-| `mail.markRead` | `ids`, `read` | 已读/未读 |
+| `mail.markRead` | `ids`, `read` | 已读/未读；IMAP 账户会回写服务器（单次最多 20 封） |
 | `mail.label` | `id`, `label`, `add` | 增删标签（内置或自定义 id）；未知邮件或标签返回 404 |
 | `label.list` | — | 标签与使用数量 |
 | `label.create` | `name` | 新建标签，返回 `id` |

@@ -313,7 +313,7 @@ QJsonObject AgentServer::capabilities() const
     methods.append(method(QStringLiteral("mail.star"), QStringLiteral("加/取消星标"),
                           QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)},
                                       {QStringLiteral("starred"), arg(QStringLiteral("bool"), QStringLiteral("true 加星 / false 取消"), false, true)}}));
-    methods.append(method(QStringLiteral("mail.markRead"), QStringLiteral("标记已读/未读"),
+    methods.append(method(QStringLiteral("mail.markRead"), QStringLiteral("标记已读/未读（有 IMAP 账户时回写服务器）"),
                           QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)},
                                       {QStringLiteral("read"), arg(QStringLiteral("bool"), QStringLiteral("true 已读 / false 未读"), false, true)}}));
     methods.append(method(QStringLiteral("mail.label"), QStringLiteral("增删标签（内置或自定义标签）"),
@@ -624,6 +624,9 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         if (ids.isEmpty())
             return fail(-32602, QStringLiteral("ids 不能为空"));
         const bool changed = m_store->markRead(ids, read, QStringLiteral("agent"));
+        // 和界面里点开邮件一样，把已读/未读回写到 IMAP 服务器。
+        if (changed && m_app)
+            m_app->pushReadStates(ids);
         return ok(QJsonObject{{QStringLiteral("changed"), changed}});
     }
     if (methodName == QStringLiteral("mail.label")) {

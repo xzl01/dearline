@@ -119,24 +119,47 @@ AppController::AppController(MailStore *store, QObject *parent)
 
 void AppController::pushReadState(const QString &mailId)
 {
-    const QVariantMap mail = m_store->mail(mailId);
-    const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
-    if (uid.isEmpty())
-        return; // 本地邮件，没有远端状态可同步
-    const Account account = Account::fromJson(QJsonObject::fromVariantMap(
-        m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
-    if (account.imapHost.isEmpty())
+    pushReadStates({mailId});
+}
+
+void AppController::pushReadStates(const QStringList &mailIds)
+{
+    struct Pending {
+        Account account;
+        int uid = 0;
+        bool seen = false;
+    };
+    QList<Pending> pending;
+    for (const QString &mailId : mailIds) {
+        const QVariantMap mail = m_store->mail(mailId);
+        const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
+        if (uid.isEmpty())
+            continue; // 本地邮件，没有远端状态可同步
+        const Account account = Account::fromJson(QJsonObject::fromVariantMap(
+            m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+        if (account.imapHost.isEmpty())
+            continue;
+        pending.append({account, uid.toInt(), !mail.value(QStringLiteral("unread")).toBool()});
+    }
+    // 一次标记太多封时跳过回写：逐封要各开一条 IMAP 连接，容易把服务器打满。
+    constexpr int kBatchLimit = 20;
+    if (pending.size() > kBatchLimit) {
+        AppLog::line(QStringLiteral("imap"),
+                     QStringLiteral("跳过 %1 封已读回写（单次上限 %2）")
+                         .arg(pending.size()).arg(kBatchLimit));
         return;
-    const bool seen = !mail.value(QStringLiteral("unread")).toBool();
-    QPointer<AppController> guard(this);
-    QThread *thread = QThread::create([guard, account, uid, seen]() {
-        ImapClient client;
-        QString error;
-        if (!client.markSeen(account, uid.toInt(), seen, &error)) {
-            AppLog::line(QStringLiteral("imap"),
-                         QStringLiteral("已读状态回写失败（uid %1）：%2").arg(uid, error));
+    }
+    if (pending.isEmpty())
+        return;
+    QThread *thread = QThread::create([pending]() {
+        for (const Pending &item : pending) {
+            ImapClient client;
+            QString error;
+            if (!client.markSeen(item.account, item.uid, item.seen, &error)) {
+                AppLog::line(QStringLiteral("imap"),
+                             QStringLiteral("已读状态回写失败（uid %1）：%2").arg(item.uid).arg(error));
+            }
         }
-        Q_UNUSED(guard)
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
