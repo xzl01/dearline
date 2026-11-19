@@ -206,6 +206,32 @@ private slots:
         QVERIFY(!m_store->upsertRemoteMail(mail));
     }
 
+    void freshInstallHasNoAccounts()
+    {
+        // 新装：没有账户、没有邮件，发信会提示先添加账户。
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MailStore fresh;
+        QString error;
+        QVERIFY2(fresh.open(dir.path(), &error), qPrintable(error));
+        QCOMPARE(fresh.accountList().size(), 0);
+        QVERIFY(fresh.currentAccountId().isEmpty());
+        QCOMPARE(fresh.model()->count(), 0);
+
+        QString sendError;
+        QVERIFY(fresh.send({QStringLiteral("bob@example.com")}, QStringLiteral("hi"),
+                           QStringLiteral("body"), QString(), &sendError).isEmpty());
+        QCOMPARE(sendError, QStringLiteral("请先添加邮箱账户"));
+
+        const QString id = fresh.createAccount(QStringLiteral("我的邮箱"),
+                                               QStringLiteral("me@example.com"), QString());
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(fresh.currentAccountId(), id);
+        QCOMPARE(fresh.accountList().size(), 1);
+        QVERIFY(fresh.send({QStringLiteral("bob@example.com")}, QStringLiteral("hi"),
+                           QStringLiteral("body"), QString(), &sendError).size() > 0);
+    }
+
     void seedsInbox()
     {
         QCOMPARE(m_store->model()->count(), 12);

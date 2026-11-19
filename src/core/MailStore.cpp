@@ -157,6 +157,23 @@ bool MailStore::open(const QString &dataDir, QString *error)
     loadAccounts();
     loadSettings();
     loadAll();
+    if (m_demoSeed) {
+        if (m_accounts.isEmpty()) {
+            Account demo;
+            demo.id = QStringLiteral("team");
+            demo.name = QStringLiteral("团队邮箱");
+            demo.email = QStringLiteral("me@dearline.app");
+            demo.color = QStringLiteral("#1552E8");
+            m_accounts << demo;
+            m_currentAccountId = demo.id;
+            QSqlQuery insert(m_db);
+            insert.prepare(QStringLiteral("INSERT OR REPLACE INTO accounts (id, data) VALUES (?, ?)"));
+            insert.addBindValue(demo.id);
+            insert.addBindValue(QString::fromUtf8(QJsonDocument(demo.toJson()).toJson(QJsonDocument::Compact)));
+            insert.exec();
+            setMeta(QStringLiteral("currentAccount"), demo.id);
+        }
+    }
     if (m_demoSeed && m_mails.isEmpty()) {
         m_mails = buildSeed();
         for (Mail &m : m_mails) {
@@ -237,19 +254,7 @@ void MailStore::loadAccounts()
                 m_accounts << a;
         }
     }
-    if (m_accounts.isEmpty()) {
-        Account a;
-        a.id = QStringLiteral("team");
-        a.name = QStringLiteral("团队邮箱");
-        a.email = QStringLiteral("me@dearline.app");
-        a.color = QStringLiteral("#1552E8");
-        m_accounts << a;
-        QSqlQuery insert(m_db);
-        insert.prepare(QStringLiteral("INSERT OR REPLACE INTO accounts (id, data) VALUES (?, ?)"));
-        insert.addBindValue(a.id);
-        insert.addBindValue(QString::fromUtf8(QJsonDocument(a.toJson()).toJson(QJsonDocument::Compact)));
-        insert.exec();
-    }
+
 }
 
 void MailStore::loadTasks()
@@ -272,9 +277,12 @@ void MailStore::loadSettings()
     m_threaded = threaded == QStringLiteral("1");
     m_sortMode = meta(QStringLiteral("sort"), QStringLiteral("0")).toInt();
     m_signature = meta(QStringLiteral("signature"), kDefaultSignature);
-    const QString savedAccount = meta(QStringLiteral("currentAccount"),
-                                       m_accounts.isEmpty() ? QStringLiteral("team")
-                                                            : m_accounts.first().id);
+    // 没有账户时 currentAccountId 留空，界面会引导用户先添加账户。
+    if (m_accounts.isEmpty()) {
+        m_currentAccountId.clear();
+        return;
+    }
+    const QString savedAccount = meta(QStringLiteral("currentAccount"), m_accounts.first().id);
     bool found = false;
     for (const Account &a : std::as_const(m_accounts)) {
         if (a.id == savedAccount) {
@@ -282,8 +290,7 @@ void MailStore::loadSettings()
             break;
         }
     }
-    m_currentAccountId = found ? savedAccount
-                               : (m_accounts.isEmpty() ? QStringLiteral("team") : m_accounts.first().id);
+    m_currentAccountId = found ? savedAccount : m_accounts.first().id;
 }
 
 QString MailStore::meta(const QString &key, const QString &defaultValue) const
@@ -432,6 +439,11 @@ QString MailStore::createAccount(const QString &name, const QString &email, cons
     a.kind = QStringLiteral("local");
     saveAccount(a);
     m_accounts << a;
+    // 第一个账户自动成为当前账户，省得界面停在“没有账户”的状态。
+    if (m_currentAccountId.isEmpty()) {
+        m_currentAccountId = a.id;
+        setMeta(QStringLiteral("currentAccount"), a.id);
+    }
     emit accountsChanged();
     return a.id;
 }
@@ -2069,6 +2081,11 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     if (recipients.isEmpty()) {
         if (error)
             *error = QStringLiteral("收件人不能为空");
+        return {};
+    }
+    if (m_currentAccountId.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("请先添加邮箱账户");
         return {};
     }
 

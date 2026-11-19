@@ -110,6 +110,14 @@ if(APPLE)
         BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml-fallback"
         FILES ${DTK_FALLBACK_SOURCES}
     )
+
+    # 原生标题栏配色（Objective-C++）
+    enable_language(OBJCXX)
+    target_sources(dearline PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/macos/windowstyle.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/macos/windowstyle.mm"
+    )
+    target_link_libraries(dearline PRIVATE "-framework Cocoa")
 endif()
 
 target_link_libraries(dearline PRIVATE dearline_core Qt6::Quick Qt6::QuickControls2)

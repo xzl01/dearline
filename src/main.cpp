@@ -7,6 +7,10 @@
 #include <QDir>
 #include <QElapsedTimer>
 
+#ifdef Q_OS_MACOS
+#include "macos/windowstyle.h"
+#endif
+
 #include <cstdio>
 #include <QFile>
 #include <QFont>
@@ -186,6 +190,10 @@ int main(int argc, char *argv[])
         return 2;
     }
     agent.setWindow(window);
+#ifdef Q_OS_MACOS
+    // 顶栏颜色与 Theme.qml 的 topBar 保持一致，标题栏才不会和顶栏出现色差。
+    dearline_apply_macos_window_style(window, QColor(QStringLiteral("#F0F4FE")));
+#endif
     traceAt("窗口对象就绪");
     if (traceEnabled) {
         QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [&traceTimer]() {

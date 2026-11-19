@@ -11,6 +11,11 @@ Rectangle {
     signal mailSettingsRequested(var account)
 
     function showAccountMenu() {
+        // 还没有账户时，点账户按钮直接进“添加账户”。
+        if (store.accountList.length === 0) {
+            root.addAccountRequested()
+            return
+        }
         accountMenu.showAt(teamBox)
     }
 
@@ -52,7 +57,7 @@ Rectangle {
         Text {
             x: 46
             anchors.verticalCenter: parent.verticalCenter
-            text: store.currentAccountName
+            text: store.accountList.length > 0 ? store.currentAccountName : "添加账户"
             color: theme.text
             font.family: theme.fontFamily
             font.pixelSize: 18
