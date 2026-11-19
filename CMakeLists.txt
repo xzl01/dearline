@@ -56,4 +56,16 @@ qt_add_executable(tst_core tests/tst_core.cpp)
 target_link_libraries(tst_core PRIVATE dearline_core Qt6::Test)
 add_test(NAME core COMMAND tst_core)
 
+qt_add_executable(tst_search tests/tst_search.cpp)
+target_link_libraries(tst_search PRIVATE dearline_core Qt6::Test)
+add_test(NAME search COMMAND tst_search)
+
+qt_add_executable(tst_transport tests/tst_transport.cpp)
+target_link_libraries(tst_transport PRIVATE dearline_core Qt6::Test)
+add_test(NAME transport COMMAND tst_transport)
+
+qt_add_executable(tst_types tests/tst_types.cpp)
+target_link_libraries(tst_types PRIVATE dearline_core Qt6::Test)
+add_test(NAME types COMMAND tst_types)
+
 install(TARGETS dearline dearline-cli dearline-mcp RUNTIME DESTINATION bin)

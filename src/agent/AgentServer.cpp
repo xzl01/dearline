@@ -192,7 +192,8 @@ void AgentServer::onReadyRead(QLocalSocket *socket)
             sendError(socket, id, -32600, QStringLiteral("缺少 method 字段"));
             continue;
         }
-        if (methodName == QStringLiteral("events.subscribe")) {
+        if (methodName == QStringLiteral("events.subscribe")
+            || methodName == QStringLiteral("activity.subscribe")) {
             m_subscribers.insert(socket);
             sendResponse(socket, id, QJsonObject{{QStringLiteral("subscribed"), true}});
             continue;
@@ -555,6 +556,10 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const bool add = params.value(QStringLiteral("add")).toBool(true);
         if (id.isEmpty() || label.isEmpty())
             return fail(-32602, QStringLiteral("id 与 label 不能为空"));
+        if (!m_store->contains(id))
+            return fail(404, QStringLiteral("找不到邮件: %1").arg(id));
+        if (!m_store->hasLabel(label))
+            return fail(404, QStringLiteral("找不到标签: %1").arg(label));
         const bool changed = m_store->setLabel(id, label, add, QStringLiteral("agent"));
         return ok(QJsonObject{{QStringLiteral("changed"), changed}});
     }

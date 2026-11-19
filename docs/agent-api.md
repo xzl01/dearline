@@ -65,7 +65,7 @@
 | `system.ping` | — | 健康检查 |
 | `system.capabilities` | — | 方法、参数、示例、socket、agent 指引 |
 | `folder.list` | — | 文件夹/标签、计数、未读数 |
-| `mail.list` | `folder`, `unread`, `query`, `limit`, `offset` | 列表（不含正文） |
+| `mail.list` | `folder`, `unread`, `query`, `limit`, `offset` | 列表（不含正文；每行带 `threadCount` / `threadUnread`） |
 | `mail.get` | `id` | 单封邮件（含正文、附件元数据） |
 | `mail.thread` | `id` | 同一会话的全部邮件 |
 | `mail.source` | `id` | 原始邮件（头信息 + 正文） |
@@ -80,7 +80,7 @@
 | `mail.move` | `ids`, `folder` | 移动到 inbox/drafts/sent/archive/trash/spam |
 | `mail.star` | `ids`, `starred` | 星标 |
 | `mail.markRead` | `ids`, `read` | 已读/未读 |
-| `mail.label` | `id`, `label`, `add` | 增删标签（内置或自定义 id） |
+| `mail.label` | `id`, `label`, `add` | 增删标签（内置或自定义 id）；未知邮件或标签返回 404 |
 | `label.list` | — | 标签与使用数量 |
 | `label.create` | `name` | 新建标签，返回 `id` |
 | `label.delete` | `id` | 删除标签并从邮件移除 |

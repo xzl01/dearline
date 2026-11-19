@@ -66,7 +66,6 @@ public:
     QVariantMap mail(const QString &id) const;
     QVariantList threadMails(const QString &id) const;
     bool contains(const QString &id) const;
-    QStringList allIds() const;
     QVariantList activities() const { return m_activities; }
 
     bool archive(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
@@ -74,9 +73,9 @@ public:
     bool move(const QStringList &ids, const QString &folder, const QString &actor = QStringLiteral("ui"));
     bool star(const QStringList &ids, bool starred, const QString &actor = QStringLiteral("ui"));
     bool markRead(const QStringList &ids, bool read, const QString &actor = QStringLiteral("ui"));
+    bool hasLabel(const QString &id) const;
     bool setLabel(const QString &id, const QString &label, bool add, const QString &actor = QStringLiteral("ui"));
     bool deleteForever(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
-    bool setUnreadFromAgent(const QStringList &ids, bool read, const QString &actor);
 
     QString createLabel(const QString &name, const QString &actor = QStringLiteral("ui"));
     bool deleteLabel(const QString &id, const QString &actor = QStringLiteral("ui"));
@@ -140,7 +139,6 @@ private:
     void recordActivity(const QString &actor, const QString &action, const QString &summary,
                         bool undoable = true);
     void pushUndo(UndoRecord record);
-    bool matchesFilter(const Mail &mail) const;
     int folderCount(const QString &folder) const;
     QHash<QString, QString> labelNames() const;
     SearchQuery normalizeQuery(SearchQuery query) const;

@@ -603,11 +603,4 @@ void AppController::setAgentClients(int count)
     emit agentClientsChanged();
 }
 
-void AppController::notifyAgentCall(const QString &method, bool ok)
-{
-    Q_UNUSED(method)
-    Q_UNUSED(ok)
-    emit activitiesChanged();
-}
-
 } // namespace Dearline

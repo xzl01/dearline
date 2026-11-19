@@ -280,6 +280,528 @@ private slots:
         QCOMPARE(code, -32601);
     }
 
+
+    void filterStateAndLabelFolder()
+    {
+        m_store->setFolder(QStringLiteral("starred"));
+        QVERIFY(m_store->model()->count() >= 1);
+        for (int i = 0; i < m_store->model()->count(); ++i)
+            QVERIFY(m_store->model()->at(i).value(QStringLiteral("starred")).toBool());
+
+        m_store->setUnreadOnly(true);
+        QCOMPARE(m_store->model()->count(), 0);
+
+        m_store->setFilter(QStringLiteral("inbox"), true, QString());
+        QCOMPARE(m_store->model()->count(), 3);
+        for (int i = 0; i < m_store->model()->count(); ++i) {
+            const QVariantMap row = m_store->model()->at(i);
+            QCOMPARE(row.value(QStringLiteral("folder")).toString(), QStringLiteral("inbox"));
+            QVERIFY(row.value(QStringLiteral("unread")).toBool());
+        }
+
+        m_store->setFilter(QStringLiteral("inbox"), false, QStringLiteral("from:张璐"));
+        QVERIFY(m_store->model()->count() >= 1);
+        for (int i = 0; i < m_store->model()->count(); ++i)
+            QCOMPARE(m_store->model()->at(i).value(QStringLiteral("fromName")).toString(),
+                     QStringLiteral("张璐"));
+        QCOMPARE(m_store->listTitle(), QStringLiteral("搜索结果"));
+
+        m_store->setFilter(QStringLiteral("label:project"), false, QString());
+        QCOMPARE(m_store->model()->count(), 3);
+        QCOMPARE(m_store->listTitle(), QStringLiteral("项目"));
+        for (int i = 0; i < m_store->model()->count(); ++i)
+            QVERIFY(m_store->model()->at(i).value(QStringLiteral("labels")).toList()
+                        .contains(QStringLiteral("project")));
+
+        m_store->setFilter(QStringLiteral("inbox"), false, QString());
+    }
+
+    void paginationAndListShape()
+    {
+        const QVariantList page1 = m_store->list(QStringLiteral("inbox"), false, QString(), 3, 0);
+        const QVariantList page2 = m_store->list(QStringLiteral("inbox"), false, QString(), 3, 3);
+        QCOMPARE(page1.size(), 3);
+        QCOMPARE(page2.size(), 3);
+        const QStringList ids1 = idsFrom(page1);
+        const QStringList ids2 = idsFrom(page2);
+        for (const QString &id : ids2)
+            QVERIFY(!ids1.contains(id));
+        QCOMPARE(m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0).size(), 12);
+
+        const QVariantMap row = page1.first().toMap();
+        QVERIFY(row.contains(QStringLiteral("threadId")));
+        QVERIFY(row.contains(QStringLiteral("labelNames")));
+        QVERIFY(row.contains(QStringLiteral("threadCount")));
+        QVERIFY(row.contains(QStringLiteral("threadUnread")));
+        QCOMPARE(row.value(QStringLiteral("threadCount")).toInt(), 2);
+        QVERIFY(!row.contains(QStringLiteral("body")));
+    }
+
+    void noopMutations()
+    {
+        QVERIFY(!m_store->move({QStringLiteral("m-1001")}, QStringLiteral("nope")));
+        QVERIFY(!m_store->archive({QStringLiteral("m-1010")}));
+        QVERIFY(!m_store->trash({QStringLiteral("m-1012")}));
+        QVERIFY(!m_store->star({QStringLiteral("m-1004")}, true));
+        QVERIFY(!m_store->markRead({QStringLiteral("m-1001")}, true));
+        QVERIFY(!m_store->setLabel(QStringLiteral("m-1001"), QStringLiteral("missing"), true));
+        QVERIFY(!m_store->setLabel(QStringLiteral("nope"), QStringLiteral("project"), true));
+        QVERIFY(m_store->hasLabel(QStringLiteral("project")));
+        QVERIFY(!m_store->hasLabel(QStringLiteral("missing")));
+    }
+
+    void replyLifecycle()
+    {
+        QString error;
+        QVERIFY(m_store->mail(QStringLiteral("m-1002")).value(QStringLiteral("unread")).toBool());
+        const QString replyId = m_store->reply(QStringLiteral("m-1002"), QStringLiteral("收到，我来跟进。"),
+                                              false, QStringLiteral("ui"), &error);
+        QVERIFY2(!replyId.isEmpty(), qPrintable(error));
+        const QVariantMap reply = m_store->mail(replyId);
+        QCOMPARE(reply.value(QStringLiteral("folder")).toString(), QStringLiteral("sent"));
+        QCOMPARE(reply.value(QStringLiteral("subject")).toString(), QStringLiteral("Re: 测试计划更新"));
+        QCOMPARE(reply.value(QStringLiteral("threadId")).toString(), QStringLiteral("t-1002"));
+        QVERIFY(reply.value(QStringLiteral("body")).toString().contains(QStringLiteral("收到，我来跟进")));
+        QVERIFY(reply.value(QStringLiteral("body")).toString().contains(QStringLiteral("写道")));
+        QVERIFY(!m_store->mail(QStringLiteral("m-1002")).value(QStringLiteral("unread")).toBool());
+        QCOMPARE(m_store->inboxUnread(), 2);
+
+        QVERIFY(m_store->canUndo());
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &error));
+        QVERIFY(!m_store->contains(replyId));
+        QVERIFY(m_store->mail(QStringLiteral("m-1002")).value(QStringLiteral("unread")).toBool());
+        QCOMPARE(m_store->inboxUnread(), 3);
+    }
+
+    void forwardLifecycle()
+    {
+        QString error;
+        const QString fwdId = m_store->forward(QStringLiteral("m-1001"),
+                                              {QStringLiteral("client@example.com")},
+                                              QStringLiteral("FYI"), QStringLiteral("ui"), &error);
+        QVERIFY2(!fwdId.isEmpty(), qPrintable(error));
+        const QVariantMap fwd = m_store->mail(fwdId);
+        QCOMPARE(fwd.value(QStringLiteral("folder")).toString(), QStringLiteral("sent"));
+        QCOMPARE(fwd.value(QStringLiteral("subject")).toString(), QStringLiteral("Fwd: 本周设计评审"));
+        QCOMPARE(fwd.value(QStringLiteral("attachments")).toList().size(), 1);
+        QCOMPARE(fwd.value(QStringLiteral("attachments")).toList().first().toMap()
+                     .value(QStringLiteral("name")).toString(), QStringLiteral("设计评审议程.pdf"));
+        QVERIFY(fwd.value(QStringLiteral("body")).toString().contains(QStringLiteral("转发邮件")));
+        QCOMPARE(m_store->mail(QStringLiteral("m-1001")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("inbox"));
+
+        error.clear();
+        QVERIFY(m_store->forward(QStringLiteral("m-1001"), {}, QStringLiteral("x"), QStringLiteral("ui"),
+                                 &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("收件人")));
+    }
+
+    void draftLifecycle()
+    {
+        const int before = m_store->list(QStringLiteral("drafts"), false, QString(), 100, 0).size();
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("a@b.com")},
+                                                   QStringLiteral("草稿一"), QStringLiteral("正文一"));
+        QVERIFY(!draftId.isEmpty());
+        QCOMPARE(m_store->list(QStringLiteral("drafts"), false, QString(), 100, 0).size(), before + 1);
+
+        const QString updated = m_store->saveDraft(draftId, {QStringLiteral("a@b.com")},
+                                                   QStringLiteral("草稿二"), QStringLiteral("正文二"));
+        QCOMPARE(updated, draftId);
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("草稿二"));
+        QCOMPARE(m_store->list(QStringLiteral("drafts"), false, QString(), 100, 0).size(), before + 1);
+
+        Attachment a;
+        a.name = QStringLiteral("draft.txt");
+        a.mime = QStringLiteral("text/plain");
+        a.size = 5;
+        QString error;
+        const QString sentId = m_store->sendDraft(draftId, {QStringLiteral("a@b.com")},
+                                                  QStringLiteral("草稿二"), QStringLiteral("正文二"),
+                                                  {a}, QStringLiteral("ui"), &error);
+        QVERIFY2(sentId == draftId, qPrintable(error));
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("sent"));
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("attachments")).toList().size(), 1);
+
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &error));
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("drafts"));
+    }
+
+    void persistenceRoundTrip()
+    {
+        m_store->setSignature(QStringLiteral("-- \n持久化签名"));
+        m_store->setView(true, 1);
+        const QString labelId = m_store->createLabel(QStringLiteral("持久标签"));
+        QVERIFY(!labelId.isEmpty());
+        QVERIFY(m_store->setLabel(QStringLiteral("m-1005"), labelId, true));
+        QVERIFY(m_store->star({QStringLiteral("m-1005")}, true));
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("a@b.com")},
+                                                   QStringLiteral("持久草稿"), QStringLiteral("正文"));
+
+        QString error;
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        QCOMPARE(m_store->signature(), QStringLiteral("-- \n持久化签名"));
+        QVERIFY(m_store->threaded());
+        QCOMPARE(m_store->sortMode(), 1);
+        QVERIFY(m_store->hasLabel(labelId));
+        QCOMPARE(m_store->labelName(labelId), QStringLiteral("持久标签"));
+        QVERIFY(m_store->contains(draftId));
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("drafts"));
+        QVERIFY(m_store->mail(QStringLiteral("m-1005")).value(QStringLiteral("labels")).toList()
+                    .contains(labelId));
+        QVERIFY(m_store->mail(QStringLiteral("m-1005")).value(QStringLiteral("starred")).toBool());
+    }
+
+    void controllerSelection()
+    {
+        m_app->selectMail(QStringLiteral("m-1002"));
+        QCOMPARE(m_app->selectedId(), QStringLiteral("m-1002"));
+        QVERIFY(!m_store->mail(QStringLiteral("m-1002")).value(QStringLiteral("unread")).toBool());
+        QCOMPARE(m_store->inboxUnread(), 2);
+        QVERIFY(!m_app->threadMails().isEmpty());
+
+        const QString first = m_app->selectedId();
+        m_app->selectRelative(1);
+        QVERIFY(m_app->selectedId() != first);
+        m_app->selectRelative(-1);
+        QCOMPARE(m_app->selectedId(), first);
+
+        m_app->clearSelection();
+        QVERIFY(!m_app->hasSelection());
+
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1007")));
+        QVERIFY(m_store->mail(QStringLiteral("m-1007")).value(QStringLiteral("unread")).toBool());
+        QCOMPARE(m_app->selectedId(), QStringLiteral("m-1007"));
+
+        m_app->setQuery(QStringLiteral("评审"));
+        m_app->setFolder(QStringLiteral("archive"));
+        QCOMPARE(m_app->folder(), QStringLiteral("archive"));
+        QVERIFY(m_app->query().isEmpty());
+    }
+
+    void controllerCompose()
+    {
+        m_store->setSignature(QStringLiteral("-- \n签名测试"));
+        m_app->openCompose(QStringLiteral("reply"), QStringLiteral("m-1001"));
+        QVERIFY(m_app->composeVisible());
+        QVERIFY(m_app->composeData().value(QStringLiteral("to")).toString().contains(QStringLiteral("lin.ji")));
+        QCOMPARE(m_app->composeData().value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("Re: 本周设计评审"));
+        QVERIFY(m_app->composeData().value(QStringLiteral("quote")).toString().contains(QStringLiteral("14:30")));
+        QVERIFY(m_app->composeData().value(QStringLiteral("body")).toString().contains(QStringLiteral("签名测试")));
+        m_app->closeCompose();
+
+        m_app->openCompose(QStringLiteral("forward"), QStringLiteral("m-1001"));
+        QCOMPARE(m_app->composeData().value(QStringLiteral("attachments")).toList().size(), 1);
+        QCOMPARE(m_app->composeData().value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("Fwd: 本周设计评审"));
+        m_app->closeCompose();
+
+        m_app->openComposeWith(QStringLiteral("a@b.com, c@d.com"), QStringLiteral("直接写"),
+                               QStringLiteral("正文"));
+        QVERIFY(m_app->composeVisible());
+        QCOMPARE(m_app->composeData().value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("直接写"));
+        const int sentBefore = m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size();
+        QVERIFY(m_app->sendCompose(QStringLiteral("a@b.com, c@d.com"), QStringLiteral("直接写"),
+                                   QStringLiteral("正文")));
+        QVERIFY(!m_app->composeVisible());
+        QCOMPARE(m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size(), sentBefore + 1);
+
+        m_app->openCompose(QStringLiteral("new"));
+        QVERIFY(!m_app->sendCompose(QString(), QStringLiteral("无收件人"), QStringLiteral("正文")));
+        QVERIFY(m_app->composeVisible());
+        QVERIFY(m_app->toastVisible());
+        QVERIFY(m_app->toastText().contains(QStringLiteral("收件人")));
+        m_app->closeCompose();
+    }
+
+    void controllerOverlays()
+    {
+        m_app->selectMail(QStringLiteral("m-1001"));
+        m_app->openSource();
+        QVERIFY(m_app->sourceVisible());
+        QVERIFY(m_app->sourceText().contains(QStringLiteral("Subject:")));
+        m_app->closeSource();
+        QVERIFY(!m_app->sourceVisible());
+
+        m_app->openLabels();
+        QVERIFY(m_app->labelsVisible());
+        m_app->closeLabels();
+        QVERIFY(!m_app->labelsVisible());
+
+        m_app->openSettings();
+        QVERIFY(m_app->settingsVisible());
+        m_app->setAgentPanelVisible(true);
+        QVERIFY(m_app->agentPanelVisible());
+        m_app->setAgentClients(3);
+        QCOMPARE(m_app->agentClients(), 3);
+
+        m_app->openCompose(QStringLiteral("new"));
+        QVERIFY(m_app->composeVisible());
+        m_app->dismissOverlays();
+        QVERIFY(!m_app->composeVisible());
+        QVERIFY(!m_app->settingsVisible());
+        QVERIFY(!m_app->agentPanelVisible());
+        QVERIFY(!m_app->labelsVisible());
+    }
+
+    void controllerArchiveUndo()
+    {
+        m_app->selectMail(QStringLiteral("m-1004"));
+        m_app->archiveSelected();
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("archive"));
+        QVERIFY(m_app->selectedId() != QStringLiteral("m-1004"));
+        QVERIFY(m_app->toastVisible());
+        QVERIFY(m_app->toastUndoable());
+
+        m_app->undo();
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("inbox"));
+        QVERIFY(!m_app->toastVisible());
+    }
+
+    void deleteForeverUndo()
+    {
+        QVERIFY(m_store->contains(QStringLiteral("m-1012")));
+        QVERIFY(m_store->deleteForever({QStringLiteral("m-1012")}));
+        QVERIFY(!m_store->contains(QStringLiteral("m-1012")));
+        QString error;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &error));
+        QVERIFY(m_store->contains(QStringLiteral("m-1012")));
+        QCOMPARE(m_store->mail(QStringLiteral("m-1012")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("trash"));
+    }
+
+    void searchNormalizationAndExclusions()
+    {
+        const QString labelId = m_store->createLabel(QStringLiteral("客户"));
+        QVERIFY(!labelId.isEmpty());
+        QVERIFY(m_store->setLabel(QStringLiteral("m-1005"), labelId, true));
+
+        const QVariantList byName = m_store->searchMails(QStringLiteral("label:客户"), 20);
+        QVERIFY(idsFrom(byName).contains(QStringLiteral("m-1005")));
+        const QVariantList byId = m_store->searchMails(QStringLiteral("label:") + labelId, 20);
+        QVERIFY(idsFrom(byId).contains(QStringLiteral("m-1005")));
+
+        const QVariantList sent = m_store->searchMails(QStringLiteral("folder:sent"), 20);
+        QVERIFY(!sent.isEmpty());
+        for (const QVariant &v : sent)
+            QCOMPARE(v.toMap().value(QStringLiteral("folder")).toString(), QStringLiteral("sent"));
+
+        QVERIFY(m_store->searchMails(QStringLiteral("账单"), 20).isEmpty());
+        QVERIFY(m_store->source(QStringLiteral("nope")).isEmpty());
+        QString error;
+        QVERIFY(!m_store->exportEml(QStringLiteral("nope"),
+                                    m_dir.path() + QStringLiteral("/missing.eml"), &error));
+        QVERIFY(!error.isEmpty());
+    }
+
+    void threadedUnreadCount()
+    {
+        m_store->setFolder(QStringLiteral("all"));
+        m_store->setThreaded(true);
+        int row = -1;
+        for (int i = 0; i < m_store->model()->count(); ++i) {
+            if (m_store->model()->at(i).value(QStringLiteral("id")).toString()
+                == QStringLiteral("m-1008")) {
+                row = i;
+                break;
+            }
+        }
+        QVERIFY(row >= 0);
+        QCOMPARE(m_store->model()->at(row).value(QStringLiteral("threadCount")).toInt(), 2);
+        QCOMPARE(m_store->model()->at(row).value(QStringLiteral("threadUnread")).toInt(), 1);
+
+        QVERIFY(m_store->markRead({QStringLiteral("m-1002")}, true));
+        row = -1;
+        for (int i = 0; i < m_store->model()->count(); ++i) {
+            if (m_store->model()->at(i).value(QStringLiteral("id")).toString()
+                == QStringLiteral("m-1008")) {
+                row = i;
+                break;
+            }
+        }
+        QVERIFY(row >= 0);
+        QCOMPARE(m_store->model()->at(row).value(QStringLiteral("threadUnread")).toInt(), 0);
+        m_store->setThreaded(false);
+    }
+
+
+
+    void replyStress()
+    {
+        QStringList replies;
+        for (int i = 0; i < 25; ++i) {
+            QString error;
+            const QString id = m_store->reply(QStringLiteral("m-1001"),
+                                              QStringLiteral("回复 %1").arg(i), false,
+                                              QStringLiteral("agent"), &error);
+            QVERIFY2(!id.isEmpty(), qPrintable(error));
+            QVERIFY(!replies.contains(id));
+            replies << id;
+        }
+        QCOMPARE(replies.size(), 25);
+        QVERIFY(!m_store->mail(QStringLiteral("m-1001")).value(QStringLiteral("unread")).toBool());
+        QCOMPARE(m_store->threadMails(QStringLiteral("m-1001")).size(), 27);
+        QVERIFY(m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size() >= 25);
+    }
+
+    void modelRowLookup()
+    {
+        m_store->setThreaded(true);
+        const int row = m_store->model()->indexOf(QStringLiteral("m-1016"));
+        QVERIFY(row >= 0);
+        QCOMPARE(m_store->model()->idAt(row), QStringLiteral("m-1001"));
+        QCOMPARE(m_store->model()->at(row).value(QStringLiteral("threadCount")).toInt(), 2);
+        QCOMPARE(m_store->model()->indexOf(QStringLiteral("nope")), -1);
+        QVERIFY(m_store->model()->at(-1).isEmpty());
+        QVERIFY(m_store->model()->at(9999).isEmpty());
+        m_store->setThreaded(false);
+    }
+
+    void controllerAttachmentsAndDrafts()
+    {
+        m_app->openCompose(QStringLiteral("new"));
+        m_app->hideToast();
+        m_app->addComposeAttachment(m_dir.path() + QStringLiteral("/missing.txt"));
+        QCOMPARE(m_app->composeData().value(QStringLiteral("attachments")).toList().size(), 0);
+        QVERIFY(m_app->toastVisible());
+        QVERIFY(m_app->toastText().contains(QStringLiteral("文件不存在")));
+
+        m_app->hideToast();
+        m_app->openAttachment(QStringLiteral("m-1001"), 0);
+        QVERIFY(m_app->toastVisible());
+        QVERIFY(m_app->toastText().contains(QStringLiteral("附件")));
+
+        m_app->hideToast();
+        m_app->openAttachment(QStringLiteral("m-1001"), 99);
+        QVERIFY(!m_app->toastVisible());
+
+        m_app->closeCompose();
+        m_app->openDraft(QStringLiteral("nope"));
+        QVERIFY(!m_app->composeVisible());
+    }
+
+    void labelFolderDelete()
+    {
+        const QString id = m_store->createLabel(QStringLiteral("临时"));
+        QVERIFY(!id.isEmpty());
+        QVERIFY(m_store->setLabel(QStringLiteral("m-1005"), id, true));
+        m_store->setFolder(QStringLiteral("label:") + id);
+        QCOMPARE(m_store->model()->count(), 1);
+        QCOMPARE(m_store->listTitle(), QStringLiteral("临时"));
+        QVERIFY(m_store->model()->at(0).value(QStringLiteral("labelNames")).toList()
+                    .contains(QStringLiteral("临时")));
+
+        QVERIFY(m_store->deleteLabel(id));
+        QVERIFY(!m_store->hasLabel(id));
+        QCOMPARE(m_store->folder(), QStringLiteral("inbox"));
+        QCOMPARE(m_store->model()->count(), 12);
+        QCOMPARE(m_store->listTitle(), QStringLiteral("收件箱"));
+    }
+
+    void agentValidationErrors()
+    {
+        int code = 0;
+        QString message;
+        m_agent->dispatch(QStringLiteral("mail.label"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("m-1001")},
+                                      {QStringLiteral("label"), QStringLiteral("missing")}},
+                          &code, &message);
+        QCOMPARE(code, 404);
+
+        m_agent->dispatch(QStringLiteral("mail.label"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("nope")},
+                                      {QStringLiteral("label"), QStringLiteral("project")}},
+                          &code, &message);
+        QCOMPARE(code, 404);
+
+        const QJsonObject duplicate = m_agent->dispatch(
+            QStringLiteral("label.create"),
+            QJsonObject{{QStringLiteral("name"), QStringLiteral("项目")}}, &code, &message);
+        QCOMPARE(code, 0);
+        QCOMPARE(duplicate.value(QStringLiteral("id")).toString(), QStringLiteral("project"));
+
+        m_agent->dispatch(QStringLiteral("label.delete"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("missing")}}, &code, &message);
+        QCOMPARE(code, 404);
+
+        m_agent->dispatch(QStringLiteral("ui.select"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("nope")}}, &code, &message);
+        QCOMPARE(code, 404);
+
+        m_agent->dispatch(QStringLiteral("mail.send"),
+                          QJsonObject{{QStringLiteral("to"), QJsonArray()}}, &code, &message);
+        QCOMPARE(code, -32602);
+
+        m_agent->dispatch(QStringLiteral("mail.export"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("m-1001")}},
+                          &code, &message);
+        QCOMPARE(code, -32602);
+    }
+
+    void agentUndoAndAttachmentMetadata()
+    {
+        int code = 0;
+        QString message;
+        const QJsonObject sent = m_agent->dispatch(
+            QStringLiteral("mail.send"),
+            QJsonObject{{QStringLiteral("to"), QJsonArray{QStringLiteral("x@example.com")}},
+                        {QStringLiteral("subject"), QStringLiteral("Agent 附件")},
+                        {QStringLiteral("body"), QStringLiteral("见附件")},
+                        {QStringLiteral("attachments"),
+                         QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("a.txt")},
+                                                {QStringLiteral("mime"), QStringLiteral("text/plain")},
+                                                {QStringLiteral("size"), 5}}}}},
+            &code, &message);
+        QCOMPARE(code, 0);
+        const QString sentId = sent.value(QStringLiteral("id")).toString();
+        QVERIFY(!sentId.isEmpty());
+        QCOMPARE(m_store->mail(sentId).value(QStringLiteral("attachments")).toList().size(), 1);
+
+        m_agent->dispatch(QStringLiteral("mail.archive"),
+                          QJsonObject{{QStringLiteral("ids"), QJsonArray{QStringLiteral("m-1003")}}},
+                          &code, &message);
+        QCOMPARE(code, 0);
+        QCOMPARE(m_store->mail(QStringLiteral("m-1003")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("archive"));
+        m_agent->dispatch(QStringLiteral("undo"), {}, &code, &message);
+        QCOMPARE(code, 0);
+        QCOMPARE(m_store->mail(QStringLiteral("m-1003")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("inbox"));
+    }
+
+    void folderAndLabelCounts()
+    {
+        const QVariantList folders = m_store->folderList();
+        QCOMPARE(folders.size(), 8);
+        bool sawInbox = false;
+        for (const QVariant &v : folders) {
+            const QVariantMap f = v.toMap();
+            if (f.value(QStringLiteral("id")).toString() == QStringLiteral("inbox")) {
+                sawInbox = true;
+                QCOMPARE(f.value(QStringLiteral("count")).toInt(), 12);
+                QCOMPARE(f.value(QStringLiteral("badge")).toInt(), 3);
+            }
+        }
+        QVERIFY(sawInbox);
+
+        bool sawProject = false;
+        for (const QVariant &v : m_store->labels()) {
+            const QVariantMap l = v.toMap();
+            if (l.value(QStringLiteral("id")).toString() == QStringLiteral("project")) {
+                sawProject = true;
+                QCOMPARE(l.value(QStringLiteral("count")).toInt(), 3);
+            }
+        }
+        QVERIFY(sawProject);
+    }
+
     void agentSettingsAndView()
     {
         int code = 0;

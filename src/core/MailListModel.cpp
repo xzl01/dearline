@@ -80,9 +80,14 @@ QVariantMap MailListModel::at(int row) const
 {
     if (row < 0 || row >= m_rows.size())
         return {};
-    QVariantMap map = m_rows.at(row).mail.toJson().toVariantMap();
-    map.insert(QStringLiteral("threadCount"), m_rows.at(row).threadCount);
-    map.insert(QStringLiteral("threadUnread"), m_rows.at(row).threadUnread);
+    const Row &rowData = m_rows.at(row);
+    QVariantMap map = rowData.mail.toJson().toVariantMap();
+    QVariantList labelNames;
+    for (const QString &l : rowData.mail.labels)
+        labelNames << m_labelNames.value(l, l);
+    map.insert(QStringLiteral("labelNames"), labelNames);
+    map.insert(QStringLiteral("threadCount"), rowData.threadCount);
+    map.insert(QStringLiteral("threadUnread"), rowData.threadUnread);
     return map;
 }
 

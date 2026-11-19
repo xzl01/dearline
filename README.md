@@ -75,8 +75,11 @@ scripts/dev-render.sh /tmp/agent.png agent       # Agent 面板
 
 ```bash
 ctest --test-dir build --output-on-failure
-# 或
-./build/tst_core
+# 或分别运行
+./build/tst_core       # 存储 / 控制器 / Agent 分发
+./build/tst_search     # 搜索语法与匹配
+./build/tst_transport  # Unix socket JSON-RPC 传输
+./build/tst_types      # 数据模型与序列化
 ```
 
 ## Agent 快速开始
@@ -147,7 +150,7 @@ src/
   mcp/       dearline-mcp（MCP stdio）
   main.cpp   Qt Quick 应用入口（含离屏截图模式）
 qml/         Theme、三栏界面、写邮件、设置、Agent 面板、图标（QML Shapes）
-tests/       tst_core（Qt Test）
+tests/       tst_core / tst_search / tst_transport / tst_types（Qt Test）
 docs/        设计说明、Agent 协议、截图
 scripts/     离屏渲染 / Agent 演示脚本
 ```

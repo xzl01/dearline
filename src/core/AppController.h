@@ -117,7 +117,6 @@ public slots:
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
-    void notifyAgentCall(const QString &method, bool ok);
 
 signals:
     void selectedChanged();
@@ -133,7 +132,6 @@ signals:
     void signatureChanged();
     void sourceChanged();
     void labelsVisibleChanged();
-    void agentCallLogged(const QString &method, bool ok);
 
 private:
     void refreshSelected();
