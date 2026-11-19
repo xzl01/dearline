@@ -176,6 +176,8 @@ public slots:
     bool selectMailByAgent(const QString &id);
     void dropHiddenSelection();
     bool blockedInTrash();
+    void autoSyncAccounts();
+    void pushReadState(const QString &mailId);
 
 signals:
     void selectedChanged();
@@ -220,6 +222,7 @@ private:
     bool m_toastVisible = false;
     bool m_toastUndoable = false;
     QTimer m_toastTimer;
+    QTimer m_autoSyncTimer;
     int m_agentClients = 0;
     bool m_agentPanelVisible = false;
     bool m_composeVisible = false;

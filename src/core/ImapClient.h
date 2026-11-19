@@ -24,6 +24,8 @@ public:
     // 按需下载单个附件：重新取整封邮件再按文件名抽取（实现简单、兼容性好）。
     bool fetchAttachment(const Account &account, int uid, const QString &name, QByteArray *data,
                          QString *error = nullptr);
+    // 把已读状态推回服务器（UID STORE \Seen），失败不影响本地。
+    bool markSeen(const Account &account, int uid, bool seen, QString *error = nullptr);
 
 private:
     bool connectToServer(const Account &account, QString *error);

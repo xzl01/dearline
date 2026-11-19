@@ -453,6 +453,29 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
     return true;
 }
 
+bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *error)
+{
+    if (!connectToServer(account, error))
+        return false;
+    if (!login(account, error)) {
+        m_socket.close();
+        return false;
+    }
+    const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
+                                                        : account.imapFolder;
+    if (!selectFolder(folder, error)) {
+        logout();
+        return false;
+    }
+    const QByteArray tag = "A" + QByteArray::number(++m_tag);
+    QByteArray response;
+    const QByteArray store = "UID STORE " + QByteArray::number(uid)
+        + (seen ? " +FLAGS (\\Seen)" : " -FLAGS (\\Seen)");
+    const bool ok = command(tag, store, &response, error);
+    logout();
+    return ok;
+}
+
 void ImapClient::logout()
 {
     if (m_socket.state() != QAbstractSocket::ConnectedState)

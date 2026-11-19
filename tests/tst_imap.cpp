@@ -23,6 +23,7 @@ public:
     bool rejectLogin = false;
     bool rejectPlainAuth = false;
     bool withAttachment = false;
+    QStringList seenStoreCommands;
     bool sawPlainAuth = false;
     QSet<QByteArray> failingUids;
 
@@ -66,6 +67,9 @@ protected:
                                 socket->write(tag + " OK AUTHENTICATE completed\r\n");
                         } else if (cmd.startsWith("SELECT")) {
                             socket->write("* 2 EXISTS\r\n" + tag + " OK [READ-WRITE] SELECT completed\r\n");
+                        } else if (cmd.startsWith("UID STORE")) {
+                            seenStoreCommands << QString::fromUtf8(cmd);
+                            socket->write(tag + " OK STORE completed\r\n");
                         } else if (cmd.startsWith("UID SEARCH")) {
                             socket->write("* SEARCH 10 11\r\n" + tag + " OK SEARCH completed\r\n");
                         } else if (cmd.startsWith("UID FETCH")) {
@@ -289,6 +293,35 @@ private slots:
         QVERIFY(content.contains(QStringLiteral("[imap]")));
         QVERIFY(content.contains(QStringLiteral("LOGIN ***")));
         QVERIFY2(!content.contains(QStringLiteral("s3cret-pass")), "日志里不能出现密码");
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void markSeenPushesFlags()
+    {
+        MockImapThread server;
+        server.seenStoreCommands.clear();
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QString error;
+        QVERIFY2(client.markSeen(account, 10, true, &error), qPrintable(error));
+        QVERIFY2(client.markSeen(account, 10, false, &error), qPrintable(error));
+        QCOMPARE(server.seenStoreCommands.size(), 2);
+        QVERIFY(server.seenStoreCommands.first().contains("+FLAGS"));
+        QVERIFY(server.seenStoreCommands.first().contains("Seen"));
+        QVERIFY(server.seenStoreCommands.last().contains("-FLAGS"));
 
         server.quit();
         QVERIFY(server.wait(3000));

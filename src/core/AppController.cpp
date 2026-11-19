@@ -1,4 +1,6 @@
 #include "core/AppController.h"
+
+#include "core/AppLog.h"
 #include "core/ImapClient.h"
 #include "core/MailSyncService.h"
 #include "core/OutboxService.h"
@@ -107,6 +109,50 @@ AppController::AppController(MailStore *store, QObject *parent)
         QTimer::singleShot(0, m_outbox, &OutboxService::sendPending);
     });
     QTimer::singleShot(1500, m_outbox, &OutboxService::sendPending);
+
+    // 自动收信：启动后先收一次，之后每 5 分钟检查一次（只处理启用了收信的账户）。
+    QTimer::singleShot(4000, this, [this]() { autoSyncAccounts(); });
+    connect(&m_autoSyncTimer, &QTimer::timeout, this, [this]() { autoSyncAccounts(); });
+    m_autoSyncTimer.start(5 * 60 * 1000);
+}
+
+void AppController::pushReadState(const QString &mailId)
+{
+    const QVariantMap mail = m_store->mail(mailId);
+    const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
+    if (uid.isEmpty())
+        return; // 本地邮件，没有远端状态可同步
+    const Account account = Account::fromJson(QJsonObject::fromVariantMap(
+        m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+    if (account.imapHost.isEmpty())
+        return;
+    const bool seen = !mail.value(QStringLiteral("unread")).toBool();
+    QPointer<AppController> guard(this);
+    QThread *thread = QThread::create([guard, account, uid, seen]() {
+        ImapClient client;
+        QString error;
+        if (!client.markSeen(account, uid.toInt(), seen, &error)) {
+            AppLog::line(QStringLiteral("imap"),
+                         QStringLiteral("已读状态回写失败（uid %1）：%2").arg(uid, error));
+        }
+        Q_UNUSED(guard)
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
+
+void AppController::autoSyncAccounts()
+{
+    if (!m_mailSync || m_mailSync->busy())
+        return;
+    for (const QVariant &v : m_store->accountList()) {
+        const QVariantMap account = v.toMap();
+        if (account.value(QStringLiteral("mailSyncEnabled")).toBool()
+            && !account.value(QStringLiteral("imapHost")).toString().isEmpty()) {
+            m_mailSync->syncAccount(account.value(QStringLiteral("id")).toString());
+            return; // 一次只收一个账户，避免并发占满
+        }
+    }
 }
 
 void AppController::handleActivity(const QVariantMap &entry)
@@ -137,8 +183,10 @@ void AppController::selectMail(const QString &id)
     }
     m_selectedId = id;
     m_selected = m_store->mail(id);
-    if (m_selected.value(QStringLiteral("unread")).toBool())
+    if (m_selected.value(QStringLiteral("unread")).toBool()) {
         m_store->markRead({id}, true);
+        pushReadState(id);
+    }
     refreshSelected();
     emit selectedChanged();
 }
@@ -290,6 +338,7 @@ void AppController::markUnreadSelected()
 {
     if (m_selectedId.isEmpty() || blockedInTrash())
         return;
+    pushReadState(m_selectedId);
     m_store->markRead({m_selectedId}, false);
     refreshSelected();
 }
