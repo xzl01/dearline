@@ -218,6 +218,9 @@ scripts/     离屏渲染 / Agent 演示脚本
 
 ## macOS 构建
 
+![macOS 原生窗口](docs/screenshots/macos-window.png)
+
+macOS 上使用透明标题栏并隐藏标题：窗口背景与顶栏同为 `#F0F4FE`，红绿灯直接叠在应用顶栏上，实测整块顶栏颜色差 ≤1/255，看不到接缝（截图为本机真实窗口，取自 `scripts/package-macos.sh` 产出的 `Dearline.app`）。
 macOS 版使用 Qt 6.12（可用 `aqtinstall` 或 Homebrew），DTK 在 macOS 上由 `qml-fallback/org/deepin/dtk` 映射到 QtQuick.Controls，控件样式固定为 Fusion（macOS 原生样式不允许自定义输入框背景）。
 
 ```bash
