@@ -167,6 +167,20 @@ scripts/     离屏渲染 / Agent 演示脚本
 
 ![Agent 面板](docs/screenshots/agent-panel.png)
 
+## macOS 构建
+
+macOS 版使用 Qt 6.12（可用 `aqtinstall` 或 Homebrew），DTK 在 macOS 上由 `qml-fallback/org/deepin/dtk` 映射到 QtQuick.Controls，控件样式固定为 Fusion（macOS 原生样式不允许自定义输入框背景）。
+
+```bash
+cmake -S . -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.0/macos
+cmake --build build-mac -j8
+macdeployqt build-mac/Dearline.app -always-overwrite
+codesign --force --deep --sign - build-mac/Dearline.app
+```
+
+产物为 `build-mac/Dearline.app`（Apple Silicon / arm64）。本机开发版本放在 `dist/`，不进入 git。
+
 ## 已知限制
 
 - 多邮箱账户目前是**本地账户**，不包含 IMAP/POP3/SMTP 收件与投递；账户、邮件隔离与发信身份已就绪，网络邮件后端待接入。

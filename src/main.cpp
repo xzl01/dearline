@@ -68,8 +68,13 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
 
-    // DTK Declarative 提供的 Chameleon 样式；缺失时 Qt 会回退到默认样式。
+    // DTK Declarative 的 Chameleon 样式只在 Linux 上可用；macOS 使用系统样式。
+#ifdef Q_OS_LINUX
     QQuickStyle::setStyle(QStringLiteral("Chameleon"));
+#elif defined(Q_OS_MACOS)
+    // macOS 原生样式不允许自定义 TextField/ComboBox 背景，使用 Fusion 保持与设计稿一致。
+    QQuickStyle::setStyle(QStringLiteral("Fusion"));
+#endif
 
     QCoreApplication::setApplicationName(QStringLiteral("Dearline"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
@@ -127,6 +132,10 @@ int main(int argc, char *argv[])
     }
 
     QQmlApplicationEngine engine;
+#ifdef Q_OS_MACOS
+    // macOS 没有 DTK 运行时，使用轻量兼容模块（DGtk.Menu/Switch 映射到 QtQuick.Controls）。
+    engine.addImportPath(QStringLiteral("qrc:/dtk-fallback"));
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("store"), &store);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("agentServer"), &agent);

@@ -148,6 +148,7 @@ Rectangle {
         model: root.shownTasks
         ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded
+            visible: list.count > 0
             width: 6
             contentItem: Rectangle {
                 implicitWidth: 6

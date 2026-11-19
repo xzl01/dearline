@@ -48,6 +48,30 @@ qt_add_resources(dearline "dearline_qml"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml"
     FILES ${QML_SOURCES}
 )
+
+if(APPLE)
+    set_target_properties(dearline PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME "Dearline"
+        MACOSX_BUNDLE_BUNDLE_NAME "Dearline"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "app.dearline.client"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_ICON_FILE "Dearline.icns"
+    )
+    set(MAC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/Dearline.icns")
+    set_source_files_properties(${MAC_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    target_sources(dearline PRIVATE ${MAC_ICON})
+    file(GLOB DTK_FALLBACK_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/qml-fallback/org/deepin/dtk/*"
+    )
+    qt_add_resources(dearline "dtk_fallback"
+        PREFIX "/dtk-fallback"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml-fallback"
+        FILES ${DTK_FALLBACK_SOURCES}
+    )
+endif()
+
 target_compile_definitions(dearline PRIVATE DEARLINE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(dearline PRIVATE dearline_core Qt6::Quick Qt6::QuickControls2)
 
@@ -78,4 +102,9 @@ qt_add_executable(tst_sync tests/tst_sync.cpp)
 target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)
 add_test(NAME sync COMMAND tst_sync)
 
-install(TARGETS dearline dearline-cli dearline-mcp RUNTIME DESTINATION bin)
+if(APPLE)
+    install(TARGETS dearline BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+    install(TARGETS dearline-cli dearline-mcp RUNTIME DESTINATION bin)
+else()
+    install(TARGETS dearline dearline-cli dearline-mcp RUNTIME DESTINATION bin)
+endif()

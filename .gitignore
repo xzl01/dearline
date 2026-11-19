@@ -1,5 +1,8 @@
 build/
 build-*/
+.qt*/
+.tooling/
+dist/
 .design/
 data/
 *.user
