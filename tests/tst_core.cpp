@@ -274,6 +274,35 @@ void restoreFromTrashAndSpam()
         m_app->setFolder(QStringLiteral("inbox"));
     }
 
+void composeCloseSavesDraft()
+    {
+        m_app->openComposeWith(QStringLiteral("bob@example.com"), QStringLiteral("没写完的信"),
+                               QStringLiteral("先写一半"));
+        QVERIFY(m_app->composeVisible());
+        m_app->closeCompose();
+        QVERIFY(!m_app->composeVisible());
+
+        // 内容进了草稿箱，而不是被丢掉
+        bool found = false;
+        for (const QVariant &v : m_store->list(QStringLiteral("drafts"), false, QString(), 50, 0)) {
+            if (v.toMap().value(QStringLiteral("subject")).toString() == QStringLiteral("没写完的信"))
+                found = true;
+        }
+        QVERIFY(found);
+    }
+
+    void composeSendDoesNotLeaveDraft()
+    {
+        m_app->openComposeWith(QStringLiteral("bob@example.com"), QStringLiteral("发出去的"),
+                               QStringLiteral("正文"));
+        QVERIFY(m_app->sendCompose(QStringLiteral("bob@example.com"), QStringLiteral("发出去的"),
+                                   QStringLiteral("正文")));
+        QVERIFY(!m_app->composeVisible());
+        for (const QVariant &v : m_store->list(QStringLiteral("drafts"), false, QString(), 50, 0))
+            QVERIFY(v.toMap().value(QStringLiteral("subject")).toString()
+                    != QStringLiteral("发出去的"));
+    }
+
     void storageLabelAndComposeGuard()
     {
         // 存储占用来自真实文件大小，不是写死的百分比。

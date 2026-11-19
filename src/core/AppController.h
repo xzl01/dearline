@@ -53,6 +53,7 @@ public:
     Q_PROPERTY(bool syncing READ syncing NOTIFY syncChanged)
     Q_PROPERTY(bool mailSyncing READ mailSyncing NOTIFY mailSyncChanged)
     Q_PROPERTY(bool smtpSending READ smtpSending NOTIFY smtpChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY viewStateChanged)
     Q_PROPERTY(bool confirmVisible READ confirmVisible NOTIFY confirmChanged)
     Q_PROPERTY(QString confirmTitle READ confirmTitle NOTIFY confirmChanged)
     Q_PROPERTY(QString confirmMessage READ confirmMessage NOTIFY confirmChanged)
@@ -95,6 +96,7 @@ public:
     bool mailSyncing() const;
     bool smtpSending() const;
 
+    bool canUndo() const { return m_store->canUndo(); }
     bool confirmVisible() const { return m_confirm != ConfirmKind::None; }
     QString confirmTitle() const;
     QString confirmMessage() const;
@@ -124,6 +126,7 @@ public slots:
     void openComposeWith(const QString &to, const QString &subject, const QString &body);
     void openDraft(const QString &id);
     void closeCompose();
+    void closeComposeInternal(bool keepDraft);
     bool sendCompose(const QString &to, const QString &subject, const QString &body);
     bool sendOpenCompose(const QString &actor = QStringLiteral("ui"));
     QString saveDraftCompose(const QString &to, const QString &subject, const QString &body);

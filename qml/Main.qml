@@ -191,6 +191,12 @@ Window {
         onActivated: topBar.focusSearch()
     }
     Shortcut {
+        // 平台标准撤销：macOS 是 ⌘Z，其它是 Ctrl+Z。
+        sequence: StandardKey.Undo
+        enabled: !typing && app.canUndo
+        onActivated: app.undo()
+    }
+    Shortcut {
         sequence: "Ctrl+Shift+A"
         onActivated: app.toggleAgentPanel()
     }

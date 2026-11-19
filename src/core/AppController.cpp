@@ -432,6 +432,25 @@ void AppController::openComposeWith(const QString &to, const QString &subject, c
 
 void AppController::closeCompose()
 {
+    closeComposeInternal(true);
+}
+
+void AppController::closeComposeInternal(bool keepDraft)
+{
+    if (m_composeVisible && keepDraft) {
+        // 误关窗口不该丢内容：有内容就自动存进草稿箱。
+        const QString to = m_composeData.value(QStringLiteral("to")).toString();
+        const QString subject = m_composeData.value(QStringLiteral("subject")).toString();
+        const QString body = m_composeData.value(QStringLiteral("body")).toString();
+        const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
+        const bool hasContent = !to.trimmed().isEmpty() || !subject.trimmed().isEmpty()
+            || !body.trimmed().isEmpty() || !composeAttachments().isEmpty();
+        if (hasContent) {
+            m_store->saveDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
+                               QStringLiteral("ui"));
+            showToast(QStringLiteral("已保存到草稿箱"), true);
+        }
+    }
     m_composeVisible = false;
     m_composeData.clear();
     emit composeChanged();
@@ -467,7 +486,7 @@ bool AppController::sendCompose(const QString &to, const QString &subject, const
             showToast(error, false);
         return false;
     }
-    closeCompose();
+    closeComposeInternal(false);
     if (!draftId.isEmpty())
         clearSelection();
     const bool queued = m_store->mail(id).value(QStringLiteral("smtpStatus")).toString()
@@ -497,7 +516,7 @@ bool AppController::sendOpenCompose(const QString &actor)
             showToast(error, false);
         return false;
     }
-    closeCompose();
+    closeComposeInternal(false);
     if (!draftId.isEmpty())
         clearSelection();
     const bool queued = m_store->mail(id).value(QStringLiteral("smtpStatus")).toString()
@@ -511,7 +530,7 @@ QString AppController::saveDraftCompose(const QString &to, const QString &subjec
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
     const QString id = m_store->saveDraft(draftId, splitRecipients(to), subject, body,
                                           composeAttachments(), QStringLiteral("ui"));
-    closeCompose();
+    closeComposeInternal(false);
     showToast(QStringLiteral("草稿已保存"), true);
     return id;
 }
