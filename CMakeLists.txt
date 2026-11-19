@@ -159,6 +159,17 @@ qt_add_executable(tst_mime tests/tst_mime.cpp)
 target_link_libraries(tst_mime PRIVATE dearline_core Qt6::Test)
 add_test(NAME mime COMMAND tst_mime)
 
+# QML 冒烟测试：用离屏后端加载一遍 QML 并出图，语法/绑定错误会让应用以 2 退出。
+add_test(NAME qml_load COMMAND ${CMAKE_COMMAND} -E env
+    QT_QPA_PLATFORM=offscreen
+    QT_QUICK_BACKEND=software
+    $<TARGET_FILE:dearline>
+    --data-dir ${CMAKE_CURRENT_BINARY_DIR}/qml-test-data
+    --qml-dir ${CMAKE_CURRENT_SOURCE_DIR}/qml
+    --size 900x700
+    --screenshot ${CMAKE_CURRENT_BINARY_DIR}/qml-test.png
+    --no-agent)
+
 qt_add_executable(tst_sync tests/tst_sync.cpp)
 target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)
 add_test(NAME sync COMMAND tst_sync)

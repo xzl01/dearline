@@ -153,7 +153,9 @@ private slots:
         t.accountId = QStringLiteral("team");
         t.title = QStringLiteral("写周报");
         t.notes = QStringLiteral("备注");
-        t.due = QDateTime(QDate(2026, 11, 21), QTime(18, 0));
+        // 用相对今天的日期，避免「明天/今天」标签随运行日期变化
+        const QDate dueDate = QDate::currentDate().addDays(40);
+        t.due = QDateTime(dueDate, QTime(18, 0));
         t.priority = 2;
         t.completed = true;
         t.completedAt = QDateTime(QDate(2026, 11, 20), QTime(10, 0));
@@ -175,7 +177,9 @@ private slots:
         QCOMPARE(copy.etag, t.etag);
         QCOMPARE(copy.href, t.href);
         QCOMPARE(copy.dirty, t.dirty);
-        QVERIFY(copy.dueLabel().contains(QStringLiteral("11月21日")));
+        const QString expectedDue = QStringLiteral("%1月%2日")
+                                       .arg(dueDate.month()).arg(dueDate.day());
+        QVERIFY2(copy.dueLabel().contains(expectedDue), qPrintable(copy.dueLabel()));
         QCOMPARE(copy.priorityLabel(), QStringLiteral("高"));
     }
 

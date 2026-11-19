@@ -111,6 +111,18 @@ Item {
             font.weight: Font.DemiBold
         }
 
+        Text {
+            // 多账户时明确告诉用户这封信会从哪个身份发出。
+            x: 30
+            y: 50
+            text: "发件：" + store.currentAccountName + " · " + store.currentAccountEmail
+            color: root.theme.textMuted
+            font.family: root.theme.fontFamily
+            font.pixelSize: 11
+            elide: Text.ElideRight
+            width: parent.width - 120
+        }
+
         Item {
             id: closeButton
             anchors.right: parent.right

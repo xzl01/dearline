@@ -313,16 +313,26 @@ Item {
                     font.pixelSize: 14
                 }
 
-                Text {
+                Column {
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: app.query.length === 0 && store.accountList.length === 0
-                    text: "添加一个邮箱账户，填好 IMAP / SMTP 就能收发"
-                    color: root.theme.textFaint
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: 12
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    width: parent.width
+                    spacing: 6
+
+                    Repeater {
+                        model: ["① 点下面的按钮，填账户名和邮箱地址",
+                                "② 同一个对话框里填 IMAP / SMTP，可用「测试连接」先验证",
+                                "③ 保存后会立刻收一次信，之后随时点「立即收信」"]
+
+                        Text {
+                            required property string modelData
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: modelData
+                            color: root.theme.textFaint
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                    }
                 }
 
                 Rectangle {

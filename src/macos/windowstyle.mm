@@ -1,6 +1,7 @@
 #include "macos/windowstyle.h"
 
 #include <QColor>
+#include <QGuiApplication>
 #include <QWindow>
 
 #import <AppKit/AppKit.h>
@@ -11,6 +12,9 @@
 void dearline_apply_macos_window_style(QWindow *window, const QColor &titleBarColor)
 {
     if (!window)
+        return;
+    // 只有 cocoa 平台的 winId 才是 NSView；offscreen/minimal 下强转会崩。
+    if (QGuiApplication::platformName() != QLatin1String("cocoa"))
         return;
     NSView *view = reinterpret_cast<NSView *>(window->winId());
     if (!view)
