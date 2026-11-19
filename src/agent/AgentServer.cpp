@@ -301,8 +301,10 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("附加正文"), false, QString())}}));
     methods.append(method(QStringLiteral("mail.archive"), QStringLiteral("归档邮件"),
                           QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)}}));
-    methods.append(method(QStringLiteral("mail.trash"), QStringLiteral("移入垃圾邮件"),
+    methods.append(method(QStringLiteral("mail.trash"), QStringLiteral("移入回收站"),
                           QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)}}));
+    methods.append(method(QStringLiteral("mail.emptyTrash"),
+                          QStringLiteral("清空回收站（当前账户，可 undo）")));
     methods.append(method(QStringLiteral("mail.delete"), QStringLiteral("永久删除邮件"),
                           QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)}}));
     methods.append(method(QStringLiteral("mail.move"), QStringLiteral("移动邮件到文件夹"),
@@ -594,6 +596,10 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             return fail(-32602, QStringLiteral("ids 不能为空"));
         const bool changed = m_store->deleteForever(ids, QStringLiteral("agent"));
         return ok(QJsonObject{{QStringLiteral("changed"), changed}});
+    }
+    if (methodName == QStringLiteral("mail.emptyTrash")) {
+        const int count = m_store->emptyTrash(QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("deleted"), count}});
     }
     if (methodName == QStringLiteral("mail.move")) {
         const QStringList ids = idsParam(params);

@@ -23,18 +23,19 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 34
 
+            // 回收站里的邮件不能归档或移动，按钮直接置灰。
             ActionButton {
                 theme: root.theme
                 icon: "archive"
                 text: "归档"
-                enabled: app.hasSelection
+                enabled: app.hasSelection && app.folder !== "trash"
                 onClicked: app.archiveSelected()
             }
             ActionButton {
                 theme: root.theme
                 icon: "mail"
                 text: "标为未读"
-                enabled: app.hasSelection
+                enabled: app.hasSelection && app.folder !== "trash"
                 onClicked: app.markUnreadSelected()
             }
             ActionButton {
@@ -43,7 +44,7 @@ Rectangle {
                 icon: "folder"
                 text: "移动到"
                 trailingIcon: "chevron-down"
-                enabled: app.hasSelection
+                enabled: app.hasSelection && app.folder !== "trash"
                 onClicked: moveMenu.showAt(moveButton)
             }
             ActionButton {

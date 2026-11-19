@@ -137,6 +137,58 @@ Rectangle {
         }
     }
 
+Item {
+        id: trashBar
+        anchors.top: header.bottom
+        width: parent.width
+        height: visible ? 40 : 0
+        visible: app.folder === "trash"
+
+        Text {
+            x: 20
+            anchors.verticalCenter: parent.verticalCenter
+            text: "回收站里的邮件可以恢复，清空后只能撤销一次"
+            color: theme.textMuted
+            font.family: theme.fontFamily
+            font.pixelSize: 12
+        }
+
+        Rectangle {
+            anchors.right: parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            width: 96
+            height: 28
+            radius: 8
+            color: emptyTrashMouse.containsMouse ? "#FDF0EE" : "transparent"
+            border.width: 1
+            border.color: "#F2CCC7"
+
+            Text {
+                anchors.centerIn: parent
+                text: "清空回收站"
+                color: "#D92D20"
+                font.family: theme.fontFamily
+                font.pixelSize: 12
+            }
+
+            MouseArea {
+                id: emptyTrashMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: app.emptyTrash()
+            }
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 1
+            color: "#F3F0EE"
+        }
+    }
+
     function showViewMenu() {
         viewMenu.showAt(viewButton)
     }
@@ -194,7 +246,7 @@ Rectangle {
 
     ListView {
         id: listView
-        anchors.top: header.bottom
+        anchors.top: trashBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

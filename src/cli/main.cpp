@@ -62,7 +62,7 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral(
-        "status | caps | folders | list | search | read | send | reply | forward | archive | trash | "
+        "status | caps | folders | list | search | read | send | reply | forward | archive | trash | empty-trash | "
         "delete | star | unstar | mark-read | mark-unread | move | label | unlabel | select | "
         "ui-folder | ui-search | compose | activity | undo | watch | rpc | "
         "todo | todo-add | todo-done | todo-delete | accounts | account-add | account-use | account-sync | mail-sync"));
@@ -275,6 +275,20 @@ int main(int argc, char *argv[])
         return request(QStringLiteral("mail.forward"), params) ? 0 : 1;
     }
 
+    if (command == QStringLiteral("empty-trash")) {
+        QString error;
+        const QJsonObject result = client.call(QStringLiteral("mail.emptyTrash"), {}, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json)
+            printJson(result);
+        else
+            out << "已清空回收站: " << result.value(QStringLiteral("deleted")).toInt() << " 封"
+                << Qt::endl;
+        return 0;
+    }
     if (command == QStringLiteral("archive") || command == QStringLiteral("trash")
         || command == QStringLiteral("delete") || command == QStringLiteral("mark-read")
         || command == QStringLiteral("mark-unread") || command == QStringLiteral("star")

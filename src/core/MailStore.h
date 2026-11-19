@@ -107,6 +107,7 @@ public:
     bool hasLabel(const QString &id) const;
     bool setLabel(const QString &id, const QString &label, bool add, const QString &actor = QStringLiteral("ui"));
     bool deleteForever(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
+    int emptyTrash(const QString &actor = QStringLiteral("ui"));
 
     QString createLabel(const QString &name, const QString &actor = QStringLiteral("ui"));
     bool deleteLabel(const QString &id, const QString &actor = QStringLiteral("ui"));

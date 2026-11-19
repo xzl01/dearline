@@ -151,6 +151,7 @@ public slots:
     void syncMailAccount(const QString &id);
     Q_INVOKABLE void testMailSettings(const QVariantMap &fields);
     Q_INVOKABLE void requestAddAccount();
+    Q_INVOKABLE void emptyTrash();
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);

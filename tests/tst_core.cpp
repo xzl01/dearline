@@ -206,6 +206,31 @@ private slots:
         QVERIFY(!m_store->upsertRemoteMail(mail));
     }
 
+    void emptyTrashClearsAndUndoes()
+    {
+        QVERIFY(m_store->trash({QStringLiteral("m-1004"), QStringLiteral("m-1012")}));
+        const int before = m_store->list(QStringLiteral("trash"), false, QString(), 100, 0).size();
+        QVERIFY(before >= 2);
+
+        const int removed = m_store->emptyTrash();
+        QVERIFY(removed >= 2);
+        QCOMPARE(m_store->list(QStringLiteral("trash"), false, QString(), 100, 0).size(), 0);
+        QVERIFY(m_store->mail(QStringLiteral("m-1004")).isEmpty());
+
+        QString label;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &label));
+        QCOMPARE(m_store->list(QStringLiteral("trash"), false, QString(), 100, 0).size(), before);
+
+        // Agent 接口：mail.emptyTrash 与 UI 共用同一条路径。
+        int code = 0;
+        QString message;
+        const QJsonObject result = m_agent->dispatch(QStringLiteral("mail.emptyTrash"), {},
+                                                     &code, &message);
+        QCOMPARE(code, 0);
+        QVERIFY(result.value(QStringLiteral("deleted")).toInt() >= 2);
+        QCOMPARE(m_store->list(QStringLiteral("trash"), false, QString(), 100, 0).size(), 0);
+    }
+
     void trashFolderTitleAndSelection()
     {
         const QVariantMap before = m_store->mail(QStringLiteral("m-1004"));

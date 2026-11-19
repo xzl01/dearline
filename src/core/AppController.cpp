@@ -838,6 +838,15 @@ void AppController::syncMailAccount(const QString &id)
     m_mailSync->syncAccount(id);
 }
 
+void AppController::emptyTrash()
+{
+    const int count = m_store->emptyTrash();
+    if (count > 0)
+        clearSelection();
+    showToast(count > 0 ? QStringLiteral("已清空回收站（%1 封）").arg(count)
+                        : QStringLiteral("回收站已经是空的"), count == 0);
+}
+
 void AppController::requestAddAccount()
 {
     emit addAccountRequested();

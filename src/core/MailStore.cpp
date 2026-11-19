@@ -1983,6 +1983,20 @@ bool MailStore::deleteLabel(const QString &id, const QString &actor)
     return true;
 }
 
+int MailStore::emptyTrash(const QString &actor)
+{
+    QStringList ids;
+    for (const Mail &m : std::as_const(m_mails)) {
+        if (m.accountId == m_currentAccountId && m.folder == QStringLiteral("trash"))
+            ids << m.id;
+    }
+    if (ids.isEmpty())
+        return 0;
+    if (!deleteForever(ids, actor))
+        return 0;
+    return int(ids.size());
+}
+
 bool MailStore::deleteForever(const QStringList &ids, const QString &actor)
 {
     QVector<Mail> before;

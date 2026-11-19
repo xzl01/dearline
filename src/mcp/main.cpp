@@ -108,10 +108,11 @@ QJsonObject toolList()
                       schema(QJsonObject{{QStringLiteral("ids"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")},
                                                                             {QStringLiteral("items"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}}}}},
                              QJsonArray{QStringLiteral("ids")})));
-    tools.append(tool(QStringLiteral("trash_mail"), QStringLiteral("移入垃圾邮件"),
+    tools.append(tool(QStringLiteral("trash_mail"), QStringLiteral("移入回收站"),
                       schema(QJsonObject{{QStringLiteral("ids"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")},
                                                                             {QStringLiteral("items"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}}}}},
                              QJsonArray{QStringLiteral("ids")})));
+    tools.append(tool(QStringLiteral("empty_trash"), QStringLiteral("清空回收站"), schema({}, QJsonArray{})));
     tools.append(tool(QStringLiteral("star_mail"), QStringLiteral("加/取消星标"),
                       schema(QJsonObject{{QStringLiteral("ids"), QJsonObject{{QStringLiteral("type"), QStringLiteral("array")},
                                                                             {QStringLiteral("items"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}}}}},
@@ -201,6 +202,7 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         {"forward_mail", "mail.forward"},
         {"archive_mail", "mail.archive"},
         {"trash_mail", "mail.trash"},
+        {"empty_trash", "mail.emptyTrash"},
         {"star_mail", "mail.star"},
         {"mark_read", "mail.markRead"},
         {"move_mail", "mail.move"},

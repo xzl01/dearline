@@ -77,6 +77,7 @@
 | `mail.archive` | `ids` | 归档 |
 | `mail.trash` | `ids` | 移入回收站（可撤销） |
 | `mail.delete` | `ids` | 永久删除（可撤销） |
+| `mail.emptyTrash` | — | 清空当前账户回收站，返回删除数量（可撤销） |
 | `mail.move` | `ids`, `folder` | 移动到 inbox/drafts/sent/archive/trash/spam |
 | `mail.star` | `ids`, `starred` | 星标 |
 | `mail.markRead` | `ids`, `read` | 已读/未读 |
@@ -262,7 +263,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
 
 ## Agent 建议流程
 
