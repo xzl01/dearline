@@ -122,6 +122,12 @@ Window {
         theme: theme
     }
 
+    ConfirmDialog {
+        id: confirmDialog
+        anchors.fill: parent
+        theme: theme
+    }
+
     // 空邮箱时的“添加邮箱账户”按钮、以及其它入口都走同一条路径。
     Connections {
         target: app
@@ -307,6 +313,10 @@ Window {
                     break
                 }
             }
+        }
+        else if (startupState === "confirm-trash") {
+            app.setFolder("trash")
+            app.requestEmptyTrash()
         }
         else if (startupState === "todo-save") {
             app.openTodo()

@@ -16,6 +16,10 @@ class OutboxService;
 class AppController : public QObject
 {
     Q_OBJECT
+
+public:
+    // 需要用户二次确认的破坏性操作。
+    enum class ConfirmKind { None, EmptyTrash, DeleteForever };
     Q_PROPERTY(Dearline::MailStore *store READ store CONSTANT)
     Q_PROPERTY(QVariantMap selectedMail READ selectedMail NOTIFY selectedChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
@@ -49,6 +53,10 @@ class AppController : public QObject
     Q_PROPERTY(bool syncing READ syncing NOTIFY syncChanged)
     Q_PROPERTY(bool mailSyncing READ mailSyncing NOTIFY mailSyncChanged)
     Q_PROPERTY(bool smtpSending READ smtpSending NOTIFY smtpChanged)
+    Q_PROPERTY(bool confirmVisible READ confirmVisible NOTIFY confirmChanged)
+    Q_PROPERTY(QString confirmTitle READ confirmTitle NOTIFY confirmChanged)
+    Q_PROPERTY(QString confirmMessage READ confirmMessage NOTIFY confirmChanged)
+    Q_PROPERTY(QString confirmAction READ confirmAction NOTIFY confirmChanged)
 
 public:
     explicit AppController(MailStore *store, QObject *parent = nullptr);
@@ -86,6 +94,11 @@ public:
     bool syncing() const;
     bool mailSyncing() const;
     bool smtpSending() const;
+
+    bool confirmVisible() const { return m_confirm != ConfirmKind::None; }
+    QString confirmTitle() const;
+    QString confirmMessage() const;
+    QString confirmAction() const;
 
     void setAgentClients(int count);
     void setAgentPanelVisible(bool visible);
@@ -151,11 +164,14 @@ public slots:
     void syncMailAccount(const QString &id);
     Q_INVOKABLE void testMailSettings(const QVariantMap &fields);
     Q_INVOKABLE void requestAddAccount();
-    Q_INVOKABLE void emptyTrash();
+    Q_INVOKABLE void requestEmptyTrash();
+    Q_INVOKABLE void acceptConfirm();
+    Q_INVOKABLE void cancelConfirm();
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
     void dropHiddenSelection();
+    bool blockedInTrash();
 
 signals:
     void selectedChanged();
@@ -180,8 +196,12 @@ signals:
     void mailTestFinished(bool ok, const QString &message);
     void addAccountRequested();
     void smtpChanged();
+    void confirmChanged();
 
 private:
+    void setConfirm(ConfirmKind kind, const QString &title, const QString &message,
+                    const QString &action);
+
     void refreshSelected();
     void selectNearest(int row);
     void handleActivity(const QVariantMap &entry);
@@ -209,6 +229,10 @@ private:
     MailSyncService *m_mailSync = nullptr;
     OutboxService *m_outbox = nullptr;
     bool m_testingMail = false;
+    ConfirmKind m_confirm = ConfirmKind::None;
+    QString m_confirmTitle;
+    QString m_confirmMessage;
+    QString m_confirmAction;
     QString m_sourceText;
 };
 

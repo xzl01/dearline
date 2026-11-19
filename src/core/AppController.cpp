@@ -239,9 +239,17 @@ void AppController::setSortMode(int mode)
     m_store->setSortMode(mode);
 }
 
+bool AppController::blockedInTrash()
+{
+    if (m_store->folder() != QStringLiteral("trash"))
+        return false;
+    showToast(QStringLiteral("回收站里的邮件不能归档或移动，请先恢复到收件箱"), true);
+    return true;
+}
+
 void AppController::archiveSelected()
 {
-    if (m_selectedId.isEmpty())
+    if (m_selectedId.isEmpty() || blockedInTrash())
         return;
     const int row = m_store->model()->indexOf(m_selectedId);
     if (m_store->archive({m_selectedId}))
@@ -255,9 +263,12 @@ void AppController::trashSelected()
     const int row = m_store->model()->indexOf(m_selectedId);
     const QString folder = m_store->mail(m_selectedId).value(QStringLiteral("folder")).toString();
     if (folder == QStringLiteral("trash")) {
-        // 已经在回收站：再删就是永久删除（可撤销）。
-        if (m_store->deleteForever({m_selectedId}))
-            selectNearest(row);
+        // 已经在回收站：永久删除前先确认。
+        const QString subject = m_store->mail(m_selectedId)
+                                    .value(QStringLiteral("subject")).toString();
+        setConfirm(ConfirmKind::DeleteForever, QStringLiteral("永久删除这封邮件？"),
+                   QStringLiteral("「%1」将被永久删除，之后仍可用「撤销」找回。").arg(subject),
+                   QStringLiteral("永久删除"));
         return;
     }
     if (m_store->trash({m_selectedId}))
@@ -275,7 +286,7 @@ void AppController::toggleStarSelected()
 
 void AppController::markUnreadSelected()
 {
-    if (m_selectedId.isEmpty())
+    if (m_selectedId.isEmpty() || blockedInTrash())
         return;
     m_store->markRead({m_selectedId}, false);
     refreshSelected();
@@ -283,7 +294,7 @@ void AppController::markUnreadSelected()
 
 void AppController::moveSelected(const QString &folder)
 {
-    if (m_selectedId.isEmpty())
+    if (m_selectedId.isEmpty() || blockedInTrash())
         return;
     const int row = m_store->model()->indexOf(m_selectedId);
     if (m_store->move({m_selectedId}, folder) && folder != QStringLiteral("inbox"))
@@ -838,13 +849,66 @@ void AppController::syncMailAccount(const QString &id)
     m_mailSync->syncAccount(id);
 }
 
-void AppController::emptyTrash()
+QString AppController::confirmTitle() const
 {
-    const int count = m_store->emptyTrash();
-    if (count > 0)
+    return m_confirmTitle;
+}
+
+QString AppController::confirmMessage() const
+{
+    return m_confirmMessage;
+}
+
+QString AppController::confirmAction() const
+{
+    return m_confirmAction;
+}
+
+void AppController::setConfirm(ConfirmKind kind, const QString &title, const QString &message,
+                               const QString &action)
+{
+    m_confirm = kind;
+    m_confirmTitle = title;
+    m_confirmMessage = message;
+    m_confirmAction = action;
+    emit confirmChanged();
+}
+
+void AppController::requestEmptyTrash()
+{
+    const int count = int(m_store->list(QStringLiteral("trash"), false, QString(), 1000, 0).size());
+    if (count == 0) {
+        showToast(QStringLiteral("回收站已经是空的"), true);
+        return;
+    }
+    setConfirm(ConfirmKind::EmptyTrash, QStringLiteral("清空回收站？"),
+               QStringLiteral("将永久删除回收站里的 %1 封邮件。删除后仍可用「撤销」找回。").arg(count),
+               QStringLiteral("清空"));
+}
+
+void AppController::acceptConfirm()
+{
+    const ConfirmKind kind = m_confirm;
+    setConfirm(ConfirmKind::None, QString(), QString(), QString());
+    if (kind == ConfirmKind::EmptyTrash) {
+        const int count = m_store->emptyTrash();
         clearSelection();
-    showToast(count > 0 ? QStringLiteral("已清空回收站（%1 封）").arg(count)
-                        : QStringLiteral("回收站已经是空的"), count == 0);
+        showToast(count > 0 ? QStringLiteral("已清空回收站（%1 封）").arg(count)
+                            : QStringLiteral("回收站已经是空的"), count == 0);
+        return;
+    }
+    if (kind == ConfirmKind::DeleteForever) {
+        if (m_selectedId.isEmpty())
+            return;
+        const int row = m_store->model()->indexOf(m_selectedId);
+        if (m_store->deleteForever({m_selectedId}))
+            selectNearest(row);
+    }
+}
+
+void AppController::cancelConfirm()
+{
+    setConfirm(ConfirmKind::None, QString(), QString(), QString());
 }
 
 void AppController::requestAddAccount()

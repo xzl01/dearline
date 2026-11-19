@@ -206,6 +206,56 @@ private slots:
         QVERIFY(!m_store->upsertRemoteMail(mail));
     }
 
+    void emptyTrashNeedsConfirm()
+    {
+        QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
+        m_app->requestEmptyTrash();
+        QVERIFY(m_app->confirmVisible());
+        QCOMPARE(m_app->confirmAction(), QStringLiteral("清空"));
+        // 确认前不删除
+        QVERIFY(!m_store->mail(QStringLiteral("m-1004")).isEmpty());
+        m_app->cancelConfirm();
+        QVERIFY(!m_app->confirmVisible());
+        QVERIFY(!m_store->mail(QStringLiteral("m-1004")).isEmpty());
+
+        m_app->requestEmptyTrash();
+        QVERIFY(m_app->confirmVisible());
+        m_app->acceptConfirm();
+        QVERIFY(!m_app->confirmVisible());
+        QVERIFY(m_store->mail(QStringLiteral("m-1004")).isEmpty());
+    }
+
+    void permanentDeleteNeedsConfirm()
+    {
+        QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
+        m_app->setFolder(QStringLiteral("trash"));
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
+
+        // 回收站里点删除：先弹确认，不直接删。
+        m_app->trashSelected();
+        QVERIFY(m_app->confirmVisible());
+        QCOMPARE(m_app->confirmAction(), QStringLiteral("永久删除"));
+        QVERIFY(!m_store->mail(QStringLiteral("m-1004")).isEmpty());
+
+        m_app->acceptConfirm();
+        QVERIFY(m_store->mail(QStringLiteral("m-1004")).isEmpty());
+    }
+
+    void archiveBlockedInTrash()
+    {
+        QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
+        m_app->setFolder(QStringLiteral("trash"));
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
+
+        m_app->archiveSelected();
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("trash"));
+        m_app->moveSelected(QStringLiteral("inbox"));
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("trash"));
+        m_app->setFolder(QStringLiteral("inbox"));
+    }
+
     void emptyTrashClearsAndUndoes()
     {
         QVERIFY(m_store->trash({QStringLiteral("m-1004"), QStringLiteral("m-1012")}));
@@ -285,8 +335,10 @@ private slots:
     {
         QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
         QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
-        // 回收站里再按删除：永久删除，并且可撤销。
+        // 回收站里再按删除：先确认，确认后永久删除，并且可撤销。
         m_app->trashSelected();
+        QVERIFY(m_app->confirmVisible());
+        m_app->acceptConfirm();
         QVERIFY(m_store->mail(QStringLiteral("m-1004")).isEmpty());
         QString label;
         QVERIFY(m_store->undoLast(QStringLiteral("ui"), &label));

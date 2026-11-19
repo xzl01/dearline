@@ -177,7 +177,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: app.emptyTrash()
+                onClicked: app.requestEmptyTrash()
             }
         }
 
@@ -286,6 +286,20 @@ Item {
             width: parent.width - 80
             height: emptyColumn.height
 
+            function emptyTitle() {
+                if (app.query.length > 0)
+                    return "没有找到匹配的邮件"
+                switch (app.folder) {
+                case "trash": return "回收站是空的"
+                case "spam": return "没有垃圾邮件"
+                case "drafts": return "没有草稿"
+                case "sent": return "还没有发出邮件"
+                case "archive": return "归档里是空的"
+                case "starred": return "还没有加星标的邮件"
+                default: return "这里还没有邮件"
+                }
+            }
+
             Column {
                 id: emptyColumn
                 width: parent.width
@@ -293,7 +307,7 @@ Item {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: app.query.length > 0 ? "没有找到匹配的邮件" : "这里还没有邮件"
+                    text: emptyColumn.parent.emptyTitle()
                     color: root.theme.textMuted
                     font.family: root.theme.fontFamily
                     font.pixelSize: 14
@@ -301,7 +315,7 @@ Item {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: app.query.length === 0
+                    visible: app.query.length === 0 && store.accountList.length === 0
                     text: "添加一个邮箱账户，填好 IMAP / SMTP 就能收发"
                     color: root.theme.textFaint
                     font.family: root.theme.fontFamily
@@ -313,7 +327,7 @@ Item {
 
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: app.query.length === 0
+                    visible: app.query.length === 0 && store.accountList.length === 0
                     width: 132
                     height: 38
                     radius: 9

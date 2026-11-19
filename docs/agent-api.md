@@ -205,6 +205,7 @@ folder:archive
 - `label:` 同时接受标签 id 与显示名
 - 搜索默认排除垃圾邮件与回收站；`folder:` 可显式指定
 - 删除是两段式：`mail.trash` 移入回收站（侧边栏「回收站」可查看），在回收站里再删才永久删除（`mail.delete`），两步都可 `undo`
+- 界面对 `mail.emptyTrash` 与回收站内的永久删除会先弹确认框；agent 调用不弹框，直接执行（仍可 undo）
 
 ## CLI 示例
 
