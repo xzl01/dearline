@@ -156,31 +156,13 @@ Rectangle {
         radius: 12
         color: "transparent"
 
-        Canvas {
+        Rectangle {
             anchors.fill: parent
+            radius: 12
             antialiasing: true
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                const w = width
-                const h = height
-                const r = 12
-                ctx.beginPath()
-                ctx.moveTo(r, 0)
-                ctx.lineTo(w - r, 0)
-                ctx.quadraticCurveTo(w, 0, w, r)
-                ctx.lineTo(w, h - r)
-                ctx.quadraticCurveTo(w, h, w - r, h)
-                ctx.lineTo(r, h)
-                ctx.quadraticCurveTo(0, h, 0, h - r)
-                ctx.lineTo(0, r)
-                ctx.quadraticCurveTo(0, 0, r, 0)
-                ctx.closePath()
-                const g = ctx.createLinearGradient(0, 0, 0, h)
-                g.addColorStop(0, "#2A63F2")
-                g.addColorStop(1, "#114BDD")
-                ctx.fillStyle = g
-                ctx.fill()
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#2A63F2" }
+                GradientStop { position: 1.0; color: "#114BDD" }
             }
         }
 
