@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${DEARLINE_BUILD_DIR:-$ROOT/build}"
 OUT="${1:-/tmp/dearline.png}"
 STATE="${2:-main}"
+SCALE="${DEARLINE_SCALE:-1}"
 
 cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release >&2
 cmake --build "$BUILD_DIR" -j"$(nproc)" >&2
@@ -20,6 +21,7 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
   --qml-dir "$ROOT/qml" \
   --size 1750x899 \
   --state "$STATE" \
+  --screenshot-scale "$SCALE" \
   --screenshot "$OUT" \
   --no-agent
 

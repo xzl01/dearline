@@ -351,13 +351,13 @@ Rectangle {
             Row {
                 spacing: 14
 
-                Rectangle {
+                SmoothRect {
                     width: 142
                     height: 55
                     radius: 10
                     color: replyMouse.containsMouse ? "#F7F9FD" : "#FFFFFF"
-                    border.width: 1
-                    border.color: "#E5E8EF"
+                    borderWidth: 1
+                    borderColor: "#E5E8EF"
 
                     Row {
                         anchors.centerIn: parent
@@ -388,13 +388,13 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
+                SmoothRect {
                     width: 122
                     height: 55
                     radius: 10
                     color: forwardMouse.containsMouse ? "#F7F9FD" : "#FFFFFF"
-                    border.width: 1
-                    border.color: "#E5E8EF"
+                    borderWidth: 1
+                    borderColor: "#E5E8EF"
 
                     Row {
                         anchors.centerIn: parent

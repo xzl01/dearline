@@ -59,6 +59,13 @@
 
 正文行高系数约 `0.95`（QML `lineHeight`），得到设计中的段间 ~56px 间距。
 
+## 圆角与抗锯齿
+
+- 大按钮的渐变圆角曾出现明显锯齿（软件渲染下 gradient + radius 不抗锯齿），现已改用 `Canvas` 绘制圆角渐变，边缘平滑。
+- 带描边的圆角（搜索框、团队邮箱、回复 / 转发、附件卡）统一使用 `SmoothRect`：`Canvas` 先填充外圈边框色、再填充内圈背景色，避免 1px 描边出现阶梯。
+- 写邮件 / 设置 / 标签 / 原文等大卡片去掉了 1px 边框，白底在遮罩上直接以抗锯齿填充呈现，减少边框锯齿。
+- 文档截图以 **2x** 渲染后平滑缩小（`--screenshot-scale 2`），同时保留 1x 运行路径。
+
 ## 本轮新增控件
 
 - 列表标题旁的视图菜单（会话分组 / 排序），选中项带勾选；
@@ -74,7 +81,7 @@
 
 ## 视觉验收流程
 
-1. 构建机离屏渲染：`scripts/dev-render.sh /tmp/ui.png`。
+1. 构建机离屏渲染：`scripts/dev-render.sh /tmp/ui.png`；高质量截图用 `DEARLINE_SCALE=2 scripts/dev-render.sh /tmp/ui.png`（2x 渲染后平滑缩小）。
 2. 取回本地，与 `docs/design-reference.jpg` 用像素方法比较：
    - 文字行带（每行 ink 的 y 范围）；
    - 列表选中行 / 头像 / 附件卡 / 按钮边界；

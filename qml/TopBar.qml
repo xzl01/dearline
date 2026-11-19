@@ -53,7 +53,7 @@ Rectangle {
         font.letterSpacing: 1.5
     }
 
-    Rectangle {
+    SmoothRect {
         id: searchBox
         width: 790
         height: 48
@@ -62,8 +62,8 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         radius: 12
         color: "#FCFDFF"
-        border.width: 1
-        border.color: search.activeFocus ? theme.brand : theme.fieldBorder
+        borderWidth: 1
+        borderColor: search.activeFocus ? theme.brand : theme.fieldBorder
 
         Icon {
             x: 18

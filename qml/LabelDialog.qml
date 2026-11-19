@@ -28,8 +28,6 @@ Item {
         anchors.centerIn: parent
         radius: 16
         color: "#FFFFFF"
-        border.width: 1
-        border.color: "#E3E7EF"
 
         Text {
             x: 26

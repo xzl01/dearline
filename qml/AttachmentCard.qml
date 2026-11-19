@@ -1,6 +1,6 @@
 import QtQuick
 
-Rectangle {
+SmoothRect {
     id: root
 
     property var theme
@@ -13,8 +13,8 @@ Rectangle {
     height: 86
     radius: 10
     color: "#FFFFFF"
-    border.width: 1
-    border.color: "#E5E8EF"
+    borderWidth: 1
+    borderColor: "#E5E8EF"
 
     Rectangle {
         x: 20

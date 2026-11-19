@@ -46,8 +46,25 @@ void applyAppFont()
 
 } // namespace
 
+namespace {
+
+int preScreenshotScale(int argc, char *argv[])
+{
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (qstrcmp(argv[i], "--screenshot-scale") == 0)
+            return qBound(1, QByteArray(argv[i + 1]).toInt(), 4);
+    }
+    return 1;
+}
+
+} // namespace
+
 int main(int argc, char *argv[])
 {
+    const int shotScale = preScreenshotScale(argc, argv);
+    if (shotScale > 1)
+        qputenv("QT_SCALE_FACTOR", QByteArray::number(shotScale));
+
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Dearline"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
@@ -69,7 +86,8 @@ int main(int argc, char *argv[])
     QCommandLineOption resetOpt(QStringLiteral("reset"), QStringLiteral("清空本地邮件数据后启动"));
     QCommandLineOption stateOpt(QStringLiteral("dump-state"), QStringLiteral("将界面状态写入 JSON"), QStringLiteral("path"));
     QCommandLineOption uiStateOpt(QStringLiteral("state"), QStringLiteral("启动后打开的界面状态（compose/settings/agent/reply/search）"), QStringLiteral("name"));
-    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, stateOpt, uiStateOpt});
+    QCommandLineOption shotScaleOpt(QStringLiteral("screenshot-scale"), QStringLiteral("以 N 倍分辨率渲染后平滑缩小（默认 1）"), QStringLiteral("n"), QStringLiteral("1"));
+    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, stateOpt, uiStateOpt, shotScaleOpt});
     parser.process(app);
 
     const bool screenshotMode = parser.isSet(shotOpt);
@@ -156,8 +174,11 @@ int main(int argc, char *argv[])
         const QString path = parser.value(shotOpt);
         const int delay = parser.value(delayOpt).toInt();
         auto grab = std::make_shared<std::function<void(int)>>();
-        *grab = [window, path, grab](int attempt) {
-            const QImage image = window->grabWindow();
+        *grab = [window, path, grab, shotScale](int attempt) {
+            QImage image = window->grabWindow();
+            if (!image.isNull() && shotScale > 1)
+                image = image.scaled(image.width() / shotScale, image.height() / shotScale,
+                                     Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
             if (image.isNull() || image.width() == 0) {
                 if (attempt < 5) {
                     QTimer::singleShot(150, [grab, attempt]() { (*grab)(attempt + 1); });

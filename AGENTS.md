@@ -43,7 +43,7 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
 
 1. `cmake --build build -j20` 无错误（QML 也会被 `rcc` 打包，语法错误会在这里暴露）。
 2. `ctest --test-dir build --output-on-failure` 全绿。
-3. `scripts/dev-render.sh /tmp/ui.png` 能生成截图且无 QML 运行时警告。
+3. `scripts/dev-render.sh /tmp/ui.png` 能生成截图且无 QML 运行时警告；需要高质量截图时用 `DEARLINE_SCALE=2`（2x 渲染后平滑缩小）。
 4. Agent 链路：
    ```bash
    ./build/dearline-cli status
