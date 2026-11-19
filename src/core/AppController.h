@@ -149,6 +149,7 @@ public slots:
     bool deleteAccount(const QString &id);
     void syncAccount(const QString &id);
     void syncMailAccount(const QString &id);
+    Q_INVOKABLE void testMailSettings(const QVariantMap &fields);
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
@@ -173,6 +174,7 @@ signals:
     void todoVisibleChanged();
     void syncChanged();
     void mailSyncChanged();
+    void mailTestFinished(bool ok, const QString &message);
     void smtpChanged();
 
 private:
@@ -202,6 +204,7 @@ private:
     TaskSync *m_sync = nullptr;
     MailSyncService *m_mailSync = nullptr;
     OutboxService *m_outbox = nullptr;
+    bool m_testingMail = false;
     QString m_sourceText;
 };
 

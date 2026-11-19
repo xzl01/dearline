@@ -17,6 +17,7 @@ public:
 
     bool send(const Account &account, const Mail &mail, const QByteArray &mime,
               QString *error = nullptr);
+    bool testConnection(const Account &account, QString *error = nullptr);
 
 private:
     bool connectToServer(const Account &account, QString *error);

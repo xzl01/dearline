@@ -1,5 +1,8 @@
 import QtQuick
 
+// 柔和阴影：用若干层向外扩散的半透明圆角矩形叠出近似高斯的效果。
+// 之前用 Canvas + ctx.shadowBlur 实现，绘制一次要几秒（CPU 高斯模糊），
+// 首帧会被拖到 6 秒以上；这里改成纯 Rectangle，GPU/软件渲染都很快。
 Item {
     id: root
 
@@ -11,55 +14,29 @@ Item {
     property color fillColor: "#FFFFFF"
 
     readonly property real padding: blur * 2 + Math.abs(offsetY)
+    readonly property int layers: 20
 
+    visible: target !== null
     anchors.fill: target
     anchors.margins: -padding
 
-    function css(c) {
-        return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + ","
-                + Math.round(c.b * 255) + "," + c.a + ")"
-    }
+    Repeater {
+        model: root.layers
 
-    Canvas {
-        id: canvas
-        anchors.fill: parent
-        antialiasing: true
+        Rectangle {
+            // index 0 是最外层（最大、最淡），逐层向卡片收拢。
+            // frac 越接近 1 表示越靠外：外圈更淡，避免出现硬边。
+            readonly property real frac: (index + 1) / root.layers
+            readonly property real grow: root.blur * frac
+            readonly property real alpha: root.color.a * 0.22 * (1 - frac) * (1 - frac)
 
-        onPaint: {
-            const ctx = getContext("2d")
-            ctx.reset()
-            if (!root.target)
-                return
-            const p = root.padding
-            const w = root.target.width
-            const h = root.target.height
-            const r = Math.max(0, Math.min(root.radius, Math.min(w, h) / 2))
-
-            ctx.shadowColor = root.css(root.color)
-            ctx.shadowBlur = root.blur
-            ctx.shadowOffsetY = root.offsetY
-            ctx.fillStyle = root.css(root.fillColor)
-
-            ctx.beginPath()
-            ctx.moveTo(p + r, p)
-            ctx.lineTo(p + w - r, p)
-            ctx.quadraticCurveTo(p + w, p, p + w, p + r)
-            ctx.lineTo(p + w, p + h - r)
-            ctx.quadraticCurveTo(p + w, p + h, p + w - r, p + h)
-            ctx.lineTo(p + r, p + h)
-            ctx.quadraticCurveTo(p, p + h, p, p + h - r)
-            ctx.lineTo(p, p + r)
-            ctx.quadraticCurveTo(p, p, p + r, p)
-            ctx.closePath()
-            ctx.fill()
+            x: root.padding - grow
+            y: root.padding - grow + root.offsetY
+            width: Math.max(0, (root.target ? root.target.width : 0) + 2 * grow)
+            height: Math.max(0, (root.target ? root.target.height : 0) + 2 * grow)
+            radius: root.radius + grow
+            color: Qt.rgba(root.color.r, root.color.g, root.color.b, alpha)
+            antialiasing: true
         }
     }
-
-    onWidthChanged: canvas.requestPaint()
-    onHeightChanged: canvas.requestPaint()
-    onBlurChanged: canvas.requestPaint()
-    onRadiusChanged: canvas.requestPaint()
-    onOffsetYChanged: canvas.requestPaint()
-    onColorChanged: canvas.requestPaint()
-    onFillColorChanged: canvas.requestPaint()
 }

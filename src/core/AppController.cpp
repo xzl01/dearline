@@ -1,6 +1,8 @@
 #include "core/AppController.h"
+#include "core/ImapClient.h"
 #include "core/MailSyncService.h"
 #include "core/OutboxService.h"
+#include "core/SmtpClient.h"
 #include "core/TaskSync.h"
 
 #include <QClipboard>
@@ -9,11 +11,16 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QMimeDatabase>
+#include <QPointer>
 #include <QRegularExpression>
+#include <QThread>
 #include <QUrl>
 
 namespace Dearline {
+
+
 
 AppController::AppController(MailStore *store, QObject *parent)
     : QObject(parent)
@@ -809,6 +816,66 @@ void AppController::syncMailAccount(const QString &id)
         return;
     }
     m_mailSync->syncAccount(id);
+}
+
+void AppController::testMailSettings(const QVariantMap &fields)
+{
+    if (m_testingMail) {
+        emit mailTestFinished(false, QStringLiteral("正在测试中…"));
+        return;
+    }
+    QVariantMap config = fields;
+    const QString id = config.value(QStringLiteral("id")).toString();
+    const QVariantMap stored = m_store->accountConfig(id);
+    for (auto it = stored.begin(); it != stored.end(); ++it)
+        config.insert(it.key(), it.value());
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        if (it.key() == QStringLiteral("password") && it.value().toString().isEmpty())
+            continue;
+        config.insert(it.key(), it.value());
+    }
+    const Account account = Account::fromJson(QJsonObject::fromVariantMap(config));
+    if (account.imapHost.trimmed().isEmpty() && account.smtpHost.trimmed().isEmpty()) {
+        emit mailTestFinished(false, QStringLiteral("请先填写 IMAP 或 SMTP 服务器"));
+        return;
+    }
+    m_testingMail = true;
+    QPointer<AppController> guard(this);
+    QThread *thread = QThread::create([guard, account]() {
+        QStringList parts;
+        bool ok = true;
+        if (!account.imapHost.trimmed().isEmpty()) {
+            QString error;
+            ImapClient imap;
+            if (imap.testConnection(account, &error))
+                parts << QStringLiteral("IMAP 连接正常");
+            else {
+                ok = false;
+                parts << QStringLiteral("IMAP 失败：%1").arg(error);
+            }
+        }
+        if (!account.smtpHost.trimmed().isEmpty()) {
+            QString error;
+            SmtpClient smtp;
+            if (smtp.testConnection(account, &error))
+                parts << QStringLiteral("SMTP 连接正常");
+            else {
+                ok = false;
+                parts << QStringLiteral("SMTP 失败：%1").arg(error);
+            }
+        }
+        const QString message = parts.join(QStringLiteral("；"));
+        if (!guard)
+            return;
+        QMetaObject::invokeMethod(guard, [guard, ok, message]() {
+            if (!guard)
+                return;
+            guard->m_testingMail = false;
+            emit guard->mailTestFinished(ok, message);
+        }, Qt::QueuedConnection);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
 }
 
 void AppController::syncAccount(const QString &id)

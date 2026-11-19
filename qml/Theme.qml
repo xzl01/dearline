@@ -3,28 +3,30 @@ import QtQuick
 QtObject {
     id: theme
 
-    // 正文字体同样按平台挑选：Linux 用 Noto Sans CJK，macOS 用 PingFang SC。
+    // 字体按平台直接取，不要用 Qt.fontFamilies()：它要枚举整个字体库，
+    // 在本机会让首帧多花 6 秒以上。
     readonly property string fontFamily: {
-        const available = Qt.fontFamilies()
-        const candidates = ["Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC",
-                            "Microsoft YaHei", "Noto Sans SC", "Noto Sans", "Helvetica Neue"]
-        for (let i = 0; i < candidates.length; ++i) {
-            if (available.indexOf(candidates[i]) >= 0)
-                return candidates[i]
+        switch (Qt.platform.os) {
+        case "osx":
+        case "ios":
+            return "PingFang SC"
+        case "windows":
+            return "Microsoft YaHei"
+        default:
+            return "Noto Sans CJK SC"
         }
-        return "sans-serif"
     }
 
-    // 等宽字体按平台取第一个可用项，避免引用不存在的字体触发 Qt 字体别名扫描。
     readonly property string monoFontFamily: {
-        const available = Qt.fontFamilies()
-        const candidates = ["DejaVu Sans Mono", "Menlo", "SF Mono", "Consolas",
-                            "Noto Sans Mono", "Liberation Mono", "Courier New"]
-        for (let i = 0; i < candidates.length; ++i) {
-            if (available.indexOf(candidates[i]) >= 0)
-                return candidates[i]
+        switch (Qt.platform.os) {
+        case "osx":
+        case "ios":
+            return "Menlo"
+        case "windows":
+            return "Consolas"
+        default:
+            return "DejaVu Sans Mono"
         }
-        return "monospace"
     }
 
     readonly property color windowBg: "#F1F4FD"

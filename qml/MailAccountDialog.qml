@@ -10,6 +10,9 @@ Item {
     property string accountId: ""
     property string accountEmail: ""
     property string accountName: ""
+    property bool testing: false
+    property bool statusOk: false
+    property string statusText: ""
 
     visible: shown
     z: 233
@@ -45,6 +48,8 @@ Item {
         password.text = ""
         enabledSwitch.checked = account.mailSyncEnabled
         errorText.text = ""
+        statusText = ""
+        testing = false
         shown = true
         imapHost.forceActiveFocus()
     }
@@ -53,15 +58,7 @@ Item {
         shown = false
     }
 
-    function save() {
-        if (imapHost.text.trim().length === 0) {
-            errorText.text = "IMAP 服务器不能为空"
-            return
-        }
-        if (username.text.trim().length === 0) {
-            errorText.text = "用户名不能为空"
-            return
-        }
+    function currentFields() {
         const fields = {
             "imapHost": imapHost.text.trim(),
             "imapPort": parseInt(imapPort.text) || 993,
@@ -75,6 +72,43 @@ Item {
         }
         if (password.text.length > 0)
             fields["password"] = password.text
+        return fields
+    }
+
+    // 只做连通性验证：连服务器、握手、认证，不发送也不拉取邮件。
+    function testConnection() {
+        statusText = ""
+        errorText.text = ""
+        if (imapHost.text.trim().length === 0 && smtpHost.text.trim().length === 0) {
+            statusOk = false
+            statusText = "请先填写服务器"
+            return
+        }
+        testing = true
+        const fields = currentFields()
+        fields["id"] = accountId
+        app.testMailSettings(fields)
+    }
+
+    Connections {
+        target: app
+        function onMailTestFinished(ok, message) {
+            root.testing = false
+            root.statusOk = ok
+            root.statusText = message
+        }
+    }
+
+    function save() {
+        if (imapHost.text.trim().length === 0) {
+            errorText.text = "IMAP 服务器不能为空"
+            return
+        }
+        if (username.text.trim().length === 0) {
+            errorText.text = "用户名不能为空"
+            return
+        }
+        const fields = currentFields()
         if (app.updateAccount(accountId, fields)) {
             if (enabledSwitch.checked)
                 app.syncMailAccount(accountId)
@@ -486,6 +520,51 @@ Item {
                     font.family: root.theme.fontFamily
                     font.pixelSize: 12
                 }
+            }
+        }
+
+        Row {
+            anchors.left: parent.left
+            anchors.leftMargin: 28
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 24
+            spacing: 12
+
+            Rectangle {
+                width: 104
+                height: 40
+                radius: 9
+                color: testMouse.containsMouse && !root.testing ? "#F6F8FC" : "#FFFFFF"
+                border.width: 1
+                border.color: "#E4E8EF"
+
+                Text {
+                    anchors.centerIn: parent
+                    text: root.testing ? "测试中…" : "测试连接"
+                    color: root.testing ? root.theme.textMuted : root.theme.brand
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                }
+
+                MouseArea {
+                    id: testMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.testConnection()
+                }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 240
+                text: root.statusText
+                color: root.statusOk ? "#0F766E" : "#D92D20"
+                font.family: root.theme.fontFamily
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
         }
 

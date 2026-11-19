@@ -453,15 +453,13 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
         const QList<int> chunk = pending.mid(i, batchSize);
         const int before = int(mails->size());
         QString batchError;
-        if (!fetchMany(chunk, account, mails, &batchError)) {
-            // 批量失败时退回逐封取，单封损坏不会拖垮整次同步。
-            for (const int uid : chunk)
-                remaining << uid;
-            if (mails->size() == before && !batchError.isEmpty())
-                errors << batchError;
-        } else if (mails->size() - before < chunk.size()) {
-            // 服务器少给了内容：把没拿到的补一遍。
+        if (!fetchMany(chunk, account, mails, &batchError) && !batchError.isEmpty())
+            errors << batchError;
+        // 不论批量是否完整，都把这一批里没拿到的 UID 逐封补一遍：
+        // 单封损坏或服务器少给内容都不会拖垮整次同步，也不会重复入库。
+        if (mails->size() - before < chunk.size()) {
             QSet<QString> got;
+            got.reserve(mails->size());
             for (const Mail &m : *mails)
                 got.insert(m.remoteUid);
             for (const int uid : chunk) {

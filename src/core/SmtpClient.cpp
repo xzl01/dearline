@@ -158,6 +158,19 @@ bool SmtpClient::login(const Account &account, QString *error)
     return true;
 }
 
+bool SmtpClient::testConnection(const Account &account, QString *error)
+{
+    if (!connectToServer(account, error))
+        return false;
+    if (!login(account, error)) {
+        m_socket.close();
+        return false;
+    }
+    command("QUIT", 221, nullptr);
+    m_socket.close();
+    return true;
+}
+
 bool SmtpClient::send(const Account &account, const Mail &mail, const QByteArray &mime,
                       QString *error)
 {

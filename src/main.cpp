@@ -5,6 +5,9 @@
 
 #include <QCommandLineParser>
 #include <QDir>
+#include <QElapsedTimer>
+
+#include <cstdio>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
@@ -100,7 +103,19 @@ int main(int argc, char *argv[])
     parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, stateOpt, uiStateOpt, shotScaleOpt});
     parser.process(app);
 
+    // DEARLINE_TRACE=1 时输出启动各阶段耗时，便于定位首帧慢的问题。
+    QElapsedTimer traceTimer;
+    const bool traceEnabled = qEnvironmentVariableIsSet("DEARLINE_TRACE");
+    if (traceEnabled)
+        traceTimer.start();
+    auto traceAt = [&traceTimer, traceEnabled](const char *label) {
+        if (traceEnabled)
+            std::fprintf(stderr, "[trace] %s: %lld ms\n", label,
+                         static_cast<long long>(traceTimer.elapsed()));
+    };
+
     const bool screenshotMode = parser.isSet(shotOpt);
+    traceAt("命令行解析完成");
     QString dataDir = parser.isSet(dataDirOpt)
         ? parser.value(dataDirOpt)
         : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -120,6 +135,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    traceAt("数据打开完成");
+
     AppController controller(&store);
     AgentServer agent(&store, &controller);
     if (!parser.isSet(noAgentOpt)) {
@@ -130,6 +147,8 @@ int main(int argc, char *argv[])
         else
             qInfo().noquote() << QStringLiteral("agent socket: %1").arg(socketPath);
     }
+
+    traceAt("控制器与 Agent 就绪");
 
     QQmlApplicationEngine engine;
 #ifdef Q_OS_MACOS
@@ -148,7 +167,10 @@ int main(int argc, char *argv[])
         const QString dir = parser.value(qmlOpt);
         url = QUrl::fromLocalFile(QDir(dir).absoluteFilePath(QStringLiteral("Main.qml")));
     }
+    traceAt("QML 引擎准备完成");
+
     engine.load(url);
+    traceAt("QML 加载完成");
     if (engine.rootObjects().isEmpty()) {
         qCritical() << "QML 加载失败";
         return 2;
@@ -160,6 +182,25 @@ int main(int argc, char *argv[])
         return 2;
     }
     agent.setWindow(window);
+    traceAt("窗口对象就绪");
+    if (traceEnabled) {
+        QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [&traceTimer]() {
+            static int count = 0;
+            if (count++ < 3)
+                std::fprintf(stderr, "[trace] beforeSynchronizing #%d: %lld ms\n", count,
+                             static_cast<long long>(traceTimer.elapsed()));
+        }, Qt::DirectConnection);
+        QObject::connect(window, &QQuickWindow::frameSwapped, window, [&traceTimer]() {
+            static int count = 0;
+            if (count++ < 3)
+                std::fprintf(stderr, "[trace] frameSwapped #%d: %lld ms\n", count,
+                             static_cast<long long>(traceTimer.elapsed()));
+        }, Qt::DirectConnection);
+        QObject::connect(window, &QQuickWindow::sceneGraphInitialized, window, [&traceTimer]() {
+            std::fprintf(stderr, "[trace] sceneGraphInitialized: %lld ms\n",
+                         static_cast<long long>(traceTimer.elapsed()));
+        }, Qt::DirectConnection);
+    }
 
     if (parser.isSet(sizeOpt)) {
         const QStringList wh = parser.value(sizeOpt).split(QLatin1Char('x'));
@@ -189,7 +230,11 @@ int main(int argc, char *argv[])
         const int delay = parser.value(delayOpt).toInt();
         auto grab = std::make_shared<std::function<void(int)>>();
         *grab = [window, path, grab, shotScale](int attempt) {
+            QElapsedTimer grabTimer;
+            grabTimer.start();
             QImage image = window->grabWindow();
+            std::fprintf(stderr, "[trace] grabWindow: %lld ms\n",
+                         static_cast<long long>(grabTimer.elapsed()));
             if (!image.isNull() && shotScale > 1)
                 image = image.scaled(image.width() / shotScale, image.height() / shotScale,
                                      Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
@@ -210,8 +255,13 @@ int main(int argc, char *argv[])
             qInfo().noquote() << QStringLiteral("截图已保存 %1 (%2x%3)").arg(path).arg(image.width()).arg(image.height());
             QCoreApplication::quit();
         };
-        QTimer::singleShot(delay, &app, [grab]() { (*grab)(0); });
+        QTimer::singleShot(delay, &app, [grab, traceAt]() {
+            traceAt("截图定时器触发");
+            (*grab)(0);
+        });
     }
 
+    QTimer::singleShot(0, &app, [traceAt]() { traceAt("事件循环第一轮"); });
+    traceAt("进入事件循环");
     return app.exec();
 }

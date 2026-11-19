@@ -14,6 +14,8 @@
 
 namespace Dearline {
 
+
+
 namespace {
 
 const QString kDefaultSignature = QStringLiteral("-- \n见信团队\nme@dearline.app");

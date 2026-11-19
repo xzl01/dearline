@@ -51,6 +51,32 @@ private slots:
     }
 
 
+    void mailSettingsTestConnection()
+    {
+        const QString accountId = m_store->createAccount(QStringLiteral("连接测试"),
+                                                         QStringLiteral("probe@example.com"), QString());
+        QVERIFY(!accountId.isEmpty());
+
+        QSignalSpy spy(m_app, &AppController::mailTestFinished);
+        // 没有服务器时直接给出提示，不发网络请求。
+        m_app->testMailSettings(QVariantMap{{QStringLiteral("id"), accountId}});
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000);
+        QVERIFY(!spy.first().at(0).toBool());
+        QVERIFY(spy.first().at(1).toString().contains(QStringLiteral("服务器")));
+
+        // 指向一个肯定连不上的端口：应当以失败结束并带上 IMAP 前缀。
+        QSignalSpy spy2(m_app, &AppController::mailTestFinished);
+        m_app->testMailSettings(QVariantMap{{QStringLiteral("id"), accountId},
+                                            {QStringLiteral("imapHost"), QStringLiteral("127.0.0.1")},
+                                            {QStringLiteral("imapPort"), 1},
+                                            {QStringLiteral("imapSecurity"), QStringLiteral("none")},
+                                            {QStringLiteral("username"), QStringLiteral("u")},
+                                            {QStringLiteral("password"), QStringLiteral("p")}});
+        QTRY_VERIFY_WITH_TIMEOUT(spy2.count() > 0, 20000);
+        QVERIFY(!spy2.first().at(0).toBool());
+        QVERIFY(spy2.first().at(1).toString().contains(QStringLiteral("IMAP 失败")));
+    }
+
     void remoteUpsertMergesBatch()
     {
         const QString accountId = m_store->createAccount(QStringLiteral("网络"),
