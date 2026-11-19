@@ -197,7 +197,7 @@ QString folderDisplayName(const QString &folder)
         {QStringLiteral("drafts"), QStringLiteral("草稿箱")},
         {QStringLiteral("sent"), QStringLiteral("已发送")},
         {QStringLiteral("archive"), QStringLiteral("归档")},
-        {QStringLiteral("trash"), QStringLiteral("垃圾邮件")},
+        {QStringLiteral("trash"), QStringLiteral("回收站")},
         {QStringLiteral("spam"), QStringLiteral("垃圾邮件")},
     };
     if (folder.startsWith(QStringLiteral("label:")))

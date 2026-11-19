@@ -163,6 +163,16 @@ void AppController::refreshSelected()
     emit selectedChanged();
 }
 
+// 切换文件夹 / 筛选后，如果选中的邮件已经不在列表里，就清掉选中，
+// 避免阅读区还显示一封“已经不在当前文件夹”的邮件。
+void AppController::dropHiddenSelection()
+{
+    if (m_selectedId.isEmpty())
+        return;
+    if (m_store->model()->indexOf(m_selectedId) < 0)
+        clearSelection();
+}
+
 void AppController::clearSelection()
 {
     if (m_selectedId.isEmpty() && m_selected.isEmpty() && m_threadMails.isEmpty())
@@ -200,11 +210,13 @@ void AppController::setFolder(const QString &folder)
         emit todoVisibleChanged();
     }
     m_store->setFilter(folder, m_store->unreadOnly(), QString());
+    dropHiddenSelection();
 }
 
 void AppController::setUnreadOnly(bool unreadOnly)
 {
     m_store->setUnreadOnly(unreadOnly);
+    dropHiddenSelection();
 }
 
 void AppController::setQuery(const QString &query)
@@ -214,6 +226,7 @@ void AppController::setQuery(const QString &query)
         emit todoVisibleChanged();
     }
     m_store->setQuery(query);
+    dropHiddenSelection();
 }
 
 void AppController::setThreaded(bool threaded)
@@ -240,6 +253,13 @@ void AppController::trashSelected()
     if (m_selectedId.isEmpty())
         return;
     const int row = m_store->model()->indexOf(m_selectedId);
+    const QString folder = m_store->mail(m_selectedId).value(QStringLiteral("folder")).toString();
+    if (folder == QStringLiteral("trash")) {
+        // 已经在回收站：再删就是永久删除（可撤销）。
+        if (m_store->deleteForever({m_selectedId}))
+            selectNearest(row);
+        return;
+    }
     if (m_store->trash({m_selectedId}))
         selectNearest(row);
 }

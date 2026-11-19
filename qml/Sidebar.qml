@@ -237,8 +237,9 @@ Rectangle {
     }
 
     Rectangle {
+        id: folderDivider
         x: 20
-        y: 548
+        y: folderColumn.y + folderColumn.height + 10
         width: 234
         height: 1
         color: "#DDE5F2"
@@ -246,7 +247,7 @@ Rectangle {
 
     Text {
         x: 20
-        y: 575
+        y: folderDivider.y + 27
         text: "标签"
         color: theme.textMuted
         font.family: theme.fontFamily
@@ -255,7 +256,7 @@ Rectangle {
 
     Column {
         id: labelColumn
-        y: 599
+        y: folderDivider.y + 51
         width: parent.width
 
         Repeater {

@@ -75,8 +75,8 @@
 | `mail.reply` | `id`, `body`, `all` | 回复，原邮件会标为已读 |
 | `mail.forward` | `id`, `to`, `body` | 转发 |
 | `mail.archive` | `ids` | 归档 |
-| `mail.trash` | `ids` | 移入垃圾邮件 |
-| `mail.delete` | `ids` | 永久删除 |
+| `mail.trash` | `ids` | 移入回收站（可撤销） |
+| `mail.delete` | `ids` | 永久删除（可撤销） |
 | `mail.move` | `ids`, `folder` | 移动到 inbox/drafts/sent/archive/trash/spam |
 | `mail.star` | `ids`, `starred` | 星标 |
 | `mail.markRead` | `ids`, `read` | 已读/未读 |
@@ -202,7 +202,8 @@ folder:archive
 - `has:attachment`、`is:unread`、`is:read`、`is:starred`
 - 引号包住含空格的短语；剩余文本按全文匹配（主题/正文/发件人/收件人）
 - `label:` 同时接受标签 id 与显示名
-- 搜索默认排除垃圾邮件与已删除；`folder:` 可显式指定
+- 搜索默认排除垃圾邮件与回收站；`folder:` 可显式指定
+- 删除是两段式：`mail.trash` 移入回收站（侧边栏「回收站」可查看），在回收站里再删才永久删除（`mail.delete`），两步都可 `undo`
 
 ## CLI 示例
 

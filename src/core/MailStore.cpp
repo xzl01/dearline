@@ -1350,6 +1350,8 @@ QVariantList MailStore::folderList() const
                  sent, 0, QStringLiteral("folder"));
     list << make(QStringLiteral("archive"), QStringLiteral("归档"), QStringLiteral("archive"),
                  archiveCount, 0, QStringLiteral("folder"));
+    list << make(QStringLiteral("trash"), QStringLiteral("回收站"), QStringLiteral("trash"),
+                 folderCount(QStringLiteral("trash")), 0, QStringLiteral("folder"));
     list << make(QStringLiteral("spam"), QStringLiteral("垃圾邮件"), QStringLiteral("alert"),
                  spamCount, 0, QStringLiteral("folder"));
 

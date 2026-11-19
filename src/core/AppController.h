@@ -154,6 +154,7 @@ public slots:
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
+    void dropHiddenSelection();
 
 signals:
     void selectedChanged();

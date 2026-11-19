@@ -49,7 +49,7 @@ Rectangle {
             ActionButton {
                 theme: root.theme
                 icon: "trash"
-                text: "删除"
+                text: app.folder === "trash" ? "永久删除" : "删除"
                 enabled: app.hasSelection
                 onClicked: app.trashSelected()
             }

@@ -206,6 +206,70 @@ private slots:
         QVERIFY(!m_store->upsertRemoteMail(mail));
     }
 
+    void trashFolderTitleAndSelection()
+    {
+        const QVariantMap before = m_store->mail(QStringLiteral("m-1004"));
+        QCOMPARE(before.value(QStringLiteral("folder")).toString(), QStringLiteral("inbox"));
+
+        // 选中收件箱里的一封邮件，再切到回收站：阅读区不应继续显示它。
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
+        QCOMPARE(m_app->selectedId(), QStringLiteral("m-1004"));
+        m_app->setFolder(QStringLiteral("trash"));
+        QCOMPARE(m_app->listTitle(), QStringLiteral("回收站"));
+        QVERIFY(m_app->selectedId().isEmpty());
+    }
+
+    void deletedMailGoesToTrash()
+    {
+        // 删除 = 移入回收站，邮件还在，回收站里能看到。
+        QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("trash"));
+
+        bool hasTrashFolder = false;
+        for (const QVariant &v : m_store->folderList()) {
+            const QVariantMap f = v.toMap();
+            if (f.value(QStringLiteral("id")).toString() == QStringLiteral("trash")) {
+                hasTrashFolder = true;
+                QCOMPARE(f.value(QStringLiteral("name")).toString(), QStringLiteral("回收站"));
+                QVERIFY(f.value(QStringLiteral("count")).toInt() >= 1);
+            }
+        }
+        QVERIFY(hasTrashFolder);
+
+        QStringList trashIds;
+        for (const QVariant &v : m_store->list(QStringLiteral("trash"), false, QString(), 100, 0))
+            trashIds << v.toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(trashIds.contains(QStringLiteral("m-1004")));
+        // 收件箱里已经看不到它
+        QVERIFY(!m_store->contains(QStringLiteral("m-1004")) == false);
+        QStringList inboxIds;
+        for (const QVariant &v : m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0))
+            inboxIds << v.toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(!inboxIds.contains(QStringLiteral("m-1004")));
+
+        // 撤销能把邮件从回收站恢复。
+        QVERIFY(m_store->canUndo());
+        QString label;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &label));
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("inbox"));
+    }
+
+    void secondDeleteIsPermanent()
+    {
+        QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
+        // 回收站里再按删除：永久删除，并且可撤销。
+        m_app->trashSelected();
+        QVERIFY(m_store->mail(QStringLiteral("m-1004")).isEmpty());
+        QString label;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &label));
+        QVERIFY(!m_store->mail(QStringLiteral("m-1004")).isEmpty());
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("trash"));
+    }
+
     void freshInstallHasNoAccounts()
     {
         // 新装：没有账户、没有邮件，发信会提示先添加账户。
@@ -236,7 +300,7 @@ private slots:
     {
         QCOMPARE(m_store->model()->count(), 12);
         QCOMPARE(m_store->inboxUnread(), 3);
-        QCOMPARE(m_store->folderList().size(), 8);
+        QCOMPARE(m_store->folderList().size(), 9);
         QCOMPARE(m_store->labels().size(), 2);
     }
 
@@ -1306,7 +1370,7 @@ private slots:
     void folderAndLabelCounts()
     {
         const QVariantList folders = m_store->folderList();
-        QCOMPARE(folders.size(), 8);
+        QCOMPARE(folders.size(), 9);
         bool sawInbox = false;
         for (const QVariant &v : folders) {
             const QVariantMap f = v.toMap();
