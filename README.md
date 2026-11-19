@@ -14,6 +14,7 @@
 - **写信助手**：签名自动插入、添加 / 移除附件、忘记附件提醒、草稿续写（发送后转为已发送）。
 - **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
 - **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
+- **DTK 控件**：引入 `dtk6declarative`，列表视图菜单与设置开关使用 DTK 控件，整体启用 Chameleon 样式；其余界面保持自有设计语言。
 - **Agent 原生支持**：
   - 本地 JSON-RPC 2.0（Unix socket），带能力发现（`system.capabilities`）；
   - `dearline-cli` 命令行；
@@ -25,6 +26,12 @@
 ## 构建与运行（dev233）
 
 源码在本地工作区，构建机为 `dev233`（Arch Linux，Qt 6.12，Ninja，SQLite 驱动齐全）。
+
+依赖：Qt 6（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）+ `dtk6declarative`（DTK 6 控件与 Chameleon 样式）。dev233 上已安装：
+
+```bash
+sudo pacman -S dtk6declarative
+```
 
 ```bash
 # 1) 从本工作区同步到 dev233（在工作区根目录执行）
@@ -125,6 +132,8 @@ MCP（stdio）配置示例：
 ![会话聚合](docs/screenshots/threaded.png)
 
 ![标签管理](docs/screenshots/labels.png)
+
+![DTK 视图菜单](docs/screenshots/view-menu.png)
 
 本轮对照 KMail 补齐了会话聚合、排序、自定义标签、搜索语法、签名、附件、草稿续写、回复全部、原文 / 导出；详细差距与后续计划见 [docs/kmail-gap.md](docs/kmail-gap.md)。
 

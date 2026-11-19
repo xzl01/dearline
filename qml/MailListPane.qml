@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
@@ -136,17 +137,42 @@ Rectangle {
         }
     }
 
-    PopupMenu {
+    function showViewMenu() {
+        viewMenu.showAt(viewButton)
+    }
+
+    Dtk.Menu {
         id: viewMenu
         parent: root
-        theme: root.theme
-        items: [
-            { label: "按会话分组", checked: app.threaded, action: function() { app.setThreaded(!app.threaded) } },
-            { label: "日期：新 → 旧", checked: app.sortMode === 0, action: function() { app.setSortMode(0) } },
-            { label: "日期：旧 → 新", checked: app.sortMode === 1, action: function() { app.setSortMode(1) } },
-            { label: "按发件人排序", checked: app.sortMode === 2, action: function() { app.setSortMode(2) } },
-            { label: "按主题排序", checked: app.sortMode === 3, action: function() { app.setSortMode(3) } }
-        ]
+
+        Dtk.MenuItem {
+            text: (app.threaded ? "✓  " : "     ") + "按会话分组"
+            onTriggered: app.setThreaded(!app.threaded)
+        }
+        Dtk.MenuSeparator { }
+        Dtk.MenuItem {
+            text: (app.sortMode === 0 ? "✓  " : "     ") + "日期：新 → 旧"
+            onTriggered: app.setSortMode(0)
+        }
+        Dtk.MenuItem {
+            text: (app.sortMode === 1 ? "✓  " : "     ") + "日期：旧 → 新"
+            onTriggered: app.setSortMode(1)
+        }
+        Dtk.MenuItem {
+            text: (app.sortMode === 2 ? "✓  " : "     ") + "按发件人排序"
+            onTriggered: app.setSortMode(2)
+        }
+        Dtk.MenuItem {
+            text: (app.sortMode === 3 ? "✓  " : "     ") + "按主题排序"
+            onTriggered: app.setSortMode(3)
+        }
+
+        function showAt(item) {
+            const p = item.mapToItem(root, 0, item.height + 6)
+            x = p.x
+            y = p.y
+            open()
+        }
     }
 
     ListView {

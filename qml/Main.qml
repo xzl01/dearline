@@ -43,11 +43,13 @@ Window {
             }
 
             MailListPane {
+                id: mailList
                 height: parent.height
                 theme: theme
             }
 
             MailReader {
+                id: reader
                 width: panes.width - theme.sidebarWidth - theme.listWidth
                 height: parent.height
                 theme: theme
@@ -238,6 +240,10 @@ Window {
             app.openCompose("reply", app.selectedId)
         else if (startupState === "search")
             app.setQuery("设计")
+        else if (startupState === "viewmenu")
+            mailList.showViewMenu()
+        else if (startupState === "moremenu")
+            reader.showMoreMenu()
         else if (startupState === "threaded")
             app.setThreaded(true)
         else if (startupState === "labels")

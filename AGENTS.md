@@ -13,7 +13,7 @@
 
 - **所有邮件修改必须经过 `MailStore`**（archive/trash/move/star/markRead/send/reply/forward/saveDraft/undo）。不要直接改 QML 里的数据，否则会丢失撤销、活动日志和持久化。
 - **界面状态只放在 `AppController`**（选中邮件、搜索、浮层、toast）。Agent 的 `ui.*` 方法也走这里。
-- **不要引入新的第三方依赖**。构建机只有 Qt 6.12 基础模块（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）。图标用 QML Shapes 手绘（`qml/IconPaths.js`），不要引入 SVG 依赖。
+- **不要引入新的第三方依赖**。构建机有 Qt 6.12 基础模块（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）和已批准的 `dtk6declarative`（`org.deepin.dtk` 1.0 / Chameleon 样式）。DTK 仅用于视图/更多/移动菜单与设置开关，新增用法前先确认视觉一致性；不要引入其它依赖。图标仍用 QML Shapes 手绘（`qml/IconPaths.js`）。
 - **中文 UI 文案**，代码注释可用中文或英文，保持简洁。
 - QML 中 **Column/Row 会忽略子项的 `y`/`x`**，用 spacer Item 或嵌套布局，不要靠坐标硬塞。
 - 不要提交 `build/`、`.design/`、本地数据目录。

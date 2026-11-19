@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
@@ -53,6 +54,7 @@ Rectangle {
                 onClicked: app.trashSelected()
             }
             Item {
+                id: moreButton
                 width: 40
                 height: 40
 
@@ -79,6 +81,10 @@ Rectangle {
             height: 1
             color: "#EFF1F5"
         }
+    }
+
+    function showMoreMenu() {
+        moreMenu.showAt(moreButton)
     }
 
     // ---------------- empty state ----------------
@@ -428,31 +434,49 @@ Rectangle {
         }
     }
 
-    PopupMenu {
+    Dtk.Menu {
         id: moveMenu
         parent: root
-        theme: root.theme
-        items: [
-            { label: "收件箱", action: function() { app.moveSelected("inbox") } },
-            { label: "归档", action: function() { app.moveSelected("archive") } },
-            { label: "垃圾邮件", action: function() { app.moveSelected("trash") } }
-        ]
+
+        function showAt(item) {
+            const p = item.mapToItem(root, 0, item.height + 6)
+            x = p.x
+            y = p.y
+            open()
+        }
+
+        Dtk.MenuItem { text: "收件箱"; onTriggered: app.moveSelected("inbox") }
+        Dtk.MenuItem { text: "归档"; onTriggered: app.moveSelected("archive") }
+        Dtk.MenuItem { text: "垃圾邮件"; onTriggered: app.moveSelected("trash") }
     }
 
-    PopupMenu {
+    Dtk.Menu {
         id: moreMenu
         parent: root
-        theme: root.theme
-        items: [
-            { label: "回复全部", action: function() { app.replyAllSelected() } },
-            { label: "标为未读", action: function() { app.markUnreadSelected() } },
-            { label: "标为已读", action: function() { if (app.selectedId) store.markRead([app.selectedId], true) } },
-            { label: "标签…", action: function() { app.openLabels() } },
-            { label: "查看原文", action: function() { app.openSource() } },
-            { label: "导出为 .eml", action: function() { saveDialog.open() } },
-            { label: "移至垃圾邮件", action: function() { app.moveSelected("trash") } },
-            { label: "Agent 活动", action: function() { app.toggleAgentPanel() } }
-        ]
+
+        function showAt(item) {
+            const p = item.mapToItem(root, 0, item.height + 6)
+            x = p.x
+            y = p.y
+            open()
+        }
+
+        Dtk.MenuItem { text: "回复全部"; onTriggered: app.replyAllSelected() }
+        Dtk.MenuItem { text: "标为未读"; onTriggered: app.markUnreadSelected() }
+        Dtk.MenuItem {
+            text: "标为已读"
+            onTriggered: {
+                if (app.selectedId)
+                    store.markRead([app.selectedId], true)
+            }
+        }
+        Dtk.MenuSeparator { }
+        Dtk.MenuItem { text: "标签…"; onTriggered: app.openLabels() }
+        Dtk.MenuItem { text: "查看原文"; onTriggered: app.openSource() }
+        Dtk.MenuItem { text: "导出为 .eml"; onTriggered: saveDialog.open() }
+        Dtk.MenuSeparator { }
+        Dtk.MenuItem { text: "移至垃圾邮件"; onTriggered: app.moveSelected("trash") }
+        Dtk.MenuItem { text: "Agent 活动"; onTriggered: app.toggleAgentPanel() }
     }
 
     FileDialog {

@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QTimer>
@@ -66,6 +67,10 @@ int main(int argc, char *argv[])
         qputenv("QT_SCALE_FACTOR", QByteArray::number(shotScale));
 
     QGuiApplication app(argc, argv);
+
+    // DTK Declarative 提供的 Chameleon 样式；缺失时 Qt 会回退到默认样式。
+    QQuickStyle::setStyle(QStringLiteral("Chameleon"));
+
     QCoreApplication::setApplicationName(QStringLiteral("Dearline"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
     QCoreApplication::setOrganizationName(QStringLiteral("Dearline"));

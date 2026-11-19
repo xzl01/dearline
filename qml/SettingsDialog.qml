@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import org.deepin.dtk 1.0 as Dtk
 
 Item {
     id: root
@@ -181,6 +182,60 @@ Item {
                         color: root.theme.textMuted
                         font.family: root.theme.fontFamily
                         font.pixelSize: 12
+                    }
+                }
+
+                Item { width: 1; height: 22 }
+
+                Text {
+                    text: "视图"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Item {
+                    width: parent.width
+                    height: 52
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+
+                        Text {
+                            text: "按会话分组"
+                            color: root.theme.text
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 14
+                        }
+
+                        Text {
+                            text: "同一主题的邮件合并为会话，阅读器内可切换"
+                            color: root.theme.textMuted
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    Dtk.Switch {
+                        id: threadSwitch
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        palette.highlight: root.theme.brand
+                        palette.highlightedText: "white"
+                        checked: app.threaded
+                        onCheckedChanged: {
+                            if (checked !== app.threaded)
+                                app.setThreaded(checked)
+                        }
+                    }
+
+                    Connections {
+                        target: app
+                        function onViewStateChanged() {
+                            threadSwitch.checked = app.threaded
+                        }
                     }
                 }
 
