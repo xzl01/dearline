@@ -1,5 +1,6 @@
 #include "core/OutboxService.h"
 
+#include "core/AppLog.h"
 #include "core/MailStore.h"
 #include "core/MimeParser.h"
 #include "core/SmtpClient.h"
@@ -69,6 +70,8 @@ void OutboxService::sendPending()
         return;
 
     setBusy(true);
+    AppLog::line(QStringLiteral("outbox"),
+                 QStringLiteral("开始发送 %1 封").arg(jobs.size()));
     emit started(int(jobs.size()));
     QPointer<OutboxService> guard(this);
     m_thread = QThread::create([guard, jobs]() {
@@ -116,6 +119,9 @@ void OutboxService::applyResults(const QVector<Result> &results)
         }
     }
     setBusy(false);
+    AppLog::line(QStringLiteral("outbox"),
+                 QStringLiteral("发送结束：成功 %1，失败 %2 %3")
+                     .arg(sent).arg(failed).arg(lastError));
     emit finished(sent, failed, lastError);
     if (!m_store->pendingOutbox().isEmpty())
         QTimer::singleShot(0, this, &OutboxService::sendPending);

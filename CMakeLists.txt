@@ -46,6 +46,8 @@ add_library(dearline_core STATIC
     src/core/Task.cpp
     src/core/TaskSync.h
     src/core/TaskSync.cpp
+    src/core/AppLog.h
+    src/core/AppLog.cpp
     src/core/MimeParser.h
     src/core/MimeParser.cpp
     src/core/ImapClient.h

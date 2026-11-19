@@ -20,6 +20,7 @@
 - QML 中 **Column/Row 会忽略子项的 `y`/`x`**，用 spacer Item 或嵌套布局，不要靠坐标硬塞。
 - **不要用 Canvas 画阴影或圆角**：`ctx.shadowBlur` 是 CPU 高斯模糊，13 个弹窗阴影会让首帧卡 6 秒以上（实测 6.8s → 0.29s）。阴影用多层 `Rectangle` 叠加（见 `qml/SoftShadow.qml`），圆角直接用 `Rectangle { radius }`。
 - 首帧耗时可复现：`DEARLINE_TRACE=1 ./build/dearline ...` 会打印各阶段与首帧时间。
+- 收发问题排查：`--log /tmp/dearline.log` 记录启动、IMAP/SMTP 命令与同步结果；`AppLog::maskSecrets` 会把 LOGIN / AUTHENTICATE 的凭据替换成 `***`，不要把未脱敏内容写进日志。
 - 不要提交 `build/`、`.design/`、本地数据目录。
 
 ## 构建与运行（dev233）

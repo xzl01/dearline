@@ -55,6 +55,8 @@ cmake --build build -j20
 
 确认自己跑的是哪个构建：设置页底部的「构建 …」，或 `dearline-cli status` 输出的括号内容（形如 `4d582cf · 11-19 16:26`；Linux 侧从源码同步构建时显示 `sync · 时间`）。
 
+排查收发问题：加 `--log /tmp/dearline.log` 会把启动、IMAP/SMTP 命令与同步结果写进文件（LOGIN / AUTH 的凭据统一替换成 ***，可以把日志直接发给别人）。
+
 ```bash
 ./build/dearline --data-dir /tmp/dd            # 空邮箱，先添加账户
 ./build/dearline --data-dir /tmp/dd --demo     # 带演示邮件，用于看效果与截图

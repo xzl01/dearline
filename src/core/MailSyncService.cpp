@@ -1,5 +1,6 @@
 #include "core/MailSyncService.h"
 
+#include "core/AppLog.h"
 #include "core/ImapClient.h"
 #include "core/MailStore.h"
 
@@ -43,6 +44,10 @@ void MailSyncService::syncAccount(const QString &accountId)
 
     m_busy = true;
     m_accountId = accountId;
+    AppLog::line(QStringLiteral("sync"),
+                 QStringLiteral("开始收信：%1 (%2:%3)")
+                     .arg(account.name, account.imapHost)
+                     .arg(account.imapPort));
     emit started(accountId);
 
     QPointer<MailSyncService> guard(this);
@@ -96,6 +101,10 @@ void MailSyncService::applyResult(const Account &account, bool ok, const QList<M
 
 void MailSyncService::finish(const QString &accountId, bool ok, const QString &message, int fetched)
 {
+    AppLog::line(QStringLiteral("sync"),
+                 QStringLiteral("%1：%2（新邮件 %3）")
+                     .arg(ok ? QStringLiteral("成功") : QStringLiteral("失败"), message)
+                     .arg(fetched));
     m_busy = false;
     m_accountId.clear();
     emit finished(accountId, ok, message, fetched);

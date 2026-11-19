@@ -1,5 +1,7 @@
 #include "core/SmtpClient.h"
 
+#include "core/AppLog.h"
+
 #include <QNetworkProxy>
 
 namespace Dearline {
@@ -68,6 +70,7 @@ bool SmtpClient::command(const QByteArray &line, int expected, QString *error)
 
 bool SmtpClient::commandAny(const QByteArray &line, const QList<int> &expected, QString *error)
 {
+    AppLog::line(QStringLiteral("smtp"), QStringLiteral("C: %1").arg(QString::fromUtf8(line)));
     const QByteArray payload = line + "\r\n";
     if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(10000)) {
         if (error)

@@ -1,6 +1,7 @@
 #include "agent/AgentServer.h"
 #include "agent/RuntimeInfo.h"
 #include "core/AppController.h"
+#include "core/AppLog.h"
 #include "core/MailStore.h"
 
 #include <QCommandLineParser>
@@ -103,10 +104,11 @@ int main(int argc, char *argv[])
     QCommandLineOption noAgentOpt(QStringLiteral("no-agent"), QStringLiteral("不启动 agent 服务"));
     QCommandLineOption resetOpt(QStringLiteral("reset"), QStringLiteral("清空本地邮件数据后启动"));
     QCommandLineOption demoOpt(QStringLiteral("demo"), QStringLiteral("写入演示邮件（默认是空邮箱）"));
+    QCommandLineOption logOpt(QStringLiteral("log"), QStringLiteral("把运行日志写入文件（密码会脱敏）"), QStringLiteral("path"));
     QCommandLineOption stateOpt(QStringLiteral("dump-state"), QStringLiteral("将界面状态写入 JSON"), QStringLiteral("path"));
     QCommandLineOption uiStateOpt(QStringLiteral("state"), QStringLiteral("启动后打开的界面状态（compose/settings/agent/reply/search）"), QStringLiteral("name"));
     QCommandLineOption shotScaleOpt(QStringLiteral("screenshot-scale"), QStringLiteral("以 N 倍分辨率渲染后平滑缩小（默认 1）"), QStringLiteral("n"), QStringLiteral("1"));
-    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt,
+    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, logOpt,
                        demoOpt, stateOpt, uiStateOpt, shotScaleOpt});
     parser.process(app);
 
@@ -133,6 +135,14 @@ int main(int argc, char *argv[])
         QFile::remove(dataDir + QStringLiteral("/mail.db"));
         QFile::remove(dataDir + QStringLiteral("/mail.db-wal"));
         QFile::remove(dataDir + QStringLiteral("/mail.db-shm"));
+    }
+
+    if (parser.isSet(logOpt)) {
+        Dearline::AppLog::init(parser.value(logOpt));
+        Dearline::AppLog::line(QStringLiteral("app"),
+                                QStringLiteral("启动 %1 构建 %2，数据目录 %3")
+                                    .arg(QCoreApplication::applicationVersion(),
+                                         QStringLiteral(DEARLINE_BUILD_STAMP), dataDir));
     }
 
     MailStore store;

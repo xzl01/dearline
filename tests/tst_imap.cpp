@@ -1,3 +1,4 @@
+#include "core/AppLog.h"
 #include "core/ImapClient.h"
 #include "core/MailStore.h"
 #include "core/MailSyncService.h"
@@ -239,7 +240,45 @@ private slots:
         QVERIFY(server.wait(3000));
     }
 
-void syncFailureRecordsError()
+    void logMasksCredentials()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString logPath = dir.path() + QStringLiteral("/dearline.log");
+        AppLog::init(logPath);
+        QVERIFY(AppLog::enabled());
+
+        MockImapThread server;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("me@example.com");
+        account.password = QStringLiteral("s3cret-pass");
+
+        ImapClient client;
+        QString error;
+        QVERIFY2(client.testConnection(account, &error), qPrintable(error));
+
+        AppLog::shutdown();
+
+        QFile file(logPath);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString content = QString::fromUtf8(file.readAll());
+        QVERIFY(content.contains(QStringLiteral("[imap]")));
+        QVERIFY(content.contains(QStringLiteral("LOGIN ***")));
+        QVERIFY2(!content.contains(QStringLiteral("s3cret-pass")), "日志里不能出现密码");
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void syncFailureRecordsError()
     {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

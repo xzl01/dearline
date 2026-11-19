@@ -1,5 +1,6 @@
 #include "core/ImapClient.h"
 
+#include "core/AppLog.h"
 #include "core/MimeParser.h"
 
 #include <QLocale>
@@ -177,6 +178,8 @@ bool ImapClient::command(const QByteArray &tag, const QByteArray &text, QByteArr
         response->clear();
     if (retryable)
         *retryable = false;
+    AppLog::line(QStringLiteral("imap"),
+                 QStringLiteral("C: %1 %2").arg(QString::fromUtf8(tag), QString::fromUtf8(text)));
     const QByteArray payload = tag + ' ' + text + "\r\n";
     if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(10000)) {
         if (error)
@@ -189,6 +192,9 @@ bool ImapClient::command(const QByteArray &tag, const QByteArray &text, QByteArr
             return false;
         if (response)
             *response += line;
+        if (!line.contains("FETCH"))
+            AppLog::line(QStringLiteral("imap"),
+                         QStringLiteral("S: %1").arg(QString::fromUtf8(line).trimmed()));
         const QString status = taggedStatus(line, tag);
         if (status.isEmpty())
             continue;
