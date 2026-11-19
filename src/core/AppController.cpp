@@ -113,7 +113,8 @@ AppController::AppController(MailStore *store, QObject *parent)
     // 自动收信：启动后先收一次，之后每 5 分钟检查一次（只处理启用了收信的账户）。
     QTimer::singleShot(4000, this, [this]() { autoSyncAccounts(); });
     connect(&m_autoSyncTimer, &QTimer::timeout, this, [this]() { autoSyncAccounts(); });
-    m_autoSyncTimer.start(5 * 60 * 1000);
+    if (mailAutoSync())
+        m_autoSyncTimer.start(5 * 60 * 1000);
 }
 
 void AppController::pushReadState(const QString &mailId)
@@ -141,17 +142,45 @@ void AppController::pushReadState(const QString &mailId)
     thread->start();
 }
 
+bool AppController::mailAutoSync() const
+{
+    return m_store->meta(QStringLiteral("mailAutoSync"), QStringLiteral("1")) != QStringLiteral("0");
+}
+
+void AppController::setMailAutoSync(bool enabled)
+{
+    const bool wasEnabled = mailAutoSync();
+    m_store->setMeta(QStringLiteral("mailAutoSync"),
+                     enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    if (enabled) {
+        m_autoSyncTimer.start(5 * 60 * 1000);
+        // 刚打开时立即收一次，用户不用等到下个周期。
+        if (!wasEnabled)
+            QTimer::singleShot(0, this, [this]() { autoSyncAccounts(); });
+    } else {
+        m_autoSyncTimer.stop();
+    }
+    emit mailAutoSyncChanged();
+}
+
 void AppController::autoSyncAccounts()
 {
-    if (!m_mailSync || m_mailSync->busy())
+    if (!mailAutoSync() || !m_mailSync || m_mailSync->busy())
         return;
     for (const QVariant &v : m_store->accountList()) {
         const QVariantMap account = v.toMap();
-        if (account.value(QStringLiteral("mailSyncEnabled")).toBool()
-            && !account.value(QStringLiteral("imapHost")).toString().isEmpty()) {
-            m_mailSync->syncAccount(account.value(QStringLiteral("id")).toString());
-            return; // 一次只收一个账户，避免并发占满
-        }
+        if (!account.value(QStringLiteral("mailSyncEnabled")).toBool()
+            || account.value(QStringLiteral("imapHost")).toString().isEmpty())
+            continue;
+        // 上次失败的账户退避 15 分钟，避免一直用错密码打服务器。
+        const bool failed = !account.value(QStringLiteral("lastMailError")).toString().isEmpty();
+        const QDateTime lastAt = QDateTime::fromString(
+            account.value(QStringLiteral("lastMailSync")).toString(), Qt::ISODate);
+        if (failed && lastAt.isValid()
+            && lastAt.secsTo(QDateTime::currentDateTimeUtc()) < 15 * 60)
+            continue;
+        m_mailSync->syncAccount(account.value(QStringLiteral("id")).toString());
+        return; // 一次只收一个账户，避免并发占满
     }
 }
 

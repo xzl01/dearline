@@ -391,11 +391,12 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"))},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文"))},
                                       {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件元数据"))}}));
-    methods.append(method(QStringLiteral("settings.get"), QStringLiteral("读取签名、会话视图与排序设置")));
-    methods.append(method(QStringLiteral("settings.set"), QStringLiteral("修改签名 / 会话视图 / 排序"),
+    methods.append(method(QStringLiteral("settings.get"), QStringLiteral("读取签名、会话视图、排序与自动收信设置")));
+    methods.append(method(QStringLiteral("settings.set"), QStringLiteral("修改签名 / 会话视图 / 排序 / 自动收信"),
                           QJsonObject{{QStringLiteral("signature"), arg(QStringLiteral("string"), QStringLiteral("新签名"))},
                                       {QStringLiteral("threaded"), arg(QStringLiteral("bool"), QStringLiteral("按会话分组"))},
-                                      {QStringLiteral("sort"), arg(QStringLiteral("int"), QStringLiteral("0 日期新→旧 / 1 日期旧→新 / 2 发件人 / 3 主题"))}}));
+                                      {QStringLiteral("sort"), arg(QStringLiteral("int"), QStringLiteral("0 日期新→旧 / 1 日期旧→新 / 2 发件人 / 3 主题"))},
+                                       {QStringLiteral("autoSync"), arg(QStringLiteral("bool"), QStringLiteral("每 5 分钟自动收信"))}}));
     methods.append(method(QStringLiteral("ui.state"), QStringLiteral("读取当前界面状态（文件夹、选中邮件、打开的面板）")));
     methods.append(method(QStringLiteral("ui.select"), QStringLiteral("在界面中选中并展示某封邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)}}));
@@ -860,6 +861,7 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         return ok(QJsonObject{{QStringLiteral("signature"), m_store->signature()},
                               {QStringLiteral("threaded"), m_store->threaded()},
                               {QStringLiteral("sort"), m_store->sortMode()},
+                              {QStringLiteral("autoSync"), m_app->mailAutoSync()},
                               {QStringLiteral("labels"), labels}});
     }
     if (methodName == QStringLiteral("settings.set")) {
@@ -873,9 +875,12 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
                                  ? params.value(QStringLiteral("sort")).toInt()
                                  : m_store->sortMode());
         }
+        if (params.contains(QStringLiteral("autoSync")))
+            m_app->setMailAutoSync(params.value(QStringLiteral("autoSync")).toBool());
         return ok(QJsonObject{{QStringLiteral("signature"), m_store->signature()},
                               {QStringLiteral("threaded"), m_store->threaded()},
-                              {QStringLiteral("sort"), m_store->sortMode()}});
+                              {QStringLiteral("sort"), m_store->sortMode()},
+                              {QStringLiteral("autoSync"), m_app->mailAutoSync()}});
     }
     if (methodName == QStringLiteral("ui.state")) {
         QJsonObject selected;
@@ -900,6 +905,7 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             {QStringLiteral("currentAccount"), m_store->currentAccountId()},
             {QStringLiteral("accounts"), QJsonArray::fromVariantList(m_store->accountList())},
             {QStringLiteral("mailSyncing"), m_app->mailSyncing()},
+            {QStringLiteral("mailAutoSync"), m_app->mailAutoSync()},
             {QStringLiteral("smtpSending"), m_app->smtpSending()},
             {QStringLiteral("pendingOutbox"), int(m_store->pendingOutbox().size())},
             {QStringLiteral("folders"), folders},

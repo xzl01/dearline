@@ -377,6 +377,60 @@ Item {
                 Item { width: 1; height: 22 }
 
                 Text {
+                    text: "收信"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Item {
+                    width: parent.width
+                    height: 52
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+
+                        Text {
+                            text: "自动收信"
+                            color: root.theme.text
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 14
+                        }
+
+                        Text {
+                            text: "配置 IMAP 的账户每 5 分钟检查一次新邮件，失败后自动退避"
+                            color: root.theme.textMuted
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    Dtk.Switch {
+                        id: autoSyncSwitch
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        palette.highlight: root.theme.brand
+                        palette.highlightedText: "white"
+                        checked: app.mailAutoSync
+                        onCheckedChanged: {
+                            if (checked !== app.mailAutoSync)
+                                app.setMailAutoSync(checked)
+                        }
+                    }
+
+                    Connections {
+                        target: app
+                        function onMailAutoSyncChanged() {
+                            autoSyncSwitch.checked = app.mailAutoSync
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 22 }
+
+                Text {
                     text: "签名"
                     color: root.theme.textSecondary
                     font.family: root.theme.fontFamily
