@@ -1,0 +1,208 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls
+
+Window {
+    id: win
+
+    width: 1750
+    height: 899
+    minimumWidth: 1400
+    minimumHeight: 760
+    visible: true
+    title: "见信"
+    color: theme.windowBg
+
+    Theme { id: theme }
+
+    readonly property bool typing: topBar.searchActive || app.composeVisible || settings.shown
+
+    Column {
+        id: shell
+        anchors.fill: parent
+
+        TopBar {
+            id: topBar
+            width: parent.width
+            height: theme.topBarHeight
+            theme: theme
+            onOpenSettings: app.openSettings()
+        }
+
+        Row {
+            id: panes
+            width: parent.width
+            height: parent.height - theme.topBarHeight
+
+            Sidebar {
+                height: parent.height
+                theme: theme
+                onComposeClicked: app.openCompose("new")
+                onTeamMenuClicked: app.showToast("当前账号：团队邮箱 me@dearline.app", false)
+            }
+
+            MailListPane {
+                height: parent.height
+                theme: theme
+            }
+
+            MailReader {
+                width: panes.width - theme.sidebarWidth - theme.listWidth
+                height: parent.height
+                theme: theme
+            }
+        }
+    }
+
+    AgentPanel {
+        anchors.top: parent.top
+        anchors.topMargin: theme.topBarHeight
+        height: parent.height - theme.topBarHeight
+        theme: theme
+    }
+
+    ComposeDialog {
+        anchors.fill: parent
+        theme: theme
+    }
+
+    SettingsDialog {
+        id: settings
+        anchors.fill: parent
+        theme: theme
+        shown: app.settingsVisible
+    }
+
+    Rectangle {
+        id: agentChip
+        visible: agentServer.clientCount > 0 && !app.agentPanelVisible
+        anchors.right: parent.right
+        anchors.rightMargin: 24
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 22
+        width: 132
+        height: 34
+        radius: 10
+        color: "#151A23"
+        opacity: 0.94
+        z: 90
+
+        Rectangle {
+            x: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 7
+            height: 7
+            radius: 3.5
+            color: "#35D07F"
+        }
+        Text {
+            x: 28
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Agent 在线"
+            color: "#EDF1F8"
+            font.family: theme.fontFamily
+            font.pixelSize: 12
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: app.setAgentPanelVisible(true)
+        }
+    }
+
+    Toast {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 30
+        z: 300
+        theme: theme
+        text: app.toastText
+        shown: app.toastVisible
+        undoable: app.toastUndoable
+        onUndoClicked: app.undo()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: topBar.focusSearch()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+A"
+        onActivated: app.toggleAgentPanel()
+    }
+    Shortcut {
+        sequence: "/"
+        enabled: !typing
+        onActivated: topBar.focusSearch()
+    }
+    Shortcut {
+        sequence: "c"
+        enabled: !typing
+        onActivated: app.openCompose("new")
+    }
+    Shortcut {
+        sequence: "j"
+        enabled: !typing && app.hasSelection
+        onActivated: app.selectRelative(1)
+    }
+    Shortcut {
+        sequence: "k"
+        enabled: !typing && app.hasSelection
+        onActivated: app.selectRelative(-1)
+    }
+    Shortcut {
+        sequence: "e"
+        enabled: !typing && app.hasSelection
+        onActivated: app.archiveSelected()
+    }
+    Shortcut {
+        sequence: "Delete"
+        enabled: !typing && app.hasSelection
+        onActivated: app.trashSelected()
+    }
+    Shortcut {
+        sequence: "s"
+        enabled: !typing && app.hasSelection
+        onActivated: app.toggleStarSelected()
+    }
+    Shortcut {
+        sequence: "r"
+        enabled: !typing && app.hasSelection
+        onActivated: app.replySelected()
+    }
+    Shortcut {
+        sequence: "f"
+        enabled: !typing && app.hasSelection
+        onActivated: app.forwardSelected()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: !app.composeVisible
+        onActivated: {
+            if (topBar.searchActive) {
+                app.setQuery("")
+                win.contentItem.forceActiveFocus()
+            } else if (app.settingsVisible) {
+                app.setSettingsVisible(false)
+            } else if (app.agentPanelVisible) {
+                app.setAgentPanelVisible(false)
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        if (!app.hasSelection && store.model.count > 0)
+            app.selectMail(store.model.idAt(0))
+        if (startupState === "compose")
+            app.openCompose("new")
+        else if (startupState === "settings")
+            app.openSettings()
+        else if (startupState === "agent")
+            app.setAgentPanelVisible(true)
+        else if (startupState === "reply")
+            app.openCompose("reply", app.selectedId)
+        else if (startupState === "search")
+            app.setQuery("设计")
+    }
+}

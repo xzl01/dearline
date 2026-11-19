@@ -1,0 +1,11 @@
+build/
+build-*/
+.design/
+data/
+*.user
+*.autosave
+.DS_Store
+compile_commands.json
+*.db
+*.db-wal
+*.db-shm

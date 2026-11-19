@@ -1,0 +1,586 @@
+#include "agent/AgentServer.h"
+
+#include "agent/RuntimeInfo.h"
+#include "core/AppController.h"
+#include "core/MailStore.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTimer>
+#include <QDebug>
+#include <QQuickWindow>
+#include <QImage>
+#include <QDir>
+
+namespace Dearline {
+
+namespace {
+
+QJsonObject arg(const QString &type, const QString &description, bool required = false,
+                const QJsonValue &def = QJsonValue())
+{
+    QJsonObject o;
+    o.insert(QStringLiteral("type"), type);
+    o.insert(QStringLiteral("description"), description);
+    if (required)
+        o.insert(QStringLiteral("required"), true);
+    if (!def.isUndefined())
+        o.insert(QStringLiteral("default"), def);
+    return o;
+}
+
+QJsonObject method(const QString &name, const QString &summary, QJsonObject args = {},
+                   const QJsonObject &example = {})
+{
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), name);
+    o.insert(QStringLiteral("summary"), summary);
+    o.insert(QStringLiteral("args"), args);
+    if (!example.isEmpty())
+        o.insert(QStringLiteral("example"), example);
+    return o;
+}
+
+QStringList stringListFrom(const QJsonValue &value)
+{
+    QStringList out;
+    if (value.isArray()) {
+        for (const QJsonValue &v : value.toArray()) {
+            const QString s = v.toString().trimmed();
+            if (!s.isEmpty())
+                out << s;
+        }
+    } else if (value.isString()) {
+        QString s = value.toString();
+        s.replace(QLatin1Char(';'), QLatin1Char(','));
+        for (const QString &part : s.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString t = part.trimmed();
+            if (!t.isEmpty())
+                out << t;
+        }
+    }
+    return out;
+}
+
+QJsonObject toJson(const QVariantMap &map)
+{
+    return QJsonObject::fromVariantMap(map);
+}
+
+} // namespace
+
+AgentServer::AgentServer(MailStore *store, AppController *app, QObject *parent)
+    : QObject(parent)
+    , m_store(store)
+    , m_app(app)
+{
+    connect(m_store, &MailStore::activity, this, [this](const QVariantMap &entry) {
+        QJsonObject notification;
+        notification.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+        notification.insert(QStringLiteral("method"), QStringLiteral("activity"));
+        notification.insert(QStringLiteral("params"), toJson(entry));
+        broadcast(notification);
+    });
+}
+
+bool AgentServer::listen(const QString &socketPath, QString *error)
+{
+    m_socketPath = socketPath;
+    QFile::remove(socketPath);
+    QLocalServer::removeServer(socketPath);
+
+    m_server = new QLocalServer(this);
+    m_server->setSocketOptions(QLocalServer::UserAccessOption);
+    if (!m_server->listen(socketPath)) {
+        if (error)
+            *error = m_server->errorString();
+        return false;
+    }
+    connect(m_server, &QLocalServer::newConnection, this, &AgentServer::onNewConnection);
+
+    QJsonObject info;
+    info.insert(QStringLiteral("app"), QStringLiteral("dearline"));
+    info.insert(QStringLiteral("version"), QCoreApplication::applicationVersion());
+    info.insert(QStringLiteral("apiVersion"), 1);
+    info.insert(QStringLiteral("pid"), QCoreApplication::applicationPid());
+    info.insert(QStringLiteral("socket"), socketPath);
+    info.insert(QStringLiteral("dataDir"), m_store->dataDir());
+    info.insert(QStringLiteral("startedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
+    writeRuntimeInfo(info);
+    return true;
+}
+
+void AgentServer::onNewConnection()
+{
+    while (QLocalSocket *socket = m_server->nextPendingConnection()) {
+        m_clients.insert(socket);
+        m_buffers.insert(socket, QByteArray());
+        connect(socket, &QLocalSocket::readyRead, this, [this, socket]() { onReadyRead(socket); });
+        connect(socket, &QLocalSocket::disconnected, this, [this, socket]() { onDisconnected(socket); });
+        emit clientConnected(QStringLiteral("local"));
+        emit clientCountChanged();
+        m_app->setAgentClients(clientCount());
+    }
+}
+
+void AgentServer::onDisconnected(QLocalSocket *socket)
+{
+    m_clients.remove(socket);
+    m_subscribers.remove(socket);
+    m_buffers.remove(socket);
+    socket->deleteLater();
+    emit clientCountChanged();
+    m_app->setAgentClients(clientCount());
+}
+
+void AgentServer::onReadyRead(QLocalSocket *socket)
+{
+    QByteArray &buffer = m_buffers[socket];
+    buffer.append(socket->readAll());
+    int newline = buffer.indexOf('\n');
+    while (newline >= 0) {
+        const QByteArray line = buffer.left(newline).trimmed();
+        buffer.remove(0, newline + 1);
+        newline = buffer.indexOf('\n');
+        if (line.isEmpty())
+            continue;
+
+        QJsonParseError parseError{};
+        const QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+            sendError(socket, QJsonValue(), -32700, QStringLiteral("JSON 解析失败: %1").arg(parseError.errorString()));
+            continue;
+        }
+        const QJsonObject request = doc.object();
+        const QJsonValue id = request.value(QStringLiteral("id"));
+        const QString methodName = request.value(QStringLiteral("method")).toString();
+        const QJsonObject params = request.value(QStringLiteral("params")).toObject();
+
+        if (methodName.isEmpty()) {
+            sendError(socket, id, -32600, QStringLiteral("缺少 method 字段"));
+            continue;
+        }
+        if (methodName == QStringLiteral("events.subscribe")) {
+            m_subscribers.insert(socket);
+            sendResponse(socket, id, QJsonObject{{QStringLiteral("subscribed"), true}});
+            continue;
+        }
+
+        int code = 0;
+        QString message;
+        const QJsonObject result = dispatch(methodName, params, &code, &message);
+        if (code != 0) {
+            sendError(socket, id, code, message);
+            emit callLogged(methodName, false);
+        } else {
+            sendResponse(socket, id, result);
+            emit callLogged(methodName, true);
+        }
+    }
+}
+
+void AgentServer::sendResponse(QLocalSocket *socket, const QJsonValue &id, const QJsonValue &result)
+{
+    QJsonObject response;
+    response.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+    response.insert(QStringLiteral("id"), id);
+    response.insert(QStringLiteral("result"), result);
+    socket->write(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    socket->flush();
+}
+
+void AgentServer::sendError(QLocalSocket *socket, const QJsonValue &id, int code, const QString &message)
+{
+    QJsonObject error;
+    error.insert(QStringLiteral("code"), code);
+    error.insert(QStringLiteral("message"), message);
+    QJsonObject response;
+    response.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+    response.insert(QStringLiteral("id"), id);
+    response.insert(QStringLiteral("error"), error);
+    socket->write(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    socket->flush();
+}
+
+void AgentServer::broadcast(const QJsonObject &notification)
+{
+    const QByteArray payload = QJsonDocument(notification).toJson(QJsonDocument::Compact) + '\n';
+    for (QLocalSocket *socket : std::as_const(m_subscribers)) {
+        if (socket->state() == QLocalSocket::ConnectedState) {
+            socket->write(payload);
+            socket->flush();
+        }
+    }
+}
+
+QStringList AgentServer::idsParam(const QJsonObject &params) const
+{
+    QStringList ids = stringListFrom(params.value(QStringLiteral("ids")));
+    if (ids.isEmpty())
+        ids = stringListFrom(params.value(QStringLiteral("id")));
+    return ids;
+}
+
+QJsonObject AgentServer::capabilities() const
+{
+    QJsonArray methods;
+    methods.append(method(QStringLiteral("system.ping"), QStringLiteral("健康检查"),
+                          {}, QJsonObject{{QStringLiteral("noop"), true}}));
+    methods.append(method(QStringLiteral("system.capabilities"),
+                          QStringLiteral("列出接口、参数与示例，建议作为 agent 的第一步调用"), {}));
+    methods.append(method(QStringLiteral("folder.list"), QStringLiteral("列出文件夹和标签及其未读/总数")));
+    methods.append(method(QStringLiteral("mail.list"),
+                          QStringLiteral("按文件夹、未读、关键词列出邮件（不含正文）"),
+                          QJsonObject{
+                              {QStringLiteral("folder"), arg(QStringLiteral("string"), QStringLiteral("inbox|starred|drafts|sent|archive|trash|spam|label:project|label:subscription|all"), false, QStringLiteral("inbox"))},
+                              {QStringLiteral("unread"), arg(QStringLiteral("bool"), QStringLiteral("只看未读"), false, false)},
+                              {QStringLiteral("query"), arg(QStringLiteral("string"), QStringLiteral("关键词，匹配主题/正文/发件人"))},
+                              {QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 50)},
+                              {QStringLiteral("offset"), arg(QStringLiteral("int"), QStringLiteral("跳过条数"), false, 0)},
+                          },
+                          QJsonObject{{QStringLiteral("folder"), QStringLiteral("inbox")}, {QStringLiteral("unread"), true}}));
+    methods.append(method(QStringLiteral("mail.get"), QStringLiteral("读取单封邮件（含正文与附件元数据）"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)}}));
+    methods.append(method(QStringLiteral("mail.search"), QStringLiteral("全局搜索邮件"),
+                          QJsonObject{{QStringLiteral("query"), arg(QStringLiteral("string"), QStringLiteral("关键词"), true)},
+                                      {QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 20)}}));
+    methods.append(method(QStringLiteral("mail.send"), QStringLiteral("发送邮件（写入已发送）"),
+                          QJsonObject{{QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"), true)},
+                                      {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"), true)},
+                                      {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文（纯文本）"), true)}}));
+    methods.append(method(QStringLiteral("mail.reply"), QStringLiteral("回复邮件"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("原邮件 id"), true)},
+                                      {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("回复正文"), true)},
+                                      {QStringLiteral("all"), arg(QStringLiteral("bool"), QStringLiteral("回复全部"), false, false)}}));
+    methods.append(method(QStringLiteral("mail.forward"), QStringLiteral("转发邮件"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("原邮件 id"), true)},
+                                      {QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"), true)},
+                                      {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("附加正文"), false, QString())}}));
+    methods.append(method(QStringLiteral("mail.archive"), QStringLiteral("归档邮件"),
+                          QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)}}));
+    methods.append(method(QStringLiteral("mail.trash"), QStringLiteral("移入垃圾邮件"),
+                          QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)}}));
+    methods.append(method(QStringLiteral("mail.delete"), QStringLiteral("永久删除邮件"),
+                          QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)}}));
+    methods.append(method(QStringLiteral("mail.move"), QStringLiteral("移动邮件到文件夹"),
+                          QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)},
+                                      {QStringLiteral("folder"), arg(QStringLiteral("string"), QStringLiteral("inbox|drafts|sent|archive|trash|spam"), true)}}));
+    methods.append(method(QStringLiteral("mail.star"), QStringLiteral("加/取消星标"),
+                          QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)},
+                                      {QStringLiteral("starred"), arg(QStringLiteral("bool"), QStringLiteral("true 加星 / false 取消"), false, true)}}));
+    methods.append(method(QStringLiteral("mail.markRead"), QStringLiteral("标记已读/未读"),
+                          QJsonObject{{QStringLiteral("ids"), arg(QStringLiteral("string[]"), QStringLiteral("邮件 id 列表"), true)},
+                                      {QStringLiteral("read"), arg(QStringLiteral("bool"), QStringLiteral("true 已读 / false 未读"), false, true)}}));
+    methods.append(method(QStringLiteral("mail.label"), QStringLiteral("增删标签"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)},
+                                      {QStringLiteral("label"), arg(QStringLiteral("string"), QStringLiteral("project 或 subscription"), true)},
+                                      {QStringLiteral("add"), arg(QStringLiteral("bool"), QStringLiteral("true 添加 / false 移除"), false, true)}}));
+    methods.append(method(QStringLiteral("draft.save"), QStringLiteral("保存草稿（新建或更新）"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("已有草稿 id，可省略"))},
+                                      {QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"))},
+                                      {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"))},
+                                      {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文"))}}));
+    methods.append(method(QStringLiteral("ui.state"), QStringLiteral("读取当前界面状态（文件夹、选中邮件、打开的面板）")));
+    methods.append(method(QStringLiteral("ui.select"), QStringLiteral("在界面中选中并展示某封邮件"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)}}));
+    methods.append(method(QStringLiteral("ui.folder"), QStringLiteral("切换界面当前文件夹"),
+                          QJsonObject{{QStringLiteral("folder"), arg(QStringLiteral("string"), QStringLiteral("文件夹 id"), true)}}));
+    methods.append(method(QStringLiteral("ui.search"), QStringLiteral("在界面中执行搜索"),
+                          QJsonObject{{QStringLiteral("query"), arg(QStringLiteral("string"), QStringLiteral("关键词"), true)}}));
+    methods.append(method(QStringLiteral("ui.compose"), QStringLiteral("打开写邮件窗口并预填内容"),
+                          QJsonObject{{QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"))},
+                                      {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"))},
+                                      {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文"))}}));
+    methods.append(method(QStringLiteral("ui.toast"), QStringLiteral("在界面中显示一条提示"),
+                          QJsonObject{{QStringLiteral("text"), arg(QStringLiteral("string"), QStringLiteral("提示内容"), true)}}));
+    methods.append(method(QStringLiteral("ui.screenshot"), QStringLiteral("截取当前窗口（agent 可用来自查界面）"),
+                          QJsonObject{{QStringLiteral("path"), arg(QStringLiteral("string"), QStringLiteral("保存路径，省略则写到运行时目录"))}}));
+    methods.append(method(QStringLiteral("ui.sendCompose"), QStringLiteral("发送当前写邮件窗口中预填的邮件")));
+    methods.append(method(QStringLiteral("ui.dismiss"), QStringLiteral("关闭所有浮层（写邮件、设置、Agent 面板）")));
+    methods.append(method(QStringLiteral("ui.agentPanel"), QStringLiteral("打开或关闭 Agent 活动面板"),
+                          QJsonObject{{QStringLiteral("open"), arg(QStringLiteral("bool"), QStringLiteral("true 打开"), false, true)}}));
+    methods.append(method(QStringLiteral("ui.settings"), QStringLiteral("打开或关闭设置面板"),
+                          QJsonObject{{QStringLiteral("open"), arg(QStringLiteral("bool"), QStringLiteral("true 打开"), false, true)}}));
+    methods.append(method(QStringLiteral("activity.list"), QStringLiteral("读取操作历史（含 agent 与用户操作）"),
+                          QJsonObject{{QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 50)}}));
+    methods.append(method(QStringLiteral("activity.subscribe"), QStringLiteral("订阅操作事件（JSON-RPC 通知）")));
+    methods.append(method(QStringLiteral("undo"), QStringLiteral("撤销最近一次修改类操作")));
+
+    QJsonObject out;
+    out.insert(QStringLiteral("app"), QStringLiteral("见信 Dearline"));
+    out.insert(QStringLiteral("version"), QCoreApplication::applicationVersion());
+    out.insert(QStringLiteral("apiVersion"), 1);
+    out.insert(QStringLiteral("protocol"), QStringLiteral("jsonrpc-2.0 / newline-delimited"));
+    out.insert(QStringLiteral("socket"), m_socketPath);
+    out.insert(QStringLiteral("cli"), QStringLiteral("dearline-cli <command> --json"));
+    out.insert(QStringLiteral("agentGuide"),
+               QStringLiteral("先调用 folder.list 与 mail.list 了解邮箱；读取单封用 mail.get；修改后可用 activity.list 观察，undo 撤销最近一次修改。Agent 的修改会实时出现在界面并附带撤销提示。"));
+    out.insert(QStringLiteral("methods"), methods);
+    return out;
+}
+
+QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &params,
+                                  int *errorCode, QString *errorMessage)
+{
+    auto fail = [&](int code, const QString &message) {
+        if (errorCode)
+            *errorCode = code;
+        if (errorMessage)
+            *errorMessage = message;
+        return QJsonObject();
+    };
+    auto ok = [&](const QJsonObject &result) {
+        if (errorCode)
+            *errorCode = 0;
+        return result;
+    };
+
+    if (methodName == QStringLiteral("system.ping")) {
+        return ok(QJsonObject{{QStringLiteral("pong"), true},
+                              {QStringLiteral("time"), QDateTime::currentDateTime().toString(Qt::ISODate)}});
+    }
+    if (methodName == QStringLiteral("system.capabilities"))
+        return ok(capabilities());
+    if (methodName == QStringLiteral("folder.list")) {
+        QJsonArray folders;
+        for (const QVariant &v : m_store->folderList())
+            folders.append(QJsonObject::fromVariantMap(v.toMap()));
+        return ok(QJsonObject{{QStringLiteral("folders"), folders},
+                              {QStringLiteral("inboxUnread"), m_store->inboxUnread()}});
+    }
+    if (methodName == QStringLiteral("mail.list")) {
+        const QString folder = params.value(QStringLiteral("folder")).toString(QStringLiteral("inbox"));
+        const bool unread = params.value(QStringLiteral("unread")).toBool(false);
+        const QString query = params.value(QStringLiteral("query")).toString();
+        const int limit = params.value(QStringLiteral("limit")).toInt(50);
+        const int offset = params.value(QStringLiteral("offset")).toInt(0);
+        QJsonArray mails;
+        int count = 0;
+        for (const QVariant &v : m_store->list(folder, unread, query, limit, offset)) {
+            mails.append(QJsonObject::fromVariantMap(v.toMap()));
+            ++count;
+        }
+        return ok(QJsonObject{{QStringLiteral("mails"), mails},
+                              {QStringLiteral("count"), count},
+                              {QStringLiteral("folder"), folder}});
+    }
+    if (methodName == QStringLiteral("mail.search")) {
+        const QString query = params.value(QStringLiteral("query")).toString();
+        if (query.trimmed().isEmpty())
+            return fail(-32602, QStringLiteral("query 不能为空"));
+        const int limit = params.value(QStringLiteral("limit")).toInt(20);
+        QJsonArray mails;
+        for (const QVariant &v : m_store->searchMails(query, limit))
+            mails.append(QJsonObject::fromVariantMap(v.toMap()));
+        return ok(QJsonObject{{QStringLiteral("mails"), mails}, {QStringLiteral("query"), query}});
+    }
+    if (methodName == QStringLiteral("mail.get")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            return fail(-32602, QStringLiteral("id 不能为空"));
+        const QVariantMap mail = m_store->mail(id);
+        if (mail.isEmpty())
+            return fail(404, QStringLiteral("找不到邮件: %1").arg(id));
+        return ok(QJsonObject{{QStringLiteral("mail"), QJsonObject::fromVariantMap(mail)}});
+    }
+    if (methodName == QStringLiteral("mail.send")) {
+        const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
+        const QString subject = params.value(QStringLiteral("subject")).toString();
+        const QString body = params.value(QStringLiteral("body")).toString();
+        QString error;
+        const QString id = m_store->send(to, subject, body, QStringLiteral("agent"), &error);
+        if (id.isEmpty())
+            return fail(-32602, error);
+        return ok(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("mail"), QJsonObject::fromVariantMap(m_store->mail(id))}});
+    }
+    if (methodName == QStringLiteral("mail.reply")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        const QString body = params.value(QStringLiteral("body")).toString();
+        const bool all = params.value(QStringLiteral("all")).toBool(false);
+        if (!m_store->contains(id))
+            return fail(404, QStringLiteral("找不到邮件: %1").arg(id));
+        QString error;
+        const QString replyId = m_store->reply(id, body, all, QStringLiteral("agent"), &error);
+        if (replyId.isEmpty())
+            return fail(-32602, error);
+        return ok(QJsonObject{{QStringLiteral("id"), replyId}});
+    }
+    if (methodName == QStringLiteral("mail.forward")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
+        const QString body = params.value(QStringLiteral("body")).toString();
+        if (!m_store->contains(id))
+            return fail(404, QStringLiteral("找不到邮件: %1").arg(id));
+        QString error;
+        const QString fwdId = m_store->forward(id, to, body, QStringLiteral("agent"), &error);
+        if (fwdId.isEmpty())
+            return fail(-32602, error);
+        return ok(QJsonObject{{QStringLiteral("id"), fwdId}});
+    }
+    if (methodName == QStringLiteral("mail.archive")) {
+        const QStringList ids = idsParam(params);
+        if (ids.isEmpty())
+            return fail(-32602, QStringLiteral("ids 不能为空"));
+        const bool changed = m_store->archive(ids, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}, {QStringLiteral("count"), ids.size()}});
+    }
+    if (methodName == QStringLiteral("mail.trash")) {
+        const QStringList ids = idsParam(params);
+        if (ids.isEmpty())
+            return fail(-32602, QStringLiteral("ids 不能为空"));
+        const bool changed = m_store->trash(ids, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}});
+    }
+    if (methodName == QStringLiteral("mail.delete")) {
+        const QStringList ids = idsParam(params);
+        if (ids.isEmpty())
+            return fail(-32602, QStringLiteral("ids 不能为空"));
+        const bool changed = m_store->deleteForever(ids, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}});
+    }
+    if (methodName == QStringLiteral("mail.move")) {
+        const QStringList ids = idsParam(params);
+        const QString folder = params.value(QStringLiteral("folder")).toString();
+        if (ids.isEmpty() || folder.isEmpty())
+            return fail(-32602, QStringLiteral("ids 与 folder 不能为空"));
+        const bool changed = m_store->move(ids, folder, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}});
+    }
+    if (methodName == QStringLiteral("mail.star")) {
+        const QStringList ids = idsParam(params);
+        const bool starred = params.value(QStringLiteral("starred")).toBool(true);
+        if (ids.isEmpty())
+            return fail(-32602, QStringLiteral("ids 不能为空"));
+        const bool changed = m_store->star(ids, starred, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}, {QStringLiteral("starred"), starred}});
+    }
+    if (methodName == QStringLiteral("mail.markRead")) {
+        const QStringList ids = idsParam(params);
+        const bool read = params.value(QStringLiteral("read")).toBool(true);
+        if (ids.isEmpty())
+            return fail(-32602, QStringLiteral("ids 不能为空"));
+        const bool changed = m_store->markRead(ids, read, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}});
+    }
+    if (methodName == QStringLiteral("mail.label")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        const QString label = params.value(QStringLiteral("label")).toString();
+        const bool add = params.value(QStringLiteral("add")).toBool(true);
+        if (id.isEmpty() || label.isEmpty())
+            return fail(-32602, QStringLiteral("id 与 label 不能为空"));
+        const bool changed = m_store->setLabel(id, label, add, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed}});
+    }
+    if (methodName == QStringLiteral("draft.save")) {
+        const QString draftId = params.value(QStringLiteral("id")).toString();
+        const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
+        const QString subject = params.value(QStringLiteral("subject")).toString();
+        const QString body = params.value(QStringLiteral("body")).toString();
+        const QString id = m_store->saveDraft(draftId, to, subject, body, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("id"), id}});
+    }
+    if (methodName == QStringLiteral("ui.state")) {
+        QJsonObject selected;
+        if (!m_app->selectedId().isEmpty())
+            selected = QJsonObject::fromVariantMap(m_app->selectedMail());
+        QJsonArray folders;
+        for (const QVariant &v : m_store->folderList())
+            folders.append(QJsonObject::fromVariantMap(v.toMap()));
+        return ok(QJsonObject{
+            {QStringLiteral("folder"), m_app->folder()},
+            {QStringLiteral("title"), m_app->listTitle()},
+            {QStringLiteral("unreadOnly"), m_app->unreadOnly()},
+            {QStringLiteral("query"), m_app->query()},
+            {QStringLiteral("selectedId"), m_app->selectedId()},
+            {QStringLiteral("selected"), selected},
+            {QStringLiteral("composeOpen"), m_app->composeVisible()},
+            {QStringLiteral("agentPanelOpen"), m_app->agentPanelVisible()},
+            {QStringLiteral("folders"), folders},
+        });
+    }
+    if (methodName == QStringLiteral("ui.select")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (!m_app->selectMailByAgent(id))
+            return fail(404, QStringLiteral("找不到邮件: %1").arg(id));
+        return ok(QJsonObject{{QStringLiteral("selected"), id}});
+    }
+    if (methodName == QStringLiteral("ui.folder")) {
+        const QString folder = params.value(QStringLiteral("folder")).toString();
+        if (folder.isEmpty())
+            return fail(-32602, QStringLiteral("folder 不能为空"));
+        m_app->setFolder(folder);
+        return ok(QJsonObject{{QStringLiteral("folder"), m_app->folder()}});
+    }
+    if (methodName == QStringLiteral("ui.search")) {
+        const QString query = params.value(QStringLiteral("query")).toString();
+        m_app->setQuery(query);
+        return ok(QJsonObject{{QStringLiteral("query"), query}});
+    }
+    if (methodName == QStringLiteral("ui.compose")) {
+        const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
+        m_app->openComposeWith(to.join(QStringLiteral(", ")),
+                               params.value(QStringLiteral("subject")).toString(),
+                               params.value(QStringLiteral("body")).toString());
+        return ok(QJsonObject{{QStringLiteral("composeOpen"), true}});
+    }
+    if (methodName == QStringLiteral("ui.toast")) {
+        m_app->showToast(params.value(QStringLiteral("text")).toString(), false);
+        return ok(QJsonObject{{QStringLiteral("shown"), true}});
+    }
+    if (methodName == QStringLiteral("ui.sendCompose")) {
+        if (!m_app->sendOpenCompose(QStringLiteral("agent")))
+            return fail(409, QStringLiteral("没有打开的写邮件窗口"));
+        return ok(QJsonObject{{QStringLiteral("sent"), true}});
+    }
+    if (methodName == QStringLiteral("ui.dismiss")) {
+        m_app->dismissOverlays();
+        return ok(QJsonObject{{QStringLiteral("dismissed"), true}});
+    }
+    if (methodName == QStringLiteral("ui.agentPanel")) {
+        m_app->setAgentPanelVisible(params.value(QStringLiteral("open")).toBool(true));
+        return ok(QJsonObject{{QStringLiteral("agentPanelOpen"), m_app->agentPanelVisible()}});
+    }
+    if (methodName == QStringLiteral("ui.settings")) {
+        m_app->setSettingsVisible(params.value(QStringLiteral("open")).toBool(true));
+        return ok(QJsonObject{{QStringLiteral("settingsVisible"), m_app->settingsVisible()}});
+    }
+    if (methodName == QStringLiteral("ui.screenshot")) {
+        if (!m_window)
+            return fail(503, QStringLiteral("界面尚未就绪"));
+        QString path = params.value(QStringLiteral("path")).toString();
+        if (path.isEmpty())
+            path = runtimeDir() + QStringLiteral("/screenshot.png");
+        const QImage image = m_window->grabWindow();
+        if (image.isNull())
+            return fail(500, QStringLiteral("截图失败"));
+        if (!image.save(path))
+            return fail(500, QStringLiteral("无法保存截图: %1").arg(path));
+        return ok(QJsonObject{{QStringLiteral("path"), path},
+                              {QStringLiteral("width"), image.width()},
+                              {QStringLiteral("height"), image.height()}});
+    }
+    if (methodName == QStringLiteral("activity.list")) {
+        const int limit = params.value(QStringLiteral("limit")).toInt(50);
+        QJsonArray items;
+        int n = 0;
+        for (const QVariant &v : m_store->activities()) {
+            if (n++ >= limit)
+                break;
+            items.append(QJsonObject::fromVariantMap(v.toMap()));
+        }
+        return ok(QJsonObject{{QStringLiteral("activities"), items}});
+    }
+    if (methodName == QStringLiteral("undo")) {
+        QString label;
+        if (!m_store->undoLast(QStringLiteral("agent"), &label))
+            return fail(409, QStringLiteral("没有可撤销的操作"));
+        return ok(QJsonObject{{QStringLiteral("undone"), label}});
+    }
+
+    return fail(-32601, QStringLiteral("未知方法: %1").arg(methodName));
+}
+
+} // namespace Dearline

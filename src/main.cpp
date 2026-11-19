@@ -1,0 +1,182 @@
+#include "agent/AgentServer.h"
+#include "agent/RuntimeInfo.h"
+#include "core/AppController.h"
+#include "core/MailStore.h"
+
+#include <QCommandLineParser>
+#include <QDir>
+#include <QFile>
+#include <QFont>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickWindow>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QDebug>
+#include <functional>
+#include <memory>
+
+using namespace Dearline;
+
+namespace {
+
+void applyAppFont()
+{
+    const QStringList families = QFontDatabase::families();
+    const QStringList preferred = {
+        QStringLiteral("Noto Sans CJK SC"),
+        QStringLiteral("Source Han Sans SC"),
+        QStringLiteral("PingFang SC"),
+        QStringLiteral("Noto Sans"),
+    };
+    for (const QString &family : preferred) {
+        if (families.contains(family)) {
+            QFont font(family);
+            font.setPixelSize(14);
+            QGuiApplication::setFont(font);
+            return;
+        }
+    }
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QGuiApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("Dearline"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QCoreApplication::setOrganizationName(QStringLiteral("Dearline"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("见信"));
+    applyAppFont();
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("见信 Dearline - 原生 agent 邮件客户端"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    QCommandLineOption dataDirOpt(QStringLiteral("data-dir"), QStringLiteral("数据目录"), QStringLiteral("dir"));
+    QCommandLineOption qmlOpt(QStringLiteral("qml-dir"), QStringLiteral("从目录加载 QML（开发用）"), QStringLiteral("dir"));
+    QCommandLineOption sizeOpt(QStringLiteral("size"), QStringLiteral("窗口尺寸 WxH"), QStringLiteral("size"));
+    QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("渲染一帧并保存为 PNG 后退出"), QStringLiteral("path"));
+    QCommandLineOption delayOpt(QStringLiteral("screenshot-delay"), QStringLiteral("截图延迟（毫秒）"), QStringLiteral("ms"), QStringLiteral("700"));
+    QCommandLineOption socketOpt(QStringLiteral("socket"), QStringLiteral("agent socket 路径"), QStringLiteral("path"));
+    QCommandLineOption noAgentOpt(QStringLiteral("no-agent"), QStringLiteral("不启动 agent 服务"));
+    QCommandLineOption resetOpt(QStringLiteral("reset"), QStringLiteral("清空本地邮件数据后启动"));
+    QCommandLineOption stateOpt(QStringLiteral("dump-state"), QStringLiteral("将界面状态写入 JSON"), QStringLiteral("path"));
+    QCommandLineOption uiStateOpt(QStringLiteral("state"), QStringLiteral("启动后打开的界面状态（compose/settings/agent/reply/search）"), QStringLiteral("name"));
+    parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, stateOpt, uiStateOpt});
+    parser.process(app);
+
+    const bool screenshotMode = parser.isSet(shotOpt);
+    QString dataDir = parser.isSet(dataDirOpt)
+        ? parser.value(dataDirOpt)
+        : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dataDir.isEmpty())
+        dataDir = QDir::current().absoluteFilePath(QStringLiteral("data"));
+
+    if (parser.isSet(resetOpt)) {
+        QFile::remove(dataDir + QStringLiteral("/mail.db"));
+        QFile::remove(dataDir + QStringLiteral("/mail.db-wal"));
+        QFile::remove(dataDir + QStringLiteral("/mail.db-shm"));
+    }
+
+    MailStore store;
+    QString error;
+    if (!store.open(dataDir, &error)) {
+        qCritical().noquote() << QStringLiteral("无法打开邮箱数据: %1").arg(error);
+        return 1;
+    }
+
+    AppController controller(&store);
+    AgentServer agent(&store, &controller);
+    if (!parser.isSet(noAgentOpt)) {
+        const QString socketPath = parser.isSet(socketOpt) ? parser.value(socketOpt) : defaultSocketPath();
+        QString agentError;
+        if (!agent.listen(socketPath, &agentError))
+            qWarning().noquote() << QStringLiteral("agent 服务启动失败: %1").arg(agentError);
+        else
+            qInfo().noquote() << QStringLiteral("agent socket: %1").arg(socketPath);
+    }
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("store"), &store);
+    engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("agentServer"), &agent);
+    engine.rootContext()->setContextProperty(QStringLiteral("appVersion"), QCoreApplication::applicationVersion());
+    engine.rootContext()->setContextProperty(QStringLiteral("headless"), screenshotMode);
+    engine.rootContext()->setContextProperty(QStringLiteral("startupState"), parser.value(uiStateOpt));
+
+    QUrl url(QStringLiteral("qrc:/qml/Main.qml"));
+    if (parser.isSet(qmlOpt)) {
+        const QString dir = parser.value(qmlOpt);
+        url = QUrl::fromLocalFile(QDir(dir).absoluteFilePath(QStringLiteral("Main.qml")));
+    }
+    engine.load(url);
+    if (engine.rootObjects().isEmpty()) {
+        qCritical() << "QML 加载失败";
+        return 2;
+    }
+
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    if (!window) {
+        qCritical() << "根对象不是 Window";
+        return 2;
+    }
+    agent.setWindow(window);
+
+    if (parser.isSet(sizeOpt)) {
+        const QStringList wh = parser.value(sizeOpt).split(QLatin1Char('x'));
+        if (wh.size() == 2) {
+            window->setWidth(wh.at(0).toInt());
+            window->setHeight(wh.at(1).toInt());
+        }
+    }
+
+    if (parser.isSet(stateOpt) && screenshotMode) {
+        const QString path = parser.value(stateOpt);
+        QTimer::singleShot(300, &app, [&controller, &store, path]() {
+            QJsonObject state;
+            state.insert(QStringLiteral("folder"), store.folder());
+            state.insert(QStringLiteral("selectedId"), controller.selectedId());
+            state.insert(QStringLiteral("inboxUnread"), store.inboxUnread());
+            state.insert(QStringLiteral("count"), store.model()->count());
+            state.insert(QStringLiteral("socket"), QString());
+            QFile file(path);
+            if (file.open(QIODevice::WriteOnly))
+                file.write(QJsonDocument(state).toJson(QJsonDocument::Indented));
+        });
+    }
+
+    if (screenshotMode) {
+        const QString path = parser.value(shotOpt);
+        const int delay = parser.value(delayOpt).toInt();
+        auto grab = std::make_shared<std::function<void(int)>>();
+        *grab = [window, path, grab](int attempt) {
+            const QImage image = window->grabWindow();
+            if (image.isNull() || image.width() == 0) {
+                if (attempt < 5) {
+                    QTimer::singleShot(150, [grab, attempt]() { (*grab)(attempt + 1); });
+                    return;
+                }
+                qWarning() << "截图失败";
+                QCoreApplication::exit(3);
+                return;
+            }
+            if (!image.save(path)) {
+                qWarning() << "无法保存截图" << path;
+                QCoreApplication::exit(4);
+                return;
+            }
+            qInfo().noquote() << QStringLiteral("截图已保存 %1 (%2x%3)").arg(path).arg(image.width()).arg(image.height());
+            QCoreApplication::quit();
+        };
+        QTimer::singleShot(delay, &app, [grab]() { (*grab)(0); });
+    }
+
+    return app.exec();
+}

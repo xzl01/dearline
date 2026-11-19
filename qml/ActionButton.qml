@@ -1,0 +1,60 @@
+import QtQuick
+
+Item {
+    id: root
+
+    property var theme
+    property string icon: "archive"
+    property string text: ""
+    property string trailingIcon: ""
+    property bool enabled: true
+    signal clicked()
+
+    implicitWidth: content.implicitWidth + 18
+    implicitHeight: 40
+
+    Rectangle {
+        anchors.fill: parent
+        radius: 9
+        color: mouse.containsMouse && root.enabled ? (root.theme ? "#E9EFFA" : "#E9EFFA") : "transparent"
+    }
+
+    Row {
+        id: content
+        anchors.centerIn: parent
+        spacing: 8
+
+        Icon {
+            id: iconItem
+            name: root.icon
+            size: 20
+            color: root.enabled ? (root.theme ? root.theme.textSecondary : "#5A6270") : "#C3C9D4"
+            anchors.verticalCenter: parent.verticalCenter
+            strokeWidth: 1.7
+        }
+        Text {
+            text: root.text
+            font.family: root.theme ? root.theme.fontFamily : "Noto Sans CJK SC"
+            font.pixelSize: 16
+            font.weight: Font.Medium
+            color: root.enabled ? (root.theme ? root.theme.text : "#0B0F17") : "#C3C9D4"
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Icon {
+            visible: root.trailingIcon !== ""
+            name: root.trailingIcon
+            size: 14
+            color: root.theme ? root.theme.textMuted : "#8A93A2"
+            anchors.verticalCenter: parent.verticalCenter
+            strokeWidth: 1.8
+        }
+    }
+
+    MouseArea {
+        id: mouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: if (root.enabled) root.clicked()
+    }
+}

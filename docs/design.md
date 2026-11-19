@@ -1,0 +1,81 @@
+# 设计还原说明
+
+设计基准：**1750 × 899**（参考图：[design-reference.jpg](design-reference.jpg)）。实现截图：[screenshots/main.png](screenshots/main.png)。
+
+## 布局
+
+| 区域 | 尺寸 |
+| --- | --- |
+| 顶栏 | 高 70，横跨全宽（搜索框 790×48，居中偏右 80） |
+| 侧边栏 | 宽 270；内容左右边距 20；文件夹行高 53 |
+| 邮件列表 | 宽 460；列表头高 68；行高 112；首行从 y=148 开始 |
+| 阅读区 | 宽度自适应（1750 时为 1020）；工具栏高 70；内容左边距 30 |
+| 写邮件按钮 | 234×62，圆角 12 |
+| 阅读器头像 | 56；列表头像 44 |
+| 附件卡 | 445×86，圆角 10 |
+| 回复 / 转发 | 142×55 / 122×55 |
+
+关键纵向锚点（1750×899）：列表首行 148；阅读器主题 ink 172–204；发件人区 243–290；分隔线 320；正文首行 348；附件卡 572；操作按钮 706。
+
+## 颜色
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `windowBg` | `#F1F4FD` | 窗口/顶栏底色 |
+| `topBar` | `#F0F4FE` | 顶栏 |
+| `sidebarBg` | `#EAF1FB`（顶部略亮 `#EDF3FE`） | 侧边栏 |
+| `surface` | `#FDFDFF` | 列表 / 阅读区 |
+| `brand` | `#1552E8` | 主色、选中态、写邮件按钮 |
+| `listSelected` | `#E6EEFC` | 列表选中行 |
+| `sidebarSelected` | `#DCE8FB` | 侧边栏选中项 |
+| `brandSoft` | `#E4EDFF` | 标签 chip 背景 |
+| `brandText` | `#2D6BFF` | 标签文字、链接 |
+| `text` | `#0B0F17` | 主文字 |
+| `textSecondary` | `#5A6270` | 次级文字、日期 |
+| `textMuted` | `#8A93A2` | 预览、弱提示 |
+| `line` | `#ECEFF4` | 分隔线 |
+| `avatarBg` | `#E2E9F6` | 头像底色 |
+| `dark` | `#1B1F27` | Toast |
+
+渐变：侧边栏 `#EDF3FE → #EAF1FB → #E8F0FA`；写邮件按钮 `#2A63F2 → #114BDD`。
+
+## 字体
+
+系统字体：**Noto Sans CJK SC**（Linux 构建机）；macOS 回退 PingFang SC。
+
+| 角色 | 字号 | 字重 |
+| --- | --- | --- |
+| 阅读器主题 | 35 | Bold |
+| 正文 | 20 | Medium |
+| 阅读器发件人 | 20 | DemiBold |
+| 列表发件人 / 主题 | 18 | Medium / DemiBold |
+| 列表标题 | 23 | Bold |
+| 侧边栏项目 / 团队邮箱 | 17 / 18 | Medium |
+| 标签页 | 18 | Medium |
+| 时间 / 日期 | 14 / 15 | Normal |
+| 列表预览 | 14 | Normal |
+| 工具栏 | 16 | Medium |
+
+正文行高系数约 `0.95`（QML `lineHeight`），得到设计中的段间 ~56px 间距。
+
+## 图标
+
+全部为线性图标，24×24 网格、1.7px 描边、圆角端点，使用 `Icon.qml` + `IconPaths.js`（QML Shapes `PathSvg`），不依赖 QtSvg。Lucide 图标集（ISC）经过裁改，见 `NOTICE`。
+
+## 视觉验收流程
+
+1. 构建机离屏渲染：`scripts/dev-render.sh /tmp/ui.png`。
+2. 取回本地，与 `docs/design-reference.jpg` 用像素方法比较：
+   - 文字行带（每行 ink 的 y 范围）；
+   - 列表选中行 / 头像 / 附件卡 / 按钮边界；
+   - 关键点颜色。
+3. 只在数值对齐后再目检，避免“看起来差不多”。
+
+最小验收命令（本地，Pillow 环境）：
+
+```python
+from PIL import Image
+ref = Image.open("docs/design-reference.jpg").convert("RGB")
+cur = Image.open("/tmp/ui.png").convert("RGB")
+# 扫描某列/某行，比较文字 ink 行带与分隔线位置
+```

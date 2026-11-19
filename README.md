@@ -1,0 +1,137 @@
+# 见信 Dearline
+
+一个用 **Qt 6 / QML** 实现的桌面邮件客户端，按设计稿还原三栏邮件界面；同时内置 **本地 Agent 接口**，让 Agent（以及脚本、MCP 客户端）可以读取和管理邮件、驱动界面，并且所有修改都可撤销。
+
+![主界面](docs/screenshots/main.png)
+
+## 特性
+
+- **三栏邮件界面**：侧边栏（文件夹 / 标签 / 写邮件）、邮件列表（全部 / 未读）、阅读器（归档、标为未读、移动、删除、星标、回复、转发、附件）。
+- **真实交互**：文件夹切换、未读筛选、全局搜索、写邮件 / 草稿、回复 / 转发、归档 / 删除 / 移动、撤销、通知提示、键盘快捷键。
+- **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件）。
+- **Agent 原生支持**：
+  - 本地 JSON-RPC 2.0（Unix socket），带能力发现（`system.capabilities`）；
+  - `dearline-cli` 命令行；
+  - `dearline-mcp` MCP stdio server；
+  - `ui.*` 方法可以把界面切到某封邮件、执行搜索、打开写邮件窗口、截图，甚至直接发信；
+  - Agent 的操作实时出现在界面，附带「撤销」，并写入 Agent 活动面板。
+- **可测试**：Qt Test 覆盖存储层与 Agent API；离屏渲染脚本可重复产出截图做视觉回归。
+
+## 构建与运行（dev233）
+
+源码在本地工作区，构建机为 `dev233`（Arch Linux，Qt 6.12，Ninja，SQLite 驱动齐全）。
+
+```bash
+# 1) 从本工作区同步到 dev233（在工作区根目录执行）
+rsync -az --delete --exclude build --exclude .git --exclude .design ./ dev233:projects/dearline/
+
+# 2) 在 dev233 上配置与编译
+ssh dev233
+cd ~/projects/dearline
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j20
+
+# 3) 运行
+./build/dearline
+```
+
+数据目录默认是 `~/.local/share/Dearline`；可用 `--data-dir` 指定，或用 `--reset` 清空后重新生成演示邮箱。
+
+```bash
+./build/dearline --data-dir /tmp/dd --reset
+```
+
+### 无显示器环境（dev233 默认）
+
+dev233 上没有桌面会话时，使用离屏平台渲染截图：
+
+```bash
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  ./build/dearline --data-dir /tmp/dd --qml-dir qml \
+  --size 1750x899 --screenshot /tmp/dearline.png --no-agent
+```
+
+或使用脚本（会自动编译）：
+
+```bash
+scripts/dev-render.sh /tmp/dearline.png          # 主界面
+scripts/dev-render.sh /tmp/compose.png compose   # 写邮件
+scripts/dev-render.sh /tmp/agent.png agent       # Agent 面板
+```
+
+### 测试
+
+```bash
+ctest --test-dir build --output-on-failure
+# 或
+./build/tst_core
+```
+
+## Agent 快速开始
+
+启动应用后（默认会监听 `$XDG_RUNTIME_DIR/dearline/agent.sock`）：
+
+```bash
+./build/dearline-cli status          # 能力列表与连接信息
+./build/dearline-cli folders         # 文件夹与计数
+./build/dearline-cli list --unread   # 未读邮件
+./build/dearline-cli read m-1001     # 读取一封邮件
+./build/dearline-cli select m-1002   # 界面上打开它
+./build/dearline-cli archive m-1002  # 归档
+./build/dearline-cli undo            # 撤销
+./build/dearline-cli activity        # 最近操作
+./build/dearline-cli rpc ui.screenshot '{"path":"/tmp/ui.png"}'  # 截屏
+```
+
+统一加 `--json` 获得原始 JSON。协议、全部方法与 MCP 配置见 [docs/agent-api.md](docs/agent-api.md)。
+
+MCP（stdio）配置示例：
+
+```json
+{
+  "mcpServers": {
+    "dearline": { "command": "dearline-mcp" }
+  }
+}
+```
+
+## 键盘快捷键
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `⌘/Ctrl + K` 或 `/` | 聚焦搜索 |
+| `c` | 写邮件 |
+| `j` / `k` | 下一封 / 上一封 |
+| `e` | 归档当前邮件 |
+| `Delete` | 删除当前邮件 |
+| `s` | 加/取消星标 |
+| `r` / `f` | 回复 / 转发 |
+| `⌘/Ctrl + Shift + A` | Agent 活动面板 |
+| `Esc` | 清空搜索 / 关闭浮层 |
+
+## 目录结构
+
+```
+src/
+  core/      MailStore（SQLite + 内存模型 + 撤销 + 活动日志）、MailListModel、AppController
+  agent/     AgentServer（JSON-RPC）、AgentClient、RuntimeInfo
+  cli/       dearline-cli
+  mcp/       dearline-mcp（MCP stdio）
+  main.cpp   Qt Quick 应用入口（含离屏截图模式）
+qml/         Theme、三栏界面、写邮件、设置、Agent 面板、图标（QML Shapes）
+tests/       tst_core（Qt Test）
+docs/        设计说明、Agent 协议、截图
+scripts/     离屏渲染 / Agent 演示脚本
+```
+
+## 设计还原
+
+设计稿基准为 1750×899。颜色、字号、间距与三栏宽度记录在 [docs/design.md](docs/design.md)；`docs/screenshots/main.png` 为当前实现截图。
+
+![Agent 面板](docs/screenshots/agent-panel.png)
+
+## 已知限制
+
+- 演示版使用本地邮箱，不包含 IMAP/SMTP；数据模型与 API 已为接入真实邮箱预留。
+- 附件只保存元数据，不下载/预览文件内容。
+- Agent 活动日志在应用会话内保存（撤销栈同样），重启后清空。

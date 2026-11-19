@@ -1,0 +1,419 @@
+import QtQuick
+import QtQuick.Controls
+
+Item {
+    id: root
+
+    property var theme
+    property bool shown: false
+    visible: shown
+    z: 210
+
+    function copy(text, message) {
+        app.copyToClipboard(text)
+        app.showToast(message, false)
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#0B0F1750"
+        MouseArea { anchors.fill: parent }
+    }
+
+    Rectangle {
+        id: card
+        width: 700
+        height: 800
+        anchors.centerIn: parent
+        radius: 16
+        color: "#FFFFFF"
+        border.width: 1
+        border.color: "#E3E7EF"
+
+        Text {
+            x: 32
+            y: 26
+            text: "设置"
+            color: root.theme.text
+            font.family: root.theme.fontFamily
+            font.pixelSize: 20
+            font.weight: Font.Bold
+        }
+
+        Item {
+            anchors.right: parent.right
+            anchors.rightMargin: 22
+            y: 20
+            width: 34
+            height: 34
+
+            Icon {
+                anchors.centerIn: parent
+                name: "x"
+                size: 17
+                color: "#6B7383"
+                strokeWidth: 1.8
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: app.setSettingsVisible(false)
+            }
+        }
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.topMargin: 70
+            width: parent.width
+            height: 1
+            color: "#EFF1F5"
+        }
+
+        Flickable {
+            anchors.top: parent.top
+            anchors.topMargin: 84
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 48
+            anchors.leftMargin: 32
+            anchors.rightMargin: 32
+            clip: true
+            contentHeight: body.height + 24
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                width: 6
+                contentItem: Rectangle {
+                    implicitWidth: 6
+                    radius: 3
+                    color: "#D5DBE5"
+                    opacity: parent.pressed ? 0.9 : 0.6
+                }
+            }
+
+            Column {
+                id: body
+                width: parent.width
+                spacing: 0
+
+                Text {
+                    text: "账号"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Item {
+                    width: parent.width
+                    height: 74
+
+                    Avatar {
+                        y: 12
+                        theme: root.theme
+                        text: "我"
+                        diameter: 46
+                    }
+
+                    Text {
+                        x: 60
+                        y: 14
+                        text: "我 · 团队邮箱"
+                        color: root.theme.text
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 15
+                        font.weight: Font.Medium
+                    }
+
+                    Text {
+                        x: 60
+                        y: 38
+                        text: "me@dearline.app"
+                        color: root.theme.textMuted
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 13
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: "#F0F2F6"
+                }
+
+                Item {
+                    width: parent.width
+                    height: 56
+
+                    Text {
+                        y: 18
+                        text: "存储空间"
+                        color: root.theme.textSecondary
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 13
+                    }
+
+                    Rectangle {
+                        x: 92
+                        y: 17
+                        width: 380
+                        height: 8
+                        radius: 4
+                        color: "#EEF1F6"
+
+                        Rectangle {
+                            width: parent.width * 0.82
+                            height: parent.height
+                            radius: 4
+                            color: root.theme.brand
+                        }
+                    }
+
+                    Text {
+                        x: 486
+                        y: 12
+                        text: "已使用 82%"
+                        color: root.theme.textMuted
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                    }
+                }
+
+                Item { width: 1; height: 18 }
+
+                Text {
+                    text: "Agent 接入"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Item { width: 1; height: 8 }
+
+                Text {
+                    width: parent.width
+                    text: "见信内置本地 JSON-RPC 接口，Agent 与界面共用同一套操作与撤销栈。任何 agent 的修改都会实时出现在界面上。"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    wrapMode: Text.Wrap
+                }
+
+                Item { width: 1; height: 22 }
+
+                Text {
+                    text: "Socket"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 38
+                    radius: 8
+                    color: "#F7F9FD"
+                    border.width: 1
+                    border.color: "#E8EDF6"
+
+                    Text {
+                        x: 12
+                        width: parent.width - 80
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: agentServer.socketPath
+                        color: "#334155"
+                        font.family: "DejaVu Sans Mono"
+                        font.pixelSize: 12
+                        elide: Text.ElideMiddle
+                    }
+
+                    Rectangle {
+                        x: parent.width - 66
+                        y: 6
+                        width: 56
+                        height: 26
+                        radius: 6
+                        color: socketCopy.containsMouse ? "#E9EFFA" : "#FFFFFF"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "复制"
+                            color: root.theme.brandText
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+
+                        MouseArea {
+                            id: socketCopy
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.copy(agentServer.socketPath, "已复制 socket 路径")
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 16 }
+
+                Text {
+                    text: "命令行"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 108
+                    radius: 8
+                    color: "#0F172A"
+
+                    Text {
+                        x: 14
+                        y: 12
+                        text: "dearline-cli list --folder inbox\n"
+                              + "dearline-cli read m-1001 --json\n"
+                              + "dearline-cli archive m-1014"
+                        color: "#D7E2F5"
+                        font.family: "DejaVu Sans Mono"
+                        font.pixelSize: 12
+                        lineHeight: 1.5
+                    }
+
+                    Rectangle {
+                        x: parent.width - 66
+                        y: 8
+                        width: 56
+                        height: 24
+                        radius: 6
+                        color: cliCopy.containsMouse ? "#24324A" : "#1B2740"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "复制"
+                            color: "#9DBBFF"
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+
+                        MouseArea {
+                            id: cliCopy
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.copy("dearline-cli list --folder inbox\ndearline-cli read m-1001 --json\ndearline-cli archive m-1014", "已复制命令")
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 16 }
+
+                Text {
+                    text: "MCP（stdio）"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 92
+                    radius: 8
+                    color: "#F7F9FD"
+                    border.width: 1
+                    border.color: "#E8EDF6"
+
+                    Text {
+                        x: 12
+                        y: 10
+                        text: "{\n  \"mcpServers\": {\n    \"dearline\": { \"command\": \"dearline-mcp\" }\n  }\n}"
+                        color: "#334155"
+                        font.family: "DejaVu Sans Mono"
+                        font.pixelSize: 11
+                    }
+
+                    Rectangle {
+                        x: parent.width - 66
+                        y: 8
+                        width: 56
+                        height: 24
+                        radius: 6
+                        color: mcpCopy.containsMouse ? "#E9EFFA" : "#FFFFFF"
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "复制"
+                            color: root.theme.brandText
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+
+                        MouseArea {
+                            id: mcpCopy
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.copy("{\"mcpServers\":{\"dearline\":{\"command\":\"dearline-mcp\"}}}", "已复制 MCP 配置")
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 20 }
+
+                Rectangle {
+                    width: 176
+                    height: 42
+                    radius: 9
+                    color: openAgent.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "查看 Agent 活动"
+                        color: "white"
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 14
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        id: openAgent
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            app.setSettingsVisible(false)
+                            app.setAgentPanelVisible(true)
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 20 }
+            }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.leftMargin: 32
+            anchors.right: parent.right
+            anchors.rightMargin: 32
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 44
+            height: 1
+            color: "#F0F2F6"
+        }
+
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: 32
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 18
+            text: "见信 Dearline " + appVersion + " · 基于 Qt 6 / QML · 本地优先"
+            color: root.theme.textMuted
+            font.family: root.theme.fontFamily
+            font.pixelSize: 12
+        }
+    }
+}

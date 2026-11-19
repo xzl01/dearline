@@ -1,0 +1,122 @@
+#pragma once
+
+#include "core/MailStore.h"
+
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+namespace Dearline {
+
+class AppController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(Dearline::MailStore *store READ store CONSTANT)
+    Q_PROPERTY(QVariantMap selectedMail READ selectedMail NOTIFY selectedChanged)
+    Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectedChanged)
+    Q_PROPERTY(QString toastText READ toastText NOTIFY toastChanged)
+    Q_PROPERTY(bool toastVisible READ toastVisible NOTIFY toastChanged)
+    Q_PROPERTY(bool toastUndoable READ toastUndoable NOTIFY toastChanged)
+    Q_PROPERTY(QVariantList activities READ activities NOTIFY activitiesChanged)
+    Q_PROPERTY(int agentClients READ agentClients NOTIFY agentClientsChanged)
+    Q_PROPERTY(bool agentPanelVisible READ agentPanelVisible NOTIFY agentPanelVisibleChanged)
+    Q_PROPERTY(bool composeVisible READ composeVisible NOTIFY composeChanged)
+    Q_PROPERTY(bool settingsVisible READ settingsVisible NOTIFY settingsVisibleChanged)
+    Q_PROPERTY(QVariantMap composeData READ composeData NOTIFY composeChanged)
+    Q_PROPERTY(QString folder READ folder NOTIFY filterStateChanged)
+    Q_PROPERTY(bool unreadOnly READ unreadOnly NOTIFY filterStateChanged)
+    Q_PROPERTY(QString query READ query NOTIFY filterStateChanged)
+    Q_PROPERTY(QString listTitle READ listTitle NOTIFY filterStateChanged)
+
+public:
+    explicit AppController(MailStore *store, QObject *parent = nullptr);
+
+    MailStore *store() const { return m_store; }
+    QVariantMap selectedMail() const { return m_selected; }
+    QString selectedId() const { return m_selectedId; }
+    bool hasSelection() const { return !m_selectedId.isEmpty(); }
+    QString toastText() const { return m_toastText; }
+    bool toastVisible() const { return m_toastVisible; }
+    bool toastUndoable() const { return m_toastUndoable; }
+    QVariantList activities() const { return m_store->activities(); }
+    int agentClients() const { return m_agentClients; }
+    bool agentPanelVisible() const { return m_agentPanelVisible; }
+    bool composeVisible() const { return m_composeVisible; }
+    bool settingsVisible() const { return m_settingsVisible; }
+    QVariantMap composeData() const { return m_composeData; }
+    QString folder() const { return m_store->folder(); }
+    bool unreadOnly() const { return m_store->unreadOnly(); }
+    QString query() const { return m_store->query(); }
+    QString listTitle() const { return m_store->listTitle(); }
+
+    void setAgentClients(int count);
+    void setAgentPanelVisible(bool visible);
+
+public slots:
+    void selectMail(const QString &id);
+    void clearSelection();
+    void selectRelative(int delta);
+    void setFolder(const QString &folder);
+    void setUnreadOnly(bool unreadOnly);
+    void setQuery(const QString &query);
+    void archiveSelected();
+    void trashSelected();
+    void toggleStarSelected();
+    void markUnreadSelected();
+    void moveSelected(const QString &folder);
+    void replySelected();
+    void replyAllSelected();
+    void forwardSelected();
+    void openCompose(const QString &mode = QStringLiteral("new"), const QString &id = QString());
+    void openComposeWith(const QString &to, const QString &subject, const QString &body);
+    void closeCompose();
+    bool sendCompose(const QString &to, const QString &subject, const QString &body);
+    bool sendOpenCompose(const QString &actor = QStringLiteral("ui"));
+    QString saveDraftCompose(const QString &to, const QString &subject, const QString &body);
+    void undo();
+    void showToast(const QString &text, bool undoable = false);
+    void hideToast();
+    void toggleAgentPanel();
+    void openSettings();
+    void dismissOverlays();
+    void setSettingsVisible(bool visible);
+    void copyToClipboard(const QString &text);
+
+    // Helpers used by the agent bridge
+    bool selectMailByAgent(const QString &id);
+    void notifyAgentCall(const QString &method, bool ok);
+
+signals:
+    void selectedChanged();
+    void toastChanged();
+    void activitiesChanged();
+    void agentClientsChanged();
+    void agentPanelVisibleChanged();
+    void composeChanged();
+    void settingsVisibleChanged();
+    void filterStateChanged();
+    void agentCallLogged(const QString &method, bool ok);
+
+private:
+    void refreshSelected();
+    void selectNearest(int row);
+    void handleActivity(const QVariantMap &entry);
+    QStringList splitRecipients(const QString &text) const;
+
+    MailStore *m_store = nullptr;
+    QVariantMap m_selected;
+    QString m_selectedId;
+    QString m_toastText;
+    bool m_toastVisible = false;
+    bool m_toastUndoable = false;
+    QTimer m_toastTimer;
+    int m_agentClients = 0;
+    bool m_agentPanelVisible = false;
+    bool m_composeVisible = false;
+    bool m_settingsVisible = false;
+    QVariantMap m_composeData;
+};
+
+} // namespace Dearline

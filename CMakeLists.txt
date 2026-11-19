@@ -1,0 +1,57 @@
+cmake_minimum_required(VERSION 3.21)
+project(Dearline VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Network Test)
+qt_standard_project_setup(REQUIRES 6.5)
+
+file(GLOB QML_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml"
+    "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js"
+)
+
+add_library(dearline_core STATIC
+    src/core/MailTypes.h
+    src/core/MailTypes.cpp
+    src/core/MailListModel.h
+    src/core/MailListModel.cpp
+    src/core/MailStore.h
+    src/core/MailStore.cpp
+    src/core/SeedData.h
+    src/core/SeedData.cpp
+    src/core/AppController.h
+    src/core/AppController.cpp
+    src/agent/RuntimeInfo.h
+    src/agent/RuntimeInfo.cpp
+    src/agent/AgentServer.h
+    src/agent/AgentServer.cpp
+    src/agent/AgentClient.h
+    src/agent/AgentClient.cpp
+)
+target_include_directories(dearline_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(dearline_core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Sql Qt6::Network)
+
+qt_add_executable(dearline src/main.cpp)
+qt_add_resources(dearline "dearline_qml"
+    PREFIX "/qml"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+    FILES ${QML_SOURCES}
+)
+target_compile_definitions(dearline PRIVATE DEARLINE_VERSION="${PROJECT_VERSION}")
+target_link_libraries(dearline PRIVATE dearline_core Qt6::Quick Qt6::QuickControls2)
+
+qt_add_executable(dearline-cli src/cli/main.cpp)
+target_link_libraries(dearline-cli PRIVATE dearline_core)
+
+qt_add_executable(dearline-mcp src/mcp/main.cpp)
+target_link_libraries(dearline-mcp PRIVATE dearline_core)
+
+enable_testing()
+qt_add_executable(tst_core tests/tst_core.cpp)
+target_link_libraries(tst_core PRIVATE dearline_core Qt6::Test)
+add_test(NAME core COMMAND tst_core)
+
+install(TARGETS dearline dearline-cli dearline-mcp RUNTIME DESTINATION bin)

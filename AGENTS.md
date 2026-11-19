@@ -1,0 +1,100 @@
+# AGENTS.md — 给自动化协作者的说明
+
+这个仓库是一个 **Qt 6 / QML 邮件客户端**（品牌名「见信」，工程名 Dearline），带有本地 Agent 接口。构建机为 `dev233`。本文件说明如何安全地修改、验证与交付。
+
+## 先读什么
+
+1. `README.md` — 功能、构建、运行。
+2. `docs/agent-api.md` — 程序对外的 JSON-RPC / CLI / MCP 契约。
+3. `docs/design.md` — 设计 token、布局尺寸、视觉验收流程。
+
+## 铁律
+
+- **所有邮件修改必须经过 `MailStore`**（archive/trash/move/star/markRead/send/reply/forward/saveDraft/undo）。不要直接改 QML 里的数据，否则会丢失撤销、活动日志和持久化。
+- **界面状态只放在 `AppController`**（选中邮件、搜索、浮层、toast）。Agent 的 `ui.*` 方法也走这里。
+- **不要引入新的第三方依赖**。构建机只有 Qt 6.12 基础模块（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）。图标用 QML Shapes 手绘（`qml/IconPaths.js`），不要引入 SVG 依赖。
+- **中文 UI 文案**，代码注释可用中文或英文，保持简洁。
+- QML 中 **Column/Row 会忽略子项的 `y`/`x`**，用 spacer Item 或嵌套布局，不要靠坐标硬塞。
+- 不要提交 `build/`、`.design/`、本地数据目录。
+
+## 构建与运行（dev233）
+
+本地工作区（源码） → dev233（编译）：
+
+```bash
+rsync -az --delete --exclude build --exclude .git --exclude .design ./ dev233:projects/dearline/
+ssh dev233 'cd ~/projects/dearline && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build -j20'
+```
+
+启动（需要持久运行的 agent 时不要加 `--no-agent`）：
+
+```bash
+ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/dearline --data-dir /tmp/dd'
+```
+
+纯 QML 改动可以用 `--qml-dir qml` 热加载，无需重新编译：
+
+```bash
+ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/dearline --data-dir /tmp/dd --qml-dir qml'
+```
+
+## 验证清单
+
+1. `cmake --build build -j20` 无错误（QML 也会被 `rcc` 打包，语法错误会在这里暴露）。
+2. `ctest --test-dir build --output-on-failure` 全绿。
+3. `scripts/dev-render.sh /tmp/ui.png` 能生成截图且无 QML 运行时警告。
+4. Agent 链路：
+   ```bash
+   ./build/dearline-cli status
+   ./build/dearline-cli list --unread
+   ./build/dearline-cli archive m-1004 && ./build/dearline-cli undo
+   ./build/dearline-cli rpc ui.screenshot '{"path":"/tmp/ui-agent.png"}'
+   ```
+5. 视觉回归：与 `docs/design-reference.jpg` 对比（见下）。
+
+## 视觉回归
+
+设计基准为 **1750×899**。不要用“看起来差不多”下结论，按下面的方式量化：
+
+```bash
+# 生成截图
+scripts/dev-render.sh /tmp/ui.png main
+# 取回本地后，用 Python/Pillow 比较文字行带（y 范围）、边界、颜色
+```
+
+关键不变量：
+
+- 顶栏 70、侧边栏 270、列表 460，阅读区为剩余宽度；
+- 列表头 68，列表行 112，第一行从 y=148 开始；
+- 阅读器工具栏 70，正文首行 ink 约 y=348，附件卡顶部约 y=572，按钮约 y=706；
+- 字号：正文 20、主题 35、列表发件人/主题 18、预览 14、侧栏 17。
+
+改动布局后，至少检查：列表文字行带、正文行带、附件卡与按钮位置、侧边栏选中态。
+
+## Agent API 约定
+
+- 程序启动后写 `$XDG_RUNTIME_DIR/dearline/agent.json`（socket / pid / dataDir）。
+- 先调 `system.capabilities` 拿到方法、参数和示例，再操作。
+- `ui.select` 只展示邮件，**不**标记已读；需要已读请调 `mail.markRead`。
+- 所有写操作都会记录活动（actor=`agent`），并可通过 `undo` 撤销最近一次。
+- `ui.screenshot` 可以把当前窗口写成 PNG，适合做界面自查（不要把它当唯一验收手段）。
+
+## 目录速查
+
+| 路径 | 作用 |
+| --- | --- |
+| `src/core/MailStore.*` | 数据、SQLite、过滤、撤销、活动 |
+| `src/core/AppController.*` | 选中、搜索、浮层、toast、Agent 的 ui.* |
+| `src/agent/AgentServer.*` | JSON-RPC 分发、socket、事件广播 |
+| `src/agent/AgentClient.*` | CLI/MCP 的客户端 |
+| `src/cli/main.cpp` | `dearline-cli` |
+| `src/mcp/main.cpp` | MCP stdio server |
+| `qml/Main.qml` | 窗口、快捷键、浮层装配 |
+| `qml/MailReader.qml` | 阅读区（工具栏 / 头部 / 正文 / 附件 / 按钮） |
+| `qml/Theme.qml` | 颜色与尺寸 token |
+
+## 提交前
+
+- 不要提交生成物；截图放 `docs/screenshots/` 时才提交。
+- 更新 `docs/agent-api.md` 当方法有变更；更新 `README.md` 当使用方式有变更。
+- 保持 `--no-agent` 截图干净：主界面截图里不应出现 Agent 状态浮标。

@@ -1,0 +1,122 @@
+import QtQuick
+
+Item {
+    id: root
+
+    property var theme
+    property string mailId: ""
+    property string avatarText: ""
+    property string sender: ""
+    property string subject: ""
+    property string preview: ""
+    property string time: ""
+    property bool unread: false
+    property bool starred: false
+    property bool hasAttachment: false
+    property bool selected: false
+    signal clicked()
+
+    height: 112
+
+    Rectangle {
+        anchors.fill: parent
+        color: root.selected ? root.theme.listSelected
+                             : (mouse.containsMouse ? root.theme.rowHover : "transparent")
+        Behavior on color { ColorAnimation { duration: 100 } }
+    }
+
+    Rectangle {
+        visible: root.selected
+        x: 0
+        y: 0
+        width: 4
+        height: parent.height
+        radius: 2
+        color: root.theme.brand
+    }
+
+    Rectangle {
+        visible: root.unread
+        x: 25
+        y: 32
+        width: 8
+        height: 8
+        radius: 4
+        color: root.theme.brand
+    }
+
+    Avatar {
+        x: 33
+        y: 34
+        theme: root.theme
+        text: root.avatarText
+        diameter: 44
+    }
+
+    Text {
+        id: senderText
+        x: 95
+        y: 13
+        width: parent.width - 95 - 74
+        text: root.sender
+        color: root.theme.text
+        font.family: root.theme.fontFamily
+        font.pixelSize: 18
+        font.weight: root.unread ? Font.Bold : Font.Medium
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+
+    Text {
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        y: 15
+        text: root.time
+        color: root.theme.textMuted
+        font.family: root.theme.fontFamily
+        font.pixelSize: 14
+    }
+
+    Text {
+        x: 95
+        y: 41
+        width: parent.width - 95 - 22
+        text: root.subject
+        color: root.theme.text
+        font.family: root.theme.fontFamily
+        font.pixelSize: 18
+        font.weight: Font.DemiBold
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+
+    Text {
+        x: 95
+        y: 71
+        width: parent.width - 95 - 24
+        text: root.preview
+        color: "#6C7481"
+        font.family: root.theme.fontFamily
+        font.pixelSize: 14
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.leftMargin: 20
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        anchors.bottom: parent.bottom
+        height: 1
+        color: "#F0F2F6"
+    }
+
+    MouseArea {
+        id: mouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.clicked()
+    }
+}

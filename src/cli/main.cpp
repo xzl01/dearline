@@ -1,0 +1,413 @@
+#include "agent/AgentClient.h"
+
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocalSocket>
+#include <QTextStream>
+#include <cstdio>
+
+using namespace Dearline;
+
+namespace {
+
+QTextStream out(stdout);
+QTextStream err(stderr);
+
+QString readBody(const QCommandLineParser &parser, const QCommandLineOption &bodyOpt,
+                 const QCommandLineOption &fileOpt)
+{
+    if (parser.isSet(bodyOpt))
+        return parser.value(bodyOpt);
+    if (parser.isSet(fileOpt)) {
+        QFile file(parser.value(fileOpt));
+        if (file.open(QIODevice::ReadOnly))
+            return QString::fromUtf8(file.readAll());
+        err << "无法读取文件: " << parser.value(fileOpt) << Qt::endl;
+    }
+    QTextStream in(stdin);
+    return in.readAll();
+}
+
+void printJson(const QJsonObject &obj)
+{
+    out << QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Indented)) << Qt::endl;
+}
+
+QStringList argsFrom(const QJsonObject &obj, const QString &key)
+{
+    QStringList out;
+    if (obj.value(key).isArray()) {
+        for (const QJsonValue &v : obj.value(key).toArray())
+            out << v.toString();
+    }
+    return out;
+}
+
+void printMailRow(const QJsonObject &mail)
+{
+    const QString flags = QStringLiteral("%1%2%3")
+                              .arg(mail.value(QStringLiteral("unread")).toBool() ? QStringLiteral("●") : QStringLiteral(" "),
+                                   mail.value(QStringLiteral("starred")).toBool() ? QStringLiteral("★") : QStringLiteral(" "),
+                                   mail.value(QStringLiteral("hasAttachment")).toBool() ? QStringLiteral("📎") : QStringLiteral(" "));
+    out << mail.value(QStringLiteral("id")).toString().leftJustified(14)
+        << mail.value(QStringLiteral("fromName")).toString().leftJustified(12)
+        << mail.value(QStringLiteral("subject")).toString().leftJustified(40)
+        << mail.value(QStringLiteral("time")).toString().leftJustified(8)
+        << flags << Qt::endl;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("dearline-cli"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("见信 Dearline - agent 命令行接口"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral(
+        "status | caps | folders | list | search | read | send | reply | forward | archive | trash | "
+        "delete | star | unstar | mark-read | mark-unread | move | label | unlabel | select | "
+        "ui-folder | ui-search | compose | activity | undo | watch | rpc"));
+    parser.addPositionalArgument(QStringLiteral("args"), QStringLiteral("命令参数"), QStringLiteral("[args...]"));
+
+    QCommandLineOption jsonOpt(QStringLiteral("json"), QStringLiteral("输出原始 JSON"));
+    QCommandLineOption socketOpt(QStringLiteral("socket"), QStringLiteral("agent socket 路径"), QStringLiteral("path"));
+    QCommandLineOption folderOpt(QStringLiteral("folder"), QStringLiteral("文件夹"), QStringLiteral("folder"), QStringLiteral("inbox"));
+    QCommandLineOption unreadOpt(QStringLiteral("unread"), QStringLiteral("只看未读"));
+    QCommandLineOption queryOpt(QStringLiteral("query"), QStringLiteral("关键词"), QStringLiteral("query"));
+    QCommandLineOption limitOpt(QStringLiteral("limit"), QStringLiteral("条数上限"), QStringLiteral("n"), QStringLiteral("50"));
+    QCommandLineOption toOpt(QStringLiteral("to"), QStringLiteral("收件人（逗号分隔）"), QStringLiteral("emails"));
+    QCommandLineOption subjectOpt(QStringLiteral("subject"), QStringLiteral("主题"), QStringLiteral("text"));
+    QCommandLineOption bodyOpt(QStringLiteral("body"), QStringLiteral("正文（省略则从 stdin 读取）"), QStringLiteral("text"));
+    QCommandLineOption fileOpt(QStringLiteral("file"), QStringLiteral("从文件读取正文"), QStringLiteral("path"));
+    QCommandLineOption allOpt(QStringLiteral("all"), QStringLiteral("回复全部"));
+    QCommandLineOption limitActivityOpt(QStringLiteral("count"), QStringLiteral("活动条数"), QStringLiteral("n"), QStringLiteral("20"));
+    parser.addOptions({jsonOpt, socketOpt, folderOpt, unreadOpt, queryOpt, limitOpt, toOpt, subjectOpt,
+                       bodyOpt, fileOpt, allOpt, limitActivityOpt});
+
+    parser.process(app);
+    const QStringList pos = parser.positionalArguments();
+    if (pos.isEmpty()) {
+        parser.showHelp(0);
+    }
+
+    const QString command = pos.first();
+    const QStringList rest = pos.mid(1);
+    const bool json = parser.isSet(jsonOpt);
+
+    AgentClient client;
+    QString connectError;
+    const QString socketPath = parser.isSet(socketOpt) ? parser.value(socketOpt) : AgentClient::discoverSocket();
+    if (!client.connectToServer(socketPath, &connectError)) {
+        err << connectError << Qt::endl;
+        return 1;
+    }
+
+    auto request = [&](const QString &method, const QJsonObject &params = QJsonObject()) {
+        QString error;
+        const QJsonObject result = client.call(method, params, &error);
+        if (!error.isEmpty()) {
+            if (json)
+                printJson(QJsonObject{{QStringLiteral("error"), error}});
+            else
+                err << "错误: " << error << Qt::endl;
+            return false;
+        }
+        if (json)
+            printJson(result);
+        return true;
+    };
+
+    if (command == QStringLiteral("status") || command == QStringLiteral("caps")) {
+        QString error;
+        const QJsonObject caps = client.call(QStringLiteral("system.capabilities"), {}, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json) {
+            printJson(caps);
+        } else {
+            out << caps.value(QStringLiteral("app")).toString() << " "
+                << caps.value(QStringLiteral("version")).toString() << Qt::endl;
+            out << "socket: " << socketPath << Qt::endl;
+            out << "接口: " << caps.value(QStringLiteral("methods")).toArray().size() << " 个" << Qt::endl;
+            for (const QJsonValue &v : caps.value(QStringLiteral("methods")).toArray()) {
+                const QJsonObject m = v.toObject();
+                out << "  " << m.value(QStringLiteral("name")).toString().leftJustified(22)
+                    << m.value(QStringLiteral("summary")).toString() << Qt::endl;
+            }
+        }
+        return 0;
+    }
+
+    if (command == QStringLiteral("folders")) {
+        QString error;
+        const QJsonObject result = client.call(QStringLiteral("folder.list"), {}, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json) {
+            printJson(result);
+        } else {
+            for (const QJsonValue &v : result.value(QStringLiteral("folders")).toArray()) {
+                const QJsonObject f = v.toObject();
+                out << f.value(QStringLiteral("id")).toString().leftJustified(22)
+                    << f.value(QStringLiteral("name")).toString().leftJustified(10)
+                    << "总数 " << f.value(QStringLiteral("count")).toInt()
+                    << " · 未读 " << f.value(QStringLiteral("badge")).toInt() << Qt::endl;
+            }
+        }
+        return 0;
+    }
+
+    if (command == QStringLiteral("list")) {
+        QJsonObject params{{QStringLiteral("folder"), parser.value(folderOpt)},
+                           {QStringLiteral("limit"), parser.value(limitOpt).toInt()}};
+        if (parser.isSet(unreadOpt))
+            params.insert(QStringLiteral("unread"), true);
+        if (parser.isSet(queryOpt))
+            params.insert(QStringLiteral("query"), parser.value(queryOpt));
+        QString error;
+        const QJsonObject result = client.call(QStringLiteral("mail.list"), params, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json) {
+            printJson(result);
+        } else {
+            const QJsonArray mails = result.value(QStringLiteral("mails")).toArray();
+            out << result.value(QStringLiteral("folder")).toString() << " · " << mails.size() << " 封" << Qt::endl;
+            for (const QJsonValue &v : mails)
+                printMailRow(v.toObject());
+        }
+        return 0;
+    }
+
+    if (command == QStringLiteral("search")) {
+        const QString query = rest.value(0);
+        QJsonObject params{{QStringLiteral("query"), query}, {QStringLiteral("limit"), parser.value(limitOpt).toInt()}};
+        QString error;
+        const QJsonObject result = client.call(QStringLiteral("mail.search"), params, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json) {
+            printJson(result);
+        } else {
+            const QJsonArray mails = result.value(QStringLiteral("mails")).toArray();
+            out << "搜索「" << query << "」 · " << mails.size() << " 封" << Qt::endl;
+            for (const QJsonValue &v : mails)
+                printMailRow(v.toObject());
+        }
+        return 0;
+    }
+
+    if (command == QStringLiteral("read")) {
+        const QString id = rest.value(0);
+        QString error;
+        const QJsonObject result = client.call(QStringLiteral("mail.get"), {{QStringLiteral("id"), id}}, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json) {
+            printJson(result);
+        } else {
+            const QJsonObject mail = result.value(QStringLiteral("mail")).toObject();
+            out << "主题: " << mail.value(QStringLiteral("subject")).toString() << Qt::endl;
+            out << "发件人: " << mail.value(QStringLiteral("fromName")).toString()
+                << " <" << mail.value(QStringLiteral("fromEmail")).toString() << ">" << Qt::endl;
+            out << "时间: " << mail.value(QStringLiteral("dateLabel")).toString() << Qt::endl;
+            out << "文件夹: " << mail.value(QStringLiteral("folder")).toString() << Qt::endl;
+            const QJsonArray atts = mail.value(QStringLiteral("attachments")).toArray();
+            if (!atts.isEmpty()) {
+                out << "附件: ";
+                QStringList names;
+                for (const QJsonValue &v : atts) {
+                    const QJsonObject a = v.toObject();
+                    names << QStringLiteral("%1 (%2)").arg(a.value(QStringLiteral("name")).toString(),
+                                                           a.value(QStringLiteral("sizeLabel")).toString());
+                }
+                out << names.join(QStringLiteral(", ")) << Qt::endl;
+            }
+            out << QString(60, QLatin1Char('-')) << Qt::endl;
+            out << mail.value(QStringLiteral("body")).toString() << Qt::endl;
+        }
+        return 0;
+    }
+
+    if (command == QStringLiteral("send")) {
+        QString body = readBody(parser, bodyOpt, fileOpt);
+        QJsonObject params{{QStringLiteral("to"), parser.value(toOpt)},
+                           {QStringLiteral("subject"), parser.value(subjectOpt)},
+                           {QStringLiteral("body"), body}};
+        return request(QStringLiteral("mail.send"), params) ? 0 : 1;
+    }
+
+    if (command == QStringLiteral("reply")) {
+        const QString id = rest.value(0);
+        QString body = readBody(parser, bodyOpt, fileOpt);
+        QJsonObject params{{QStringLiteral("id"), id},
+                           {QStringLiteral("body"), body},
+                           {QStringLiteral("all"), parser.isSet(allOpt)}};
+        return request(QStringLiteral("mail.reply"), params) ? 0 : 1;
+    }
+
+    if (command == QStringLiteral("forward")) {
+        const QString id = rest.value(0);
+        QString body = readBody(parser, bodyOpt, fileOpt);
+        QJsonObject params{{QStringLiteral("id"), id},
+                           {QStringLiteral("to"), parser.value(toOpt)},
+                           {QStringLiteral("body"), body}};
+        return request(QStringLiteral("mail.forward"), params) ? 0 : 1;
+    }
+
+    if (command == QStringLiteral("archive") || command == QStringLiteral("trash")
+        || command == QStringLiteral("delete") || command == QStringLiteral("mark-read")
+        || command == QStringLiteral("mark-unread") || command == QStringLiteral("star")
+        || command == QStringLiteral("unstar")) {
+        if (rest.isEmpty()) {
+            err << "需要至少一个邮件 id" << Qt::endl;
+            return 2;
+        }
+        QString method;
+        QJsonObject params;
+        params.insert(QStringLiteral("ids"), QJsonArray::fromStringList(rest));
+        if (command == QStringLiteral("archive"))
+            method = QStringLiteral("mail.archive");
+        else if (command == QStringLiteral("trash"))
+            method = QStringLiteral("mail.trash");
+        else if (command == QStringLiteral("delete"))
+            method = QStringLiteral("mail.delete");
+        else if (command == QStringLiteral("star")) {
+            method = QStringLiteral("mail.star");
+            params.insert(QStringLiteral("starred"), true);
+        } else if (command == QStringLiteral("unstar")) {
+            method = QStringLiteral("mail.star");
+            params.insert(QStringLiteral("starred"), false);
+        } else {
+            method = QStringLiteral("mail.markRead");
+            params.insert(QStringLiteral("read"), command == QStringLiteral("mark-read"));
+        }
+        return request(method, params) ? 0 : 1;
+    }
+
+    if (command == QStringLiteral("move")) {
+        const QString folder = rest.value(0);
+        QStringList ids = rest.mid(1);
+        if (folder.isEmpty() || ids.isEmpty()) {
+            err << "用法: move <folder> <id...>" << Qt::endl;
+            return 2;
+        }
+        return request(QStringLiteral("mail.move"),
+                       {{QStringLiteral("ids"), QJsonArray::fromStringList(ids)},
+                        {QStringLiteral("folder"), folder}}) ? 0 : 1;
+    }
+
+    if (command == QStringLiteral("label") || command == QStringLiteral("unlabel")) {
+        const QString label = rest.value(0);
+        const QStringList ids = rest.mid(1);
+        if (label.isEmpty() || ids.isEmpty()) {
+            err << "用法: label <label> <id...>" << Qt::endl;
+            return 2;
+        }
+        for (const QString &id : ids) {
+            if (!request(QStringLiteral("mail.label"),
+                         {{QStringLiteral("id"), id},
+                          {QStringLiteral("label"), label},
+                          {QStringLiteral("add"), command == QStringLiteral("label")}}))
+                return 1;
+        }
+        return 0;
+    }
+
+    if (command == QStringLiteral("select")) {
+        return request(QStringLiteral("ui.select"), {{QStringLiteral("id"), rest.value(0)}}) ? 0 : 1;
+    }
+    if (command == QStringLiteral("ui-folder")) {
+        return request(QStringLiteral("ui.folder"), {{QStringLiteral("folder"), rest.value(0)}}) ? 0 : 1;
+    }
+    if (command == QStringLiteral("ui-search")) {
+        return request(QStringLiteral("ui.search"), {{QStringLiteral("query"), rest.value(0)}}) ? 0 : 1;
+    }
+    if (command == QStringLiteral("compose")) {
+        QJsonObject params{{QStringLiteral("to"), parser.value(toOpt)},
+                           {QStringLiteral("subject"), parser.value(subjectOpt)},
+                           {QStringLiteral("body"), readBody(parser, bodyOpt, fileOpt)}};
+        return request(QStringLiteral("ui.compose"), params) ? 0 : 1;
+    }
+    if (command == QStringLiteral("activity")) {
+        QString error;
+        const QJsonObject result = client.call(QStringLiteral("activity.list"),
+                                               {{QStringLiteral("limit"), parser.value(limitActivityOpt).toInt()}}, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        if (json) {
+            printJson(result);
+        } else {
+            for (const QJsonValue &v : result.value(QStringLiteral("activities")).toArray()) {
+                const QJsonObject a = v.toObject();
+                out << a.value(QStringLiteral("time")).toString() << "  ["
+                    << (a.value(QStringLiteral("actor")).toString() == QStringLiteral("agent")
+                            ? QStringLiteral("agent") : QStringLiteral("你"))
+                    << "] " << a.value(QStringLiteral("summary")).toString() << Qt::endl;
+            }
+        }
+        return 0;
+    }
+    if (command == QStringLiteral("undo")) {
+        return request(QStringLiteral("undo")) ? 0 : 1;
+    }
+    if (command == QStringLiteral("rpc")) {
+        const QString method = rest.value(0);
+        const QString paramsJson = rest.value(1);
+        const QJsonObject params = paramsJson.isEmpty() ? QJsonObject()
+                                                        : QJsonDocument::fromJson(paramsJson.toUtf8()).object();
+        QString error;
+        const QJsonObject result = client.call(method, params, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return 1;
+        }
+        printJson(result);
+        return 0;
+    }
+    if (command == QStringLiteral("watch")) {
+        QLocalSocket socket;
+        socket.connectToServer(socketPath);
+        if (!socket.waitForConnected(2000)) {
+            err << "无法连接 agent 服务: " << socketPath << Qt::endl;
+            return 1;
+        }
+        socket.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"events.subscribe\"}\n");
+        socket.waitForBytesWritten(1000);
+        err << "监听中… Ctrl+C 退出" << Qt::endl;
+        for (;;) {
+            if (socket.bytesAvailable() > 0 || socket.waitForReadyRead(1000)) {
+                const QByteArray data = socket.readAll();
+                out << QString::fromUtf8(data);
+                out.flush();
+            }
+            if (socket.state() != QLocalSocket::ConnectedState)
+                break;
+        }
+        return 0;
+    }
+
+    err << "未知命令: " << command << Qt::endl;
+    parser.showHelp(2);
+    return 2;
+}

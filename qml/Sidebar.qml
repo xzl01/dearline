@@ -1,0 +1,187 @@
+import QtQuick
+
+Rectangle {
+    id: root
+
+    property var theme
+    signal composeClicked()
+    signal teamMenuClicked()
+
+    width: 270
+    color: theme.sidebarBg
+
+    gradient: Gradient {
+        GradientStop { position: 0.0; color: "#EDF3FE" }
+        GradientStop { position: 0.55; color: "#EAF1FB" }
+        GradientStop { position: 1.0; color: "#E8F0FA" }
+    }
+
+    Rectangle {
+        anchors.right: parent.right
+        width: 1
+        height: parent.height
+        color: "#E6ECF7"
+    }
+
+    Rectangle {
+        id: teamBox
+        x: 20
+        y: 20
+        width: 234
+        height: 48
+        radius: 12
+        color: "#F7FAFF"
+        border.width: 1
+        border.color: "#DEE7F5"
+
+        Icon {
+            x: 16
+            anchors.verticalCenter: parent.verticalCenter
+            name: "layers"
+            size: 20
+            color: "#2E3542"
+            strokeWidth: 1.6
+        }
+        Text {
+            x: 46
+            anchors.verticalCenter: parent.verticalCenter
+            text: "团队邮箱"
+            color: theme.text
+            font.family: theme.fontFamily
+            font.pixelSize: 18
+            font.weight: Font.Medium
+        }
+        Icon {
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            name: "chevron-down"
+            size: 16
+            color: "#4B5464"
+            strokeWidth: 1.8
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.teamMenuClicked()
+        }
+    }
+
+    Rectangle {
+        id: composeButton
+        x: 20
+        y: 85
+        width: 234
+        height: 62
+        radius: 12
+        color: theme.brand
+
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#2A63F2" }
+            GradientStop { position: 1.0; color: "#114BDD" }
+        }
+
+        Row {
+            anchors.centerIn: parent
+            spacing: 12
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "pencil"
+                size: 21
+                color: "white"
+                strokeWidth: 1.7
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "写邮件"
+                color: "white"
+                font.family: theme.fontFamily
+                font.pixelSize: 19
+                font.weight: Font.Medium
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.composeClicked()
+        }
+    }
+
+    Column {
+        id: folderColumn
+        y: 168
+        width: parent.width
+
+        Repeater {
+            model: {
+                const out = []
+                for (let i = 0; i < store.folders.length; ++i) {
+                    const f = store.folders[i]
+                    if (f.kind === "folder")
+                        out.push(f)
+                }
+                return out
+            }
+
+            delegate: SidebarRow {
+                required property var modelData
+                width: root.width
+                theme: root.theme
+                icon: modelData.icon
+                label: modelData.name
+                badge: modelData.badge
+                selected: store.folder === modelData.id
+                onClicked: app.setFolder(modelData.id)
+            }
+        }
+    }
+
+    Rectangle {
+        x: 20
+        y: 505
+        width: 234
+        height: 1
+        color: "#DDE5F2"
+    }
+
+    Text {
+        x: 20
+        y: 532
+        text: "标签"
+        color: theme.textMuted
+        font.family: theme.fontFamily
+        font.pixelSize: 14
+    }
+
+    Column {
+        id: labelColumn
+        y: 556
+        width: parent.width
+
+        Repeater {
+            model: {
+                const out = []
+                for (let i = 0; i < store.folders.length; ++i) {
+                    const f = store.folders[i]
+                    if (f.kind === "label")
+                        out.push(f)
+                }
+                return out
+            }
+
+            delegate: SidebarRow {
+                required property var modelData
+                width: root.width
+                theme: root.theme
+                icon: modelData.icon
+                label: modelData.name
+                selected: store.folder === modelData.id
+                trailingChevron: true
+                onClicked: app.setFolder(modelData.id)
+            }
+        }
+    }
+}
