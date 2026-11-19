@@ -164,6 +164,18 @@ private slots:
                  QStringLiteral("sent"));
         QVERIFY(!server.data.isEmpty());
 
+        // 发信前就固定 Message-ID：重试不会变成另一封邮件。
+        const QString messageId = store.mail(id).value(QStringLiteral("messageId")).toString();
+        QVERIFY(!messageId.isEmpty());
+        QVERIFY(server.data.contains("Message-ID: <" + messageId.toUtf8()));
+
+        // 重新入队再发一次，Message-ID 保持不变。
+        QVERIFY(store.setSmtpResult(id, QStringLiteral("pending")));
+        QSignalSpy resent(&outbox, &OutboxService::finished);
+        outbox.sendPending();
+        QTRY_VERIFY_WITH_TIMEOUT(resent.count() > 0, 5000);
+        QCOMPARE(store.mail(id).value(QStringLiteral("messageId")).toString(), messageId);
+
         server.quit();
         QVERIFY(server.wait(3000));
     }

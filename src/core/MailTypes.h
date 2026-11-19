@@ -27,6 +27,8 @@ struct Mail
     QString remoteUid;
     QString remoteFolder;
     QString messageId;
+    QString inReplyTo;
+    QStringList references;
     QString smtpStatus;
     QString smtpError;
     QString threadId;

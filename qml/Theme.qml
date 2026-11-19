@@ -3,7 +3,29 @@ import QtQuick
 QtObject {
     id: theme
 
-    readonly property string fontFamily: "Noto Sans CJK SC"
+    // 正文字体同样按平台挑选：Linux 用 Noto Sans CJK，macOS 用 PingFang SC。
+    readonly property string fontFamily: {
+        const available = Qt.fontFamilies()
+        const candidates = ["Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC",
+                            "Microsoft YaHei", "Noto Sans SC", "Noto Sans", "Helvetica Neue"]
+        for (let i = 0; i < candidates.length; ++i) {
+            if (available.indexOf(candidates[i]) >= 0)
+                return candidates[i]
+        }
+        return "sans-serif"
+    }
+
+    // 等宽字体按平台取第一个可用项，避免引用不存在的字体触发 Qt 字体别名扫描。
+    readonly property string monoFontFamily: {
+        const available = Qt.fontFamilies()
+        const candidates = ["DejaVu Sans Mono", "Menlo", "SF Mono", "Consolas",
+                            "Noto Sans Mono", "Liberation Mono", "Courier New"]
+        for (let i = 0; i < candidates.length; ++i) {
+            if (available.indexOf(candidates[i]) >= 0)
+                return candidates[i]
+        }
+        return "monospace"
+    }
 
     readonly property color windowBg: "#F1F4FD"
     readonly property color topBar: "#F0F4FE"

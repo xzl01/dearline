@@ -892,6 +892,9 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             {QStringLiteral("todoOpen"), m_app->todoVisible()},
             {QStringLiteral("currentAccount"), m_store->currentAccountId()},
             {QStringLiteral("accounts"), QJsonArray::fromVariantList(m_store->accountList())},
+            {QStringLiteral("mailSyncing"), m_app->mailSyncing()},
+            {QStringLiteral("smtpSending"), m_app->smtpSending()},
+            {QStringLiteral("pendingOutbox"), int(m_store->pendingOutbox().size())},
             {QStringLiteral("folders"), folders},
         });
     }

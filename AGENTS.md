@@ -52,6 +52,10 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
    ./build/dearline-cli rpc ui.screenshot '{"path":"/tmp/ui-agent.png"}'
    ```
 5. 视觉回归：与 `docs/design-reference.jpg` 对比（见下）。
+6. 需要更强检测时：
+   - 警告构建：`cmake -S . -B build-warn -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic"`，应当零警告；
+   - 内存/未定义行为：`-fsanitize=address,undefined` 构建后跑 `ctest`；
+   - 性能：`-DDEARLINE_BUILD_BENCH=ON` 构建 `dearline-bench`（存储）与 `dearline-netcheck`（真实 IMAP/SMTP TLS 握手，不需要凭据）。
 
 ## 视觉回归
 
@@ -83,7 +87,8 @@ scripts/dev-render.sh /tmp/ui.png main
 - **账户**：邮件与待办按 `accountId` 隔离；`account.switch` 切换当前账户；账户可配置 IMAP/SMTP，未配置时仍是本地账户。
 - **待办**：邮件转待办保留 mailId/threadId；截止提醒由 `MailStore::checkReminders` 触发；CalDAV 同步在 `TaskSync`，mock 测试在 `tst_sync`。
 - **邮件网络**：IMAP 收件在 `ImapClient` + `MailSyncService`；SMTP 发信在 `SmtpClient` + `OutboxService`，MIME 编解码在 `MimeParser`；测试用本地 mock 服务。
-- **发件箱**：配置 SMTP 的账户发信先标 `smtpStatus=pending`，OutboxService 后台发送后改为 `sent/failed`；不要绕过发件箱直接调用 SMTP。
+- **发件箱**：配置 SMTP 的账户发信先标 `smtpStatus=pending`，OutboxService 后台发送后改为 `sent/failed`；不要绕过发件箱直接调用 SMTP。发送前会固定 Message-ID，重试不会产生两封不同邮件。
+- **批量收信**：同步一律走 `MailStore::upsertRemoteMails`（批量、单事务、单次 rebuild）；`upsertRemoteMail` 只适合单封。合并时本地已读/星标/归档优先，服务器副本不要覆盖用户状态。
 - 所有邮件写操作都会记录活动（actor=`agent`），并可通过 `undo` 撤销最近一次。
 - `ui.screenshot` 可以把当前窗口写成 PNG，适合做界面自查（不要把它当唯一验收手段）。
 

@@ -36,16 +36,6 @@ void printJson(const QJsonObject &obj)
     out << QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Indented)) << Qt::endl;
 }
 
-QStringList argsFrom(const QJsonObject &obj, const QString &key)
-{
-    QStringList out;
-    if (obj.value(key).isArray()) {
-        for (const QJsonValue &v : obj.value(key).toArray())
-            out << v.toString();
-    }
-    return out;
-}
-
 void printMailRow(const QJsonObject &mail)
 {
     const QString flags = QStringLiteral("%1%2%3")

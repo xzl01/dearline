@@ -18,8 +18,13 @@ SmtpClient::SmtpClient()
     m_socket.setProxy(QNetworkProxy::NoProxy);
 }
 
-bool SmtpClient::waitFor(const char *signal, int timeout, QString *error)
+bool SmtpClient::waitFor(int timeout, QString *error)
 {
+    if (m_socket.state() != QAbstractSocket::ConnectedState) {
+        if (error)
+            *error = QStringLiteral("SMTP 连接已断开");
+        return false;
+    }
     if (m_socket.waitForReadyRead(timeout))
         return true;
     if (error)
@@ -32,7 +37,7 @@ bool SmtpClient::readResponse(int *code, QString *text, QString *error)
     *code = 0;
     text->clear();
     while (true) {
-        if (!m_socket.canReadLine() && !waitFor("readyRead", 15000, error))
+        if (!m_socket.canReadLine() && !waitFor(15000, error))
             return false;
         const QByteArray line = m_socket.readLine();
         if (line.size() < 3) {
@@ -114,9 +119,9 @@ bool SmtpClient::connectToServer(const Account &account, QString *error)
             *error = QStringLiteral("SMTP 未就绪：%1 %2").arg(code).arg(text);
         return false;
     }
+    if (!greet(error))
+        return false;
     if (security == QStringLiteral("starttls")) {
-        if (!command("EHLO dearline", 250, error))
-            return false;
         if (!command("STARTTLS", 220, error))
             return false;
         m_socket.startClientEncryption();
@@ -125,12 +130,19 @@ bool SmtpClient::connectToServer(const Account &account, QString *error)
                 *error = QStringLiteral("SMTP STARTTLS 失败：%1").arg(m_socket.errorString());
             return false;
         }
-    }
-    if (!command("EHLO dearline", 250, error)) {
-        if (!command("HELO dearline", 250, error))
+        // 加密后需要重新 EHLO 才能拿到新的能力列表。
+        if (!greet(error))
             return false;
     }
     return true;
+}
+
+bool SmtpClient::greet(QString *error)
+{
+    if (commandAny("EHLO dearline", {250}, error))
+        return true;
+    // 老服务器可能只支持 HELO。
+    return commandAny("HELO dearline", {250}, error);
 }
 
 bool SmtpClient::login(const Account &account, QString *error)

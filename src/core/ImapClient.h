@@ -5,29 +5,36 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QSet>
 #include <QSslSocket>
 #include <QString>
 
 namespace Dearline {
 
+// 最小 IMAP 客户端：只做收件需要的 LOGIN/SELECT/SEARCH/FETCH。
+// 支持隐式 TLS、STARTTLS 与明文连接，认证失败时会回退到 AUTHENTICATE PLAIN。
 class ImapClient
 {
 public:
     ImapClient();
 
     bool fetchInbox(const Account &account, QList<Mail> *mails, QString *error = nullptr,
-                    int maxMessages = 30);
+                    int maxMessages = 30, const QSet<QString> &skipUids = {});
     bool testConnection(const Account &account, QString *error = nullptr);
 
 private:
     bool connectToServer(const Account &account, QString *error);
     bool readLine(QByteArray *line, QString *error);
+    bool readLiteral(int size, QByteArray *data, QString *error);
     bool command(const QByteArray &tag, const QByteArray &text, QByteArray *response,
-                 QString *error);
+                 QString *error, bool *retryable = nullptr);
     bool login(const Account &account, QString *error);
+    bool authenticatePlain(const Account &account, QString *error);
     bool selectFolder(const QString &folder, QString *error);
     bool searchAll(QList<int> *uids, QString *error);
     bool fetchUid(int uid, const Account &account, Mail *mail, QString *error);
+    bool fetchMany(const QList<int> &uids, const Account &account, QList<Mail> *mails,
+                   QString *error);
     void logout();
 
     QSslSocket m_socket;

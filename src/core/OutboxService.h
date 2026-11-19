@@ -7,6 +7,8 @@
 #include <QString>
 #include <QVector>
 
+class QThread;
+
 namespace Dearline {
 
 class MailStore;
@@ -16,6 +18,7 @@ class OutboxService : public QObject
     Q_OBJECT
 public:
     explicit OutboxService(MailStore *store, QObject *parent = nullptr);
+    ~OutboxService() override;
 
     bool busy() const { return m_busy; }
     int queued() const;
@@ -42,6 +45,7 @@ private:
 
     MailStore *m_store = nullptr;
     bool m_busy = false;
+    QThread *m_thread = nullptr;
 };
 
 } // namespace Dearline

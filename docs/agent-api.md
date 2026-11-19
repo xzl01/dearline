@@ -100,7 +100,7 @@
 | `draft.save` | `id?`, `to`, `subject`, `body`, `attachments` | 新建或更新草稿 |
 | `settings.get` | — | 签名、会话视图、排序、标签 |
 | `settings.set` | `signature?`, `threaded?`, `sort?` | 修改设置 |
-| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态 |
+| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailSyncing`、`smtpSending`、`pendingOutbox` 便于判断收发是否在进行 |
 | `ui.select` | `id` | 在界面中展示邮件（不标已读） |
 | `ui.folder` | `folder` | 切换文件夹（会清空搜索） |
 | `ui.search` | `query` | 在界面中搜索 |
@@ -146,6 +146,8 @@
 ```
 
 然后调用 `account.mailSync` 拉取收件箱。安全选项为 `ssl`（隐式 TLS）、`starttls`、`none`。
+
+`account.mailSync` 是异步的：返回 `{"syncing":true}` 即已开始，结果通过 Toast 与 `ui.state.mailSyncing` 反映。只拉取最近 30 封、且跳过本地已存在的 UID。
 
 - 收件：只拉取 INBOX 最近 30 封，按 IMAP UID / Message-ID 去重；解析 MIME 纯文本/HTML/附件元数据。
 - 发信：`mail.send` / 回复 / 转发会先写入已发送并发件箱；后台 SMTP 投递后把 `smtpStatus` 从 `pending` 改为 `sent` 或 `failed`。

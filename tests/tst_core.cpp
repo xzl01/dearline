@@ -50,6 +50,95 @@ private slots:
         QDir().mkpath(m_dir.path());
     }
 
+
+    void remoteUpsertMergesBatch()
+    {
+        const QString accountId = m_store->createAccount(QStringLiteral("网络"),
+                                                         QStringLiteral("net@example.com"), QString());
+        QVERIFY(!accountId.isEmpty());
+        QVERIFY(m_store->setCurrentAccount(accountId));
+        QCOMPARE(m_store->model()->count(), 0);
+
+        auto makeRemote = [accountId](int uid, const QString &subject) {
+            Mail mail;
+            mail.accountId = accountId;
+            mail.remoteUid = QString::number(uid);
+            mail.remoteFolder = QStringLiteral("INBOX");
+            mail.messageId = QStringLiteral("uid%1@example.com").arg(uid);
+            mail.fromName = QStringLiteral("远端 %1").arg(uid);
+            mail.fromEmail = QStringLiteral("remote%1@example.com").arg(uid);
+            mail.to = {QStringLiteral("net@example.com")};
+            mail.subject = subject;
+            mail.body = QStringLiteral("正文 %1").arg(uid);
+            mail.date = QDateTime::currentDateTime();
+            mail.unread = true;
+            return mail;
+        };
+
+        QList<Mail> batch;
+        for (int i = 1; i <= 3; ++i)
+            batch << makeRemote(i, QStringLiteral("远端邮件 %1").arg(i));
+        QCOMPARE(m_store->upsertRemoteMails(batch), 3);
+        QCOMPARE(m_store->model()->count(), 3);
+        QCOMPARE(m_store->knownRemoteUids(accountId, QStringLiteral("INBOX")).size(), 3);
+
+        // 同一批再写一次：按 UID 去重，不产生新邮件。
+        QCOMPARE(m_store->upsertRemoteMails(batch), 0);
+        QCOMPARE(m_store->model()->count(), 3);
+
+        auto idsInInbox = [this]() {
+            QStringList ids;
+            for (const QVariant &v : m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0))
+                ids << v.toMap().value(QStringLiteral("id")).toString();
+            return ids;
+        };
+        auto idForUid = [this](const QString &uid) {
+            for (const QVariant &v : m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0)) {
+                const QVariantMap m = v.toMap();
+                if (m.value(QStringLiteral("remoteUid")).toString() == uid)
+                    return m.value(QStringLiteral("id")).toString();
+            }
+            return QString();
+        };
+
+        const QStringList ids = idsInInbox();
+        QCOMPARE(ids.size(), 3);
+        const QString uid1Id = idForUid(QStringLiteral("1"));
+        QVERIFY(!uid1Id.isEmpty());
+
+        // 本地已读后同步，不能被服务器副本重新标为未读。
+        QVERIFY(m_store->markRead(ids, true));
+        QCOMPARE(m_store->inboxUnread(), 0);
+        QList<Mail> refreshed;
+        refreshed << makeRemote(1, QStringLiteral("远端邮件 1（改标题）"));
+        QCOMPARE(m_store->upsertRemoteMails(refreshed), 0);
+        QCOMPARE(m_store->model()->count(), 3);
+        QCOMPARE(m_store->inboxUnread(), 0);
+        QCOMPARE(m_store->mail(uid1Id).value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("远端邮件 1（改标题）"));
+        QCOMPARE(m_store->mail(uid1Id).value(QStringLiteral("unread")).toBool(), false);
+
+        // 本地归档后再次同步，邮件不应被拉回收件箱。
+        QVERIFY(m_store->archive({uid1Id}));
+        QCOMPARE(m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0).size(), 2);
+        QList<Mail> again;
+        again << makeRemote(1, QStringLiteral("远端邮件 1"));
+        QCOMPARE(m_store->upsertRemoteMails(again), 0);
+        QCOMPARE(m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0).size(), 2);
+        QCOMPARE(m_store->mail(uid1Id).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("archive"));
+    }
+
+    void remoteUpsertRejectsUnknownAccount()
+    {
+        Mail mail;
+        mail.accountId = QStringLiteral("missing-account");
+        mail.remoteUid = QStringLiteral("1");
+        mail.messageId = QStringLiteral("x@example.com");
+        QCOMPARE(m_store->upsertRemoteMails({mail}), -1);
+        QVERIFY(!m_store->upsertRemoteMail(mail));
+    }
+
     void seedsInbox()
     {
         QCOMPARE(m_store->model()->count(), 12);

@@ -31,7 +31,8 @@ private slots:
         QCOMPARE(mail.to.size(), 1);
         QVERIFY(mail.to.first().contains(QStringLiteral("me@dearline.app")));
         QVERIFY(mail.body.contains(QStringLiteral("评审见")));
-        QCOMPARE(mail.messageId, QStringLiteral("<abc@example.com>"));
+        QCOMPARE(mail.messageId, QStringLiteral("abc@example.com"));
+        QCOMPARE(mail.threadId, QStringLiteral("abc@example.com"));
         QCOMPARE(mail.accountId, QStringLiteral("team"));
         QCOMPARE(mail.folder, QStringLiteral("inbox"));
         QVERIFY(mail.date.isValid());
@@ -115,6 +116,60 @@ private slots:
         QCOMPARE(copy.attachments.size(), 1);
         QCOMPARE(copy.attachments.first().name, QStringLiteral("spec.txt"));
         QCOMPARE(copy.attachments.first().size, 15);
+    }
+
+    void replyHeadersRoundTrip()
+    {
+        Mail mail;
+        mail.to = {QStringLiteral("bob@example.com")};
+        mail.subject = QStringLiteral("Re: 设计评审");
+        mail.body = QStringLiteral("收到");
+        mail.date = QDateTime::currentDateTime();
+        mail.inReplyTo = QStringLiteral("<root@example.com>");
+        mail.references = {QStringLiteral("<older@example.com>"), QStringLiteral("root@example.com")};
+
+        const QByteArray raw = MimeParser::build(mail, QStringLiteral("我"), QStringLiteral("me@example.com"));
+        QVERIFY(raw.contains("In-Reply-To: <root@example.com>"));
+        QVERIFY(raw.contains("References: <older@example.com> <root@example.com>"));
+
+        const Mail copy = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(copy.inReplyTo, QStringLiteral("root@example.com"));
+        QCOMPARE(copy.references.size(), 2);
+        QCOMPARE(copy.references.first(), QStringLiteral("older@example.com"));
+        // 会话根取 References 的第一条，回复才能继续归到原会话里。
+        QCOMPARE(copy.threadId, QStringLiteral("older@example.com"));
+    }
+
+    void base64LinesAreWrapped()
+    {
+        Mail mail;
+        mail.to = {QStringLiteral("bob@example.com")};
+        mail.subject = QStringLiteral("长正文");
+        mail.body = QStringLiteral("长").repeated(3000);
+        mail.date = QDateTime::currentDateTime();
+
+        const QByteArray raw = MimeParser::build(mail, QStringLiteral("我"), QStringLiteral("me@example.com"));
+        for (const QByteArray &line : raw.split('\n')) {
+            QByteArray clean = line;
+            if (clean.endsWith('\r'))
+                clean.chop(1);
+            QVERIFY2(clean.size() <= 76, qPrintable(QStringLiteral("超长行: %1").arg(clean.size())));
+        }
+        const Mail copy = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(copy.body, mail.body);
+    }
+
+    void missingDateFallsBack()
+    {
+        Mail mail;
+        mail.to = {QStringLiteral("bob@example.com")};
+        mail.subject = QStringLiteral("无日期");
+        mail.body = QStringLiteral("正文");
+        const QByteArray raw = MimeParser::build(mail, QStringLiteral("我"), QStringLiteral("me@example.com"));
+        QVERIFY(raw.contains("Date: "));
+        const Mail copy = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("sent"));
+        QVERIFY(copy.date.isValid());
+        QVERIFY(copy.date.secsTo(QDateTime::currentDateTime()) < 120);
     }
 };
 

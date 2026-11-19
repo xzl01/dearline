@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
+#include <QUuid>
 #include <QVariantMap>
 
 namespace Dearline {
@@ -19,9 +20,17 @@ OutboxService::OutboxService(MailStore *store, QObject *parent)
 {
 }
 
+OutboxService::~OutboxService()
+{
+    if (m_thread && m_thread->isRunning()) {
+        m_thread->requestInterruption();
+        m_thread->wait(5000);
+    }
+}
+
 int OutboxService::queued() const
 {
-    return m_store ? m_store->pendingOutbox().size() : 0;
+    return m_store ? int(m_store->pendingOutbox().size()) : 0;
 }
 
 void OutboxService::sendPending()
@@ -33,6 +42,7 @@ void OutboxService::sendPending()
         return;
 
     QVector<Job> jobs;
+    jobs.reserve(pending.size());
     for (const QVariant &v : pending) {
         const QVariantMap map = v.toMap();
         Job job;
@@ -46,6 +56,12 @@ void OutboxService::sendPending()
                                    QStringLiteral("账户未配置 SMTP"));
             continue;
         }
+        // 先固定 Message-ID 再发送：崩溃后重发不会产生两封不同的邮件。
+        if (job.mail.messageId.isEmpty()) {
+            job.mail.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces)
+                + QStringLiteral("@dearline.local");
+            m_store->setMessageId(job.mail.id, job.mail.messageId);
+        }
         job.mime = MimeParser::build(job.mail, job.account.name, job.account.email);
         jobs << job;
     }
@@ -53,11 +69,14 @@ void OutboxService::sendPending()
         return;
 
     setBusy(true);
-    emit started(jobs.size());
+    emit started(int(jobs.size()));
     QPointer<OutboxService> guard(this);
-    QThread *thread = QThread::create([guard, jobs]() {
+    m_thread = QThread::create([guard, jobs]() {
         QVector<Result> results;
+        results.reserve(jobs.size());
         for (const Job &job : jobs) {
+            if (QThread::currentThread()->isInterruptionRequested())
+                break;
             Result result;
             result.id = job.mail.id;
             SmtpClient client;
@@ -73,8 +92,11 @@ void OutboxService::sendPending()
                 guard->applyResults(results);
         }, Qt::QueuedConnection);
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    connect(m_thread, &QThread::finished, this, [this]() {
+        m_thread = nullptr;
+    });
+    connect(m_thread, &QThread::finished, m_thread, &QObject::deleteLater);
+    m_thread->start();
 }
 
 void OutboxService::applyResults(const QVector<Result> &results)

@@ -14,7 +14,7 @@
 - **写信助手**：签名自动插入、添加 / 移除附件、忘记附件提醒、草稿续写（发送后转为已发送）。
 - **待办**：从邮件一键转为待办，或独立新建；支持标题 / 备注 / 截止时间 / 优先级 / 完成状态，截止提醒，完成与删除均可撤销。
 - **多邮箱账户**：账户的新建、切换、编辑、删除，邮件与待办按账户隔离；每个账户使用自己的发信身份。
-- **IMAP / SMTP**：配置 IMAP 收件（SSL/TLS、STARTTLS 或无加密）与 SMTP 发信；手动同步收件箱，发出的邮件进入后台发件箱并通过 SMTP 投递。当前只同步 INBOX，不含 IDLE 推送与 OAuth2。
+- **IMAP / SMTP**：配置 IMAP 收件（SSL/TLS、STARTTLS 或无加密）与 SMTP 发信；同步按 UID 增量拉取（一条 FETCH 取多封），本地已读、星标与归档状态不会被服务器副本覆盖；发出的邮件先进后台发件箱再投递，Message-ID 在发送前固定，重试不会变成两封不同邮件。当前只同步 INBOX，不含 IDLE 推送、POP3 与 OAuth2。
 - **CalDAV 同步**：为账户配置日历集合地址、用户名与密码/令牌后，可双向同步 VTODO（拉取远端、上传本地变更，按更新时间处理冲突）。
 - **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
 - **本地持久化**：SQLite（`mail.db`），首次启动自动生成演示邮箱（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
@@ -90,6 +90,27 @@ ctest --test-dir build --output-on-failure
 ./build/tst_imap       # IMAP 收件（本地 mock 服务）
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
+
+当前共 8 个测试目标、104 个用例。
+
+### 诊断工具
+
+配置 `DEARLINE_BUILD_BENCH=ON` 时会额外构建两个开发工具（不参与测试、不随应用分发）：
+
+```bash
+cmake -S . -B build-bench -G Ninja -DCMAKE_BUILD_TYPE=Release -DDEARLINE_BUILD_BENCH=ON
+cmake --build build-bench -j20
+
+# 存储性能：逐条 / 批量写入、列表重建、搜索、重新打开
+./build-bench/dearline-bench 3000
+
+# 真实服务器连通性：只做 TLS 握手 + 问候 + 能力协商，不做认证
+./build-bench/dearline-netcheck imap imap.gmail.com 993 ssl
+./build-bench/dearline-netcheck imap imap.163.com 143 starttls
+./build-bench/dearline-netcheck smtp smtp.gmail.com 587 starttls
+```
+
+编译警告默认开启（`-Wall -Wextra -Wpedantic`，可用 `-DDEARLINE_WARNINGS=OFF` 关闭）；干净构建应当是零警告。
 
 ## Agent 快速开始
 

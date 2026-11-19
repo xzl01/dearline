@@ -361,6 +361,26 @@ QDateTime parseDate(const QString &value)
     return dt.isValid() ? dt.toLocalTime() : QDateTime();
 }
 
+// RFC 2045：base64 正文每行最多 76 个字符，否则部分服务器会拒绝或截断。
+QString wrappedBase64(const QByteArray &data)
+{
+    const QByteArray raw = data.toBase64();
+    QString out;
+    for (int i = 0; i < raw.size(); i += 76)
+        out += QString::fromLatin1(raw.mid(i, 76)) + QStringLiteral("\r\n");
+    if (raw.isEmpty())
+        out += QStringLiteral("\r\n");
+    return out;
+}
+
+QString messageIdToken(const QString &value)
+{
+    QString token = value.trimmed();
+    if (token.startsWith(QLatin1Char('<')) && token.endsWith(QLatin1Char('>')))
+        token = token.mid(1, token.size() - 2);
+    return token;
+}
+
 QString encodedHeader(const QString &value)
 {
     bool ascii = true;
@@ -417,18 +437,20 @@ Mail MimeParser::parse(const QByteArray &raw, const QString &accountId,
     mail.date = parseDate(headerValue(root.headers, QStringLiteral("date")));
     if (!mail.date.isValid())
         mail.date = QDateTime::currentDateTime();
-    mail.messageId = headerValue(root.headers, QStringLiteral("message-id"));
-    QString references = headerValue(root.headers, QStringLiteral("references"));
-    if (references.isEmpty())
-        references = headerValue(root.headers, QStringLiteral("in-reply-to"));
+    mail.messageId = messageIdToken(headerValue(root.headers, QStringLiteral("message-id")));
+    mail.inReplyTo = messageIdToken(headerValue(root.headers, QStringLiteral("in-reply-to")));
     static const QRegularExpression idRe(QStringLiteral("<([^>]+)>"));
-    const auto refMatch = idRe.match(references);
-    if (refMatch.hasMatch())
-        mail.threadId = refMatch.captured(1);
+    const QString references = headerValue(root.headers, QStringLiteral("references"));
+    auto refIt = idRe.globalMatch(references);
+    while (refIt.hasNext())
+        mail.references << refIt.next().captured(1);
+    if (!mail.inReplyTo.isEmpty() && !mail.references.contains(mail.inReplyTo))
+        mail.references << mail.inReplyTo;
+    if (!mail.references.isEmpty())
+        mail.threadId = mail.references.first();
     else if (!mail.messageId.isEmpty())
         mail.threadId = mail.messageId;
-    if (mail.threadId.startsWith(QLatin1Char('<')) && mail.threadId.endsWith(QLatin1Char('>')))
-        mail.threadId = mail.threadId.mid(1, mail.threadId.size() - 2);
+    mail.threadId = messageIdToken(mail.threadId);
 
     bool hasText = false;
     bool hasHtml = false;
@@ -471,14 +493,27 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
     }
     out += QStringLiteral("To: ") + encodedRecipients.join(QStringLiteral(", ")) + QStringLiteral("\r\n");
     out += QStringLiteral("Subject: ") + encodedHeader(mail.subject) + QStringLiteral("\r\n");
-    out += QStringLiteral("Date: ") + mail.date.toString(Qt::RFC2822Date) + QStringLiteral("\r\n");
+    const QDateTime date = mail.date.isValid() ? mail.date : QDateTime::currentDateTime();
+    out += QStringLiteral("Date: ") + date.toString(Qt::RFC2822Date) + QStringLiteral("\r\n");
     out += QStringLiteral("Message-ID: <") + messageId + QStringLiteral(">\r\n");
+    if (!mail.inReplyTo.isEmpty())
+        out += QStringLiteral("In-Reply-To: <") + messageIdToken(mail.inReplyTo) + QStringLiteral(">\r\n");
+    if (!mail.references.isEmpty()) {
+        QStringList refs;
+        for (const QString &ref : mail.references) {
+            const QString token = messageIdToken(ref);
+            if (!token.isEmpty())
+                refs << QStringLiteral("<") + token + QStringLiteral(">");
+        }
+        if (!refs.isEmpty())
+            out += QStringLiteral("References: ") + refs.join(QStringLiteral(" ")) + QStringLiteral("\r\n");
+    }
     out += QStringLiteral("MIME-Version: 1.0\r\n");
 
     if (mail.attachments.isEmpty()) {
         out += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
         out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
-        out += QString::fromLatin1(mail.body.toUtf8().toBase64()) + QStringLiteral("\r\n");
+        out += wrappedBase64(mail.body.toUtf8());
         return out.toUtf8();
     }
 
@@ -486,7 +521,7 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
     out += QStringLiteral("--") + boundary + QStringLiteral("\r\n");
     out += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
     out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
-    out += QString::fromLatin1(mail.body.toUtf8().toBase64()) + QStringLiteral("\r\n");
+    out += wrappedBase64(mail.body.toUtf8());
     for (const Attachment &a : mail.attachments) {
         QByteArray data;
         if (!a.localPath.isEmpty()) {
@@ -499,7 +534,7 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
             + QStringLiteral("; name=\"") + encodedHeader(a.name) + QStringLiteral("\"\r\n");
         out += QStringLiteral("Content-Disposition: attachment; filename=\"") + encodedHeader(a.name) + QStringLiteral("\"\r\n");
         out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
-        out += QString::fromLatin1(data.toBase64()) + QStringLiteral("\r\n");
+        out += wrappedBase64(data);
     }
     out += QStringLiteral("--") + boundary + QStringLiteral("--\r\n");
     return out.toUtf8();

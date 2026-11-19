@@ -32,8 +32,6 @@ QString icalUnescape(const QString &value)
             const QChar n = value.at(++i);
             if (n == QLatin1Char('n') || n == QLatin1Char('N'))
                 out += QLatin1Char('\n');
-            else if (n == QLatin1Char('\\') || n == QLatin1Char(';') || n == QLatin1Char(','))
-                out += n;
             else
                 out += n;
         } else {

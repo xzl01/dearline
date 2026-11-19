@@ -11,16 +11,65 @@ namespace Dearline {
 
 namespace {
 
+// IMAP quoted-string：反斜杠与引号要转义，控制字符直接丢弃，
+// 否则密码里的换行会把一条命令拆成两条。
 QByteArray quote(const QString &value)
 {
     QByteArray out = "\"";
     for (const QChar &c : value) {
         if (c == QLatin1Char('\\') || c == QLatin1Char('"'))
             out += '\\';
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+            continue;
         out += QString(c).toUtf8();
     }
     out += '"';
     return out;
+}
+
+// RFC 3501 modified UTF-7：非 ASCII 文件夹名必须先编码才能 SELECT。
+QString encodeMailbox(const QString &name)
+{
+    QString out;
+    QString pending;
+    auto flush = [&out, &pending]() {
+        if (pending.isEmpty())
+            return;
+        QByteArray utf16;
+        for (const QChar &c : pending) {
+            const ushort code = c.unicode();
+            utf16.append(char((code >> 8) & 0xff));
+            utf16.append(char(code & 0xff));
+        }
+        QString encoded = QString::fromLatin1(utf16.toBase64());
+        encoded.replace(QLatin1Char('/'), QLatin1Char(','));
+        out += QLatin1Char('&') + encoded + QLatin1Char('-');
+        pending.clear();
+    };
+    for (const QChar &c : name) {
+        if (c.unicode() >= 0x20 && c.unicode() < 0x7f) {
+            flush();
+            if (c == QLatin1Char('&'))
+                out += QStringLiteral("&-");
+            else
+                out += c;
+        } else {
+            pending += c;
+        }
+    }
+    flush();
+    return out;
+}
+
+// 解析 tagged response 的状态词：A1 OK / A1 NO / A1 BAD。
+QString taggedStatus(const QByteArray &line, const QByteArray &tag)
+{
+    if (!line.startsWith(tag + ' '))
+        return {};
+    const QByteArray rest = line.mid(tag.size() + 1).trimmed();
+    const int space = rest.indexOf(' ');
+    const QByteArray word = (space < 0 ? rest : rest.left(space)).toUpper();
+    return QString::fromLatin1(word);
 }
 
 } // namespace
@@ -82,6 +131,11 @@ bool ImapClient::connectToServer(const Account &account, QString *error)
 bool ImapClient::readLine(QByteArray *line, QString *error)
 {
     while (!m_socket.canReadLine()) {
+        if (m_socket.state() != QAbstractSocket::ConnectedState) {
+            if (error)
+                *error = QStringLiteral("IMAP 连接已断开");
+            return false;
+        }
         if (!m_socket.waitForReadyRead(15000)) {
             if (error)
                 *error = QStringLiteral("IMAP 读取超时：%1").arg(m_socket.errorString());
@@ -92,11 +146,37 @@ bool ImapClient::readLine(QByteArray *line, QString *error)
     return true;
 }
 
+bool ImapClient::readLiteral(int size, QByteArray *data, QString *error)
+{
+    data->clear();
+    data->reserve(size);
+    while (data->size() < size) {
+        const QByteArray chunk = m_socket.read(size - data->size());
+        if (!chunk.isEmpty()) {
+            *data += chunk;
+            continue;
+        }
+        if (m_socket.state() != QAbstractSocket::ConnectedState) {
+            if (error)
+                *error = QStringLiteral("IMAP 连接在读取正文时断开");
+            return false;
+        }
+        if (!m_socket.waitForReadyRead(20000)) {
+            if (error)
+                *error = QStringLiteral("IMAP 邮件正文读取超时");
+            return false;
+        }
+    }
+    return true;
+}
+
 bool ImapClient::command(const QByteArray &tag, const QByteArray &text, QByteArray *response,
-                         QString *error)
+                         QString *error, bool *retryable)
 {
     if (response)
         response->clear();
+    if (retryable)
+        *retryable = false;
     const QByteArray payload = tag + ' ' + text + "\r\n";
     if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(10000)) {
         if (error)
@@ -109,13 +189,16 @@ bool ImapClient::command(const QByteArray &tag, const QByteArray &text, QByteArr
             return false;
         if (response)
             *response += line;
-        if (line.startsWith(tag + ' ')) {
-            if (line.contains(" OK") || line.contains(" OK\r"))
-                return true;
-            if (error)
-                *error = QString::fromUtf8(line).trimmed();
-            return false;
-        }
+        const QString status = taggedStatus(line, tag);
+        if (status.isEmpty())
+            continue;
+        if (status == QStringLiteral("OK"))
+            return true;
+        if (error)
+            *error = QString::fromUtf8(line).trimmed();
+        if (retryable)
+            *retryable = status == QStringLiteral("NO");
+        return false;
     }
 }
 
@@ -123,15 +206,35 @@ bool ImapClient::login(const Account &account, QString *error)
 {
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
-    return command(tag, "LOGIN " + quote(account.username) + ' ' + quote(account.password),
-                   &response, error);
+    bool retryable = false;
+    if (command(tag, "LOGIN " + quote(account.username) + ' ' + quote(account.password),
+                &response, error, &retryable)) {
+        return true;
+    }
+    if (!retryable)
+        return false;
+    // 一些服务商（Gmail 等）关闭了 LOGIN，需要走 AUTHENTICATE PLAIN。
+    QString authError;
+    if (authenticatePlain(account, &authError))
+        return true;
+    if (error)
+        *error = QStringLiteral("%1；AUTHENTICATE PLAIN 也失败：%2").arg(*error, authError);
+    return false;
+}
+
+bool ImapClient::authenticatePlain(const Account &account, QString *error)
+{
+    const QByteArray payload = '\0' + account.username.toUtf8() + '\0' + account.password.toUtf8();
+    const QByteArray tag = "A" + QByteArray::number(++m_tag);
+    QByteArray response;
+    return command(tag, "AUTHENTICATE PLAIN " + payload.toBase64(), &response, error);
 }
 
 bool ImapClient::selectFolder(const QString &folder, QString *error)
 {
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
-    return command(tag, "SELECT " + quote(folder), &response, error);
+    return command(tag, "SELECT " + quote(encodeMailbox(folder)), &response, error);
 }
 
 bool ImapClient::searchAll(QList<int> *uids, QString *error)
@@ -141,12 +244,13 @@ bool ImapClient::searchAll(QList<int> *uids, QString *error)
     if (!command(tag, "UID SEARCH ALL", &response, error))
         return false;
     for (const QByteArray &line : response.split('\n')) {
-        if (!line.trimmed().startsWith("* SEARCH"))
+        const QByteArray trimmed = line.trimmed();
+        if (!trimmed.startsWith("* SEARCH"))
             continue;
-        const QList<QByteArray> parts = line.trimmed().split(' ');
-        for (int i = 2; i < parts.size(); ++i) {
+        const QList<QByteArray> parts = trimmed.mid(8).trimmed().split(' ');
+        for (const QByteArray &part : parts) {
             bool ok = false;
-            const int uid = parts.at(i).toInt(&ok);
+            const int uid = part.toInt(&ok);
             if (ok)
                 uids->append(uid);
         }
@@ -172,8 +276,9 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
         QByteArray line;
         if (!readLine(&line, error))
             return false;
-        if (line.startsWith(tag + ' ')) {
-            if (!line.contains(" OK")) {
+        const QString status = taggedStatus(line, tag);
+        if (!status.isEmpty()) {
+            if (status != QStringLiteral("OK")) {
                 if (error)
                     *error = QString::fromUtf8(line).trimmed();
                 return false;
@@ -188,19 +293,8 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
         if (!match.hasMatch())
             continue;
         const int size = match.captured(1).toInt();
-        raw.reserve(size);
-        while (raw.size() < size) {
-            const QByteArray chunk = m_socket.read(size - raw.size());
-            if (!chunk.isEmpty()) {
-                raw += chunk;
-                continue;
-            }
-            if (!m_socket.waitForReadyRead(15000)) {
-                if (error)
-                    *error = QStringLiteral("IMAP 邮件正文读取超时");
-                return false;
-            }
-        }
+        if (size > 0 && !readLiteral(size, &raw, error))
+            return false;
     }
     if (raw.isEmpty()) {
         if (error)
@@ -218,16 +312,93 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
         parsed.unread = !flags.contains(QStringLiteral("\\seen"));
         parsed.starred = flags.contains(QStringLiteral("\\flagged"));
     }
-    static const QRegularExpression dateRe(
-        QStringLiteral("INTERNALDATE \"([^\"]+)\""));
+    static const QRegularExpression dateRe(QStringLiteral("INTERNALDATE \"([^\"]+)\""));
     const auto dateMatch = dateRe.match(QString::fromLatin1(metadata));
     if (dateMatch.hasMatch()) {
-        QDateTime date = QLocale::c().toDateTime(dateMatch.captured(1),
-                                                 QStringLiteral("dd-MMM-yyyy HH:mm:ss Z"));
+        const QDateTime date = QLocale::c().toDateTime(dateMatch.captured(1),
+                                                       QStringLiteral("dd-MMM-yyyy HH:mm:ss Z"));
         if (date.isValid())
             parsed.date = date.toLocalTime();
     }
     *mail = parsed;
+    return true;
+}
+
+bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList<Mail> *mails,
+                           QString *error)
+{
+    if (uids.isEmpty())
+        return true;
+    // 一条命令取多封：整次同步的往返次数从 N 次降到 1 次。
+    QStringList tokens;
+    tokens.reserve(uids.size());
+    for (const int uid : uids)
+        tokens << QString::number(uid);
+    const QByteArray tag = "A" + QByteArray::number(++m_tag);
+    const QByteArray commandText = "UID FETCH " + tokens.join(QLatin1Char(',')).toUtf8()
+        + " (UID FLAGS INTERNALDATE BODY.PEEK[])";
+    if (m_socket.write(tag + ' ' + commandText + "\r\n") < 0
+        || !m_socket.waitForBytesWritten(20000)) {
+        if (error)
+            *error = QStringLiteral("IMAP FETCH 写入失败");
+        return false;
+    }
+
+    static const QRegularExpression literalRe(QStringLiteral("\\{(\\d+)\\}[\\r\\n]*$"));
+    static const QRegularExpression uidRe(QStringLiteral("UID (\\d+)"));
+    QByteArray metadata;
+    int fetched = 0;
+    while (true) {
+        QByteArray line;
+        if (!readLine(&line, error))
+            return false;
+        const QString status = taggedStatus(line, tag);
+        if (!status.isEmpty()) {
+            if (status != QStringLiteral("OK")) {
+                if (error)
+                    *error = QString::fromUtf8(line).trimmed();
+                return fetched > 0;
+            }
+            break;
+        }
+        if (!line.contains("FETCH")) {
+            continue;
+        }
+        metadata = line;
+        const auto literal = literalRe.match(QString::fromLatin1(line));
+        if (!literal.hasMatch())
+            continue;
+        QByteArray raw;
+        const int size = literal.captured(1).toInt();
+        if (size > 0 && !readLiteral(size, &raw, error))
+            return false;
+        if (raw.isEmpty())
+            continue;
+        const auto uidMatch = uidRe.match(QString::fromLatin1(metadata));
+        if (!uidMatch.hasMatch())
+            continue;
+        const QString remoteUid = uidMatch.captured(1);
+        Mail parsed = MimeParser::parse(raw, account.id, QStringLiteral("inbox"), nullptr);
+        parsed.remoteUid = remoteUid;
+        parsed.remoteFolder = account.imapFolder;
+        static const QRegularExpression flagsRe(QStringLiteral("FLAGS \\(([^)]*)\\)"));
+        const auto flagsMatch = flagsRe.match(QString::fromLatin1(metadata));
+        if (flagsMatch.hasMatch()) {
+            const QString flags = flagsMatch.captured(1).toLower();
+            parsed.unread = !flags.contains(QStringLiteral("\\seen"));
+            parsed.starred = flags.contains(QStringLiteral("\\flagged"));
+        }
+        static const QRegularExpression dateRe(QStringLiteral("INTERNALDATE \"([^\"]+)\""));
+        const auto dateMatch = dateRe.match(QString::fromLatin1(metadata));
+        if (dateMatch.hasMatch()) {
+            const QDateTime date = QLocale::c().toDateTime(dateMatch.captured(1),
+                                                           QStringLiteral("dd-MMM-yyyy HH:mm:ss Z"));
+            if (date.isValid())
+                parsed.date = date.toLocalTime();
+        }
+        mails->append(parsed);
+        ++fetched;
+    }
     return true;
 }
 
@@ -243,7 +414,7 @@ void ImapClient::logout()
 }
 
 bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString *error,
-                            int maxMessages)
+                            int maxMessages, const QSet<QString> &skipUids)
 {
     if (!connectToServer(account, error))
         return false;
@@ -251,8 +422,8 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
         m_socket.close();
         return false;
     }
-    if (!selectFolder(account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder,
-                      error)) {
+    const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder;
+    if (!selectFolder(folder, error)) {
         logout();
         return false;
     }
@@ -261,17 +432,66 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
         logout();
         return false;
     }
-    const int start = qMax(0, uids.size() - maxMessages);
-    for (int i = start; i < uids.size(); ++i) {
+    if (maxMessages > 0 && uids.size() > maxMessages)
+        uids = uids.mid(uids.size() - maxMessages);
+
+    QList<int> pending;
+    for (const int uid : uids) {
+        if (!skipUids.contains(QString::number(uid)))
+            pending << uid;
+    }
+    if (pending.isEmpty()) {
+        logout();
+        return true;
+    }
+
+    QStringList errors;
+    // 先批量取：正常情况下一次往返就能拿完新邮件。
+    const int batchSize = 50;
+    QList<int> remaining;
+    for (int i = 0; i < pending.size(); i += batchSize) {
+        const QList<int> chunk = pending.mid(i, batchSize);
+        const int before = int(mails->size());
+        QString batchError;
+        if (!fetchMany(chunk, account, mails, &batchError)) {
+            // 批量失败时退回逐封取，单封损坏不会拖垮整次同步。
+            for (const int uid : chunk)
+                remaining << uid;
+            if (mails->size() == before && !batchError.isEmpty())
+                errors << batchError;
+        } else if (mails->size() - before < chunk.size()) {
+            // 服务器少给了内容：把没拿到的补一遍。
+            QSet<QString> got;
+            for (const Mail &m : *mails)
+                got.insert(m.remoteUid);
+            for (const int uid : chunk) {
+                if (!got.contains(QString::number(uid)))
+                    remaining << uid;
+            }
+        }
+    }
+
+    int failures = 0;
+    for (const int uid : remaining) {
         Mail mail;
-        if (fetchUid(uids.at(i), account, &mail, error)) {
+        QString fetchError;
+        if (fetchUid(uid, account, &mail, &fetchError)) {
             mails->append(mail);
         } else {
-            logout();
-            return false;
+            ++failures;
+            if (!fetchError.isEmpty())
+                errors << fetchError;
         }
     }
     logout();
+
+    if (failures > 0 && mails->isEmpty()) {
+        if (error)
+            *error = errors.isEmpty() ? QStringLiteral("IMAP 收信失败") : errors.first();
+        return false;
+    }
+    if (!errors.isEmpty() && error)
+        *error = QStringLiteral("%1 封邮件读取失败：%2").arg(failures).arg(errors.first());
     return true;
 }
 

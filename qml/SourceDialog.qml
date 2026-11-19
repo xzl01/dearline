@@ -91,7 +91,7 @@ Item {
                 padding: 14
                 color: "#1F2633"
                 selectionColor: root.theme.brand
-                font.family: "DejaVu Sans Mono"
+                font.family: root.theme.monoFontFamily
                 font.pixelSize: 12
                 background: Rectangle {
                     radius: 10

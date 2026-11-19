@@ -100,7 +100,7 @@ Rectangle {
             width: parent.width - 80
             text: agentServer.socketPath
             color: root.theme.textMuted
-            font.family: "DejaVu Sans Mono"
+            font.family: root.theme.monoFontFamily
             font.pixelSize: 11
             elide: Text.ElideMiddle
         }
@@ -120,7 +120,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "dearline-cli list --folder inbox"
                 color: "#334155"
-                font.family: "DejaVu Sans Mono"
+                font.family: root.theme.monoFontFamily
                 font.pixelSize: 11
             }
 

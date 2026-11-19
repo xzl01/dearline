@@ -23,8 +23,9 @@ private:
     bool command(const QByteArray &line, int expected, QString *error);
     bool commandAny(const QByteArray &line, const QList<int> &expected, QString *error);
     bool readResponse(int *code, QString *text, QString *error);
+    bool greet(QString *error);
     bool login(const Account &account, QString *error);
-    bool waitFor(const char *signal, int timeout, QString *error);
+    bool waitFor(int timeout, QString *error);
 
     QSslSocket m_socket;
 };

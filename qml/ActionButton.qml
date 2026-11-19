@@ -7,7 +7,7 @@ Item {
     property string icon: "archive"
     property string text: ""
     property string trailingIcon: ""
-    property bool enabled: true
+    // 不重复声明 enabled：沿用 Item.enabled，禁用时子项也不再接收鼠标事件。
     signal clicked()
 
     implicitWidth: content.implicitWidth + 18

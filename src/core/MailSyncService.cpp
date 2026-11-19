@@ -15,6 +15,15 @@ MailSyncService::MailSyncService(MailStore *store, QObject *parent)
 {
 }
 
+MailSyncService::~MailSyncService()
+{
+    // 退出时等待后台线程收尾，避免进程结束时线程仍在访问已销毁的对象。
+    if (m_thread && m_thread->isRunning()) {
+        m_thread->requestInterruption();
+        m_thread->wait(5000);
+    }
+}
+
 void MailSyncService::syncAccount(const QString &accountId)
 {
     if (m_busy)
@@ -29,16 +38,19 @@ void MailSyncService::syncAccount(const QString &accountId)
         emit finished(accountId, false, QStringLiteral("该账户尚未配置 IMAP 收信"), 0);
         return;
     }
+    const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder;
+    const QSet<QString> known = m_store->knownRemoteUids(account.id, folder);
+
     m_busy = true;
     m_accountId = accountId;
     emit started(accountId);
 
     QPointer<MailSyncService> guard(this);
-    QThread *thread = QThread::create([guard, account]() {
+    m_thread = QThread::create([guard, account, known]() {
         QList<Mail> mails;
         QString error;
         ImapClient client;
-        const bool ok = client.fetchInbox(account, &mails, &error);
+        const bool ok = client.fetchInbox(account, &mails, &error, 30, known);
         if (!guard)
             return;
         QMetaObject::invokeMethod(guard, [guard, account, ok, mails, error]() {
@@ -46,8 +58,11 @@ void MailSyncService::syncAccount(const QString &accountId)
                 guard->applyResult(account, ok, mails, error);
         }, Qt::QueuedConnection);
     });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
+    connect(m_thread, &QThread::finished, this, [this]() {
+        m_thread = nullptr;
+    });
+    connect(m_thread, &QThread::finished, m_thread, &QObject::deleteLater);
+    m_thread->start();
 }
 
 void MailSyncService::applyResult(const Account &account, bool ok, const QList<Mail> &mails,
@@ -57,17 +72,17 @@ void MailSyncService::applyResult(const Account &account, bool ok, const QList<M
         finish(account.id, false, error.isEmpty() ? QStringLiteral("IMAP 同步失败") : error, 0);
         return;
     }
-    int fetched = 0;
-    for (const Mail &mail : mails) {
-        if (m_store->upsertRemoteMail(mail))
-            ++fetched;
+    const int inserted = mails.isEmpty() ? 0 : m_store->upsertRemoteMails(mails);
+    if (inserted < 0) {
+        finish(account.id, false, QStringLiteral("邮件写入本地失败"), 0);
+        return;
     }
     m_store->updateAccount(account.id,
                            QVariantMap{{QStringLiteral("lastMailSync"), QDateTime::currentDateTime()}});
-    finish(account.id, true,
-           fetched == 0 ? QStringLiteral("没有新邮件")
-                        : QStringLiteral("已同步 %1 封邮件").arg(fetched),
-           fetched);
+    const QString message = mails.isEmpty() ? QStringLiteral("没有新邮件")
+        : inserted == 0                 ? QStringLiteral("已是最新（%1 封已存在）").arg(mails.size())
+                                        : QStringLiteral("收到 %1 封新邮件").arg(inserted);
+    finish(account.id, true, message, inserted);
 }
 
 void MailSyncService::finish(const QString &accountId, bool ok, const QString &message, int fetched)

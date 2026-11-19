@@ -13,6 +13,17 @@ file(GLOB QML_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js"
 )
 
+option(DEARLINE_BUILD_BENCH "构建性能基准工具（不参与测试）" OFF)
+option(DEARLINE_WARNINGS "为本项目目标开启编译警告" ON)
+
+if(DEARLINE_WARNINGS)
+    if(MSVC)
+        add_compile_options(/W4)
+    else()
+        add_compile_options(-Wall -Wextra -Wpedantic)
+    endif()
+endif()
+
 add_library(dearline_core STATIC
     src/core/Account.h
     src/core/Account.cpp
@@ -123,6 +134,14 @@ add_test(NAME mime COMMAND tst_mime)
 qt_add_executable(tst_sync tests/tst_sync.cpp)
 target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)
 add_test(NAME sync COMMAND tst_sync)
+
+if(DEARLINE_BUILD_BENCH)
+    qt_add_executable(dearline-bench tools/bench_store.cpp)
+    target_link_libraries(dearline-bench PRIVATE dearline_core)
+
+    qt_add_executable(dearline-netcheck tools/netcheck.cpp)
+    target_link_libraries(dearline-netcheck PRIVATE Qt6::Network)
+endif()
 
 if(APPLE)
     install(TARGETS dearline BUNDLE DESTINATION . RUNTIME DESTINATION bin)

@@ -483,7 +483,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: agentServer.socketPath
                         color: "#334155"
-                        font.family: "DejaVu Sans Mono"
+                        font.family: root.theme.monoFontFamily
                         font.pixelSize: 12
                         elide: Text.ElideMiddle
                     }
@@ -536,7 +536,7 @@ Item {
                               + "dearline-cli read m-1001 --json\n"
                               + "dearline-cli archive m-1014"
                         color: "#D7E2F5"
-                        font.family: "DejaVu Sans Mono"
+                        font.family: root.theme.monoFontFamily
                         font.pixelSize: 12
                         lineHeight: 1.5
                     }
@@ -589,7 +589,7 @@ Item {
                         y: 10
                         text: "{\n  \"mcpServers\": {\n    \"dearline\": { \"command\": \"dearline-mcp\" }\n  }\n}"
                         color: "#334155"
-                        font.family: "DejaVu Sans Mono"
+                        font.family: root.theme.monoFontFamily
                         font.pixelSize: 11
                     }
 

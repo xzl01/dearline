@@ -6,8 +6,10 @@
 #include "core/SearchQuery.h"
 #include "core/Task.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QTimer>
 #include <QVariantList>
@@ -91,6 +93,8 @@ public:
     QVariantList threadMails(const QString &id) const;
     bool contains(const QString &id) const;
     bool upsertRemoteMail(const Mail &mail, QString *error = nullptr);
+    int upsertRemoteMails(const QList<Mail> &mails, QString *error = nullptr);
+    QSet<QString> knownRemoteUids(const QString &accountId, const QString &folder) const;
     QVariantList activities() const { return m_activities; }
 
     bool archive(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
@@ -119,6 +123,7 @@ public:
     bool accountUsesSmtp(const QString &accountId) const;
     QVariantList pendingOutbox() const;
     bool setSmtpResult(const QString &id, const QString &status, const QString &error = QString());
+    bool setMessageId(const QString &id, const QString &messageId);
 
     QVariantList syncTasks(const QString &accountId) const;
     bool applyRemoteTask(const Task &task, QString *error = nullptr);

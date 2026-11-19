@@ -115,6 +115,10 @@ QJsonObject Mail::toJson() const
     o.insert(QStringLiteral("remoteUid"), remoteUid);
     o.insert(QStringLiteral("remoteFolder"), remoteFolder);
     o.insert(QStringLiteral("messageId"), messageId);
+    if (!inReplyTo.isEmpty())
+        o.insert(QStringLiteral("inReplyTo"), inReplyTo);
+    if (!references.isEmpty())
+        o.insert(QStringLiteral("references"), QJsonArray::fromStringList(references));
     o.insert(QStringLiteral("smtpStatus"), smtpStatus);
     o.insert(QStringLiteral("smtpError"), smtpError);
     o.insert(QStringLiteral("threadId"), threadId);
@@ -155,6 +159,9 @@ Mail Mail::fromJson(const QJsonObject &obj)
     m.remoteUid = obj.value(QStringLiteral("remoteUid")).toString();
     m.remoteFolder = obj.value(QStringLiteral("remoteFolder")).toString();
     m.messageId = obj.value(QStringLiteral("messageId")).toString();
+    m.inReplyTo = obj.value(QStringLiteral("inReplyTo")).toString();
+    for (const QJsonValue &v : obj.value(QStringLiteral("references")).toArray())
+        m.references << v.toString();
     m.smtpStatus = obj.value(QStringLiteral("smtpStatus")).toString();
     m.smtpError = obj.value(QStringLiteral("smtpError")).toString();
     m.threadId = obj.value(QStringLiteral("threadId")).toString();

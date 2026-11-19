@@ -880,6 +880,16 @@ QVariantList MailStore::pendingOutbox() const
     return out;
 }
 
+bool MailStore::setMessageId(const QString &id, const QString &messageId)
+{
+    Mail *m = findMail(id);
+    if (!m || messageId.isEmpty())
+        return false;
+    m->messageId = messageId;
+    saveMail(*m);
+    return true;
+}
+
 bool MailStore::setSmtpResult(const QString &id, const QString &status, const QString &error)
 {
     Mail *m = findMail(id);
@@ -891,13 +901,14 @@ bool MailStore::setSmtpResult(const QString &id, const QString &status, const QS
     emit mailUpdated(id);
     rebuild();
     notifyCounts();
-    recordActivity(QStringLiteral("smtp"),
-                   status == QStringLiteral("sent") ? QStringLiteral("smtp_sent")
-                                                    : QStringLiteral("smtp_failed"),
-                   status == QStringLiteral("sent")
-                       ? QStringLiteral("已通过 SMTP 发送「%1」").arg(m->subject)
-                       : QStringLiteral("SMTP 发送失败「%1」：%2").arg(m->subject, error),
-                   false);
+    // pending 只是重新入队，不记活动；只有真正发送成功/失败才写日志。
+    if (status == QStringLiteral("sent")) {
+        recordActivity(QStringLiteral("smtp"), QStringLiteral("smtp_sent"),
+                       QStringLiteral("已通过 SMTP 发送「%1」").arg(m->subject), false);
+    } else if (status == QStringLiteral("failed")) {
+        recordActivity(QStringLiteral("smtp"), QStringLiteral("smtp_failed"),
+                       QStringLiteral("SMTP 发送失败「%1」：%2").arg(m->subject, error), false);
+    }
     return true;
 }
 
@@ -1425,47 +1436,191 @@ QVariantList MailStore::threadMails(const QString &id) const
 
 bool MailStore::upsertRemoteMail(const Mail &mail, QString *error)
 {
-    if (mail.accountId.isEmpty() || account(mail.accountId).isEmpty()) {
-        if (error)
-            *error = QStringLiteral("找不到账户: %1").arg(mail.accountId);
-        return false;
+    return upsertRemoteMails({mail}, error) >= 0;
+}
+
+QSet<QString> MailStore::knownRemoteUids(const QString &accountId, const QString &folder) const
+{
+    QSet<QString> uids;
+    for (const Mail &m : m_mails) {
+        if (m.accountId == accountId && m.remoteFolder == folder && !m.remoteUid.isEmpty())
+            uids.insert(m.remoteUid);
     }
-    Mail *existing = nullptr;
-    for (Mail &m : m_mails) {
-        if (m.accountId != mail.accountId)
-            continue;
-        if (!mail.remoteUid.isEmpty() && !m.remoteUid.isEmpty()
-            && m.remoteFolder == mail.remoteFolder && m.remoteUid == mail.remoteUid) {
-            existing = &m;
-            break;
-        }
-        if (!mail.messageId.isEmpty() && !m.messageId.isEmpty() && m.messageId == mail.messageId) {
-            existing = &m;
-            break;
+    return uids;
+}
+
+namespace {
+
+QString remoteKey(const Mail &mail)
+{
+    return mail.accountId + QChar(0x1f) + mail.remoteFolder + QChar(0x1f) + mail.remoteUid;
+}
+
+QString messageKey(const Mail &mail)
+{
+    return mail.accountId + QChar(0x1f) + mail.messageId;
+}
+
+// 用服务器副本更新本地邮件，但保留用户在本地做出的状态：
+// 已读只能单向推进、星标只增不减、归档后的文件夹不被同步拉回收件箱。
+void mergeRemote(Mail &existing, const Mail &incoming, bool *changed)
+{
+    const QString id = existing.id;
+    const QStringList labels = existing.labels;
+    const QString folder = existing.folder;
+    const bool wasUnread = existing.unread;
+    const bool wasStarred = existing.starred;
+    const QString smtpStatus = existing.smtpStatus;
+    const QString smtpError = existing.smtpError;
+    const QDateTime created = existing.date;
+
+    const bool differs = existing.subject != incoming.subject
+        || existing.body != incoming.body
+        || existing.fromEmail != incoming.fromEmail
+        || existing.fromName != incoming.fromName
+        || existing.remoteUid != incoming.remoteUid
+        || existing.unread != incoming.unread
+        || existing.starred != incoming.starred
+        || existing.attachments.size() != incoming.attachments.size()
+        || !created.isValid();
+    if (!differs)
+        return;
+
+    existing = incoming;
+    existing.id = id;
+    existing.labels = labels;
+    if (!folder.isEmpty())
+        existing.folder = folder;
+    existing.unread = wasUnread && incoming.unread;
+    existing.starred = wasStarred || incoming.starred;
+    if (!smtpStatus.isEmpty()) {
+        existing.smtpStatus = smtpStatus;
+        existing.smtpError = smtpError;
+    }
+    if (existing.threadId.isEmpty())
+        existing.threadId = existing.id;
+    *changed = true;
+}
+
+} // namespace
+
+int MailStore::upsertRemoteMails(const QList<Mail> &mails, QString *error)
+{
+    for (const Mail &mail : mails) {
+        if (mail.accountId.isEmpty() || account(mail.accountId).isEmpty()) {
+            if (error)
+                *error = QStringLiteral("找不到账户: %1").arg(mail.accountId);
+            return -1;
         }
     }
-    if (existing) {
-        const QString id = existing->id;
-        const QStringList labels = existing->labels;
-        *existing = mail;
-        existing->id = id;
-        existing->labels = labels;
-        if (existing->threadId.isEmpty())
-            existing->threadId = existing->id;
-        saveMail(*existing);
-        emit mailUpdated(existing->id);
+    if (mails.isEmpty())
+        return 0;
+
+    QList<int> touched;
+    QList<Mail> inserted;
+    bool changed = false;
+
+    if (mails.size() == 1) {
+        // 单封插入不做索引，避免为一次 upsert 扫描整张表。
+        const Mail &incoming = mails.first();
+        int index = -1;
+        for (int i = m_mails.size() - 1; i >= 0; --i) {
+            const Mail &m = m_mails.at(i);
+            if (m.accountId != incoming.accountId)
+                continue;
+            if (!incoming.remoteUid.isEmpty() && m.remoteUid == incoming.remoteUid
+                && m.remoteFolder == incoming.remoteFolder) {
+                index = i;
+                break;
+            }
+            if (!incoming.messageId.isEmpty() && m.messageId == incoming.messageId) {
+                index = i;
+                break;
+            }
+        }
+        if (index >= 0) {
+            mergeRemote(m_mails[index], incoming, &changed);
+            if (!changed)
+                return 0;
+            touched << index;
+        } else {
+            Mail m = incoming;
+            if (m.id.isEmpty())
+                m.id = newId(QStringLiteral("m"));
+            if (m.threadId.isEmpty())
+                m.threadId = m.id;
+            m_mails << m;
+            inserted << m;
+            changed = true;
+        }
     } else {
-        Mail m = mail;
-        if (m.id.isEmpty())
-            m.id = newId(QStringLiteral("m"));
-        if (m.threadId.isEmpty())
-            m.threadId = m.id;
-        m_mails << m;
-        saveMail(m);
+        // 批量插入先建索引，避免每封邮件线性扫描（同步 3000 封时是 O(n²)）。
+        QHash<QString, int> byUid;
+        QHash<QString, int> byMessageId;
+        byUid.reserve(m_mails.size());
+        byMessageId.reserve(m_mails.size());
+        for (int i = 0; i < m_mails.size(); ++i) {
+            const Mail &m = m_mails.at(i);
+            if (!m.remoteUid.isEmpty())
+                byUid.insert(remoteKey(m), i);
+            if (!m.messageId.isEmpty())
+                byMessageId.insert(messageKey(m), i);
+        }
+        for (const Mail &incoming : mails) {
+            int index = -1;
+            if (!incoming.remoteUid.isEmpty())
+                index = byUid.value(remoteKey(incoming), -1);
+            if (index < 0 && !incoming.messageId.isEmpty())
+                index = byMessageId.value(messageKey(incoming), -1);
+            if (index >= 0) {
+                bool rowChanged = false;
+                mergeRemote(m_mails[index], incoming, &rowChanged);
+                if (rowChanged)
+                    touched << index;
+            } else {
+                Mail m = incoming;
+                if (m.id.isEmpty())
+                    m.id = newId(QStringLiteral("m"));
+                if (m.threadId.isEmpty())
+                    m.threadId = m.id;
+                if (!m.remoteUid.isEmpty())
+                    byUid.insert(remoteKey(m), int(m_mails.size()));
+                if (!m.messageId.isEmpty())
+                    byMessageId.insert(messageKey(m), int(m_mails.size()));
+                m_mails << m;
+                inserted << m;
+            }
+        }
+        changed = !touched.isEmpty() || !inserted.isEmpty();
     }
+    if (!changed)
+        return 0;
+
+    if (touched.size() + inserted.size() > 1 && m_db.isOpen()) {
+        if (m_db.transaction()) {
+            for (const int index : touched)
+                saveMail(m_mails.at(index));
+            for (const Mail &mail : inserted)
+                saveMail(mail);
+            m_db.commit();
+        } else {
+            for (const int index : touched)
+                saveMail(m_mails.at(index));
+            for (const Mail &mail : inserted)
+                saveMail(mail);
+        }
+    } else {
+        for (const int index : touched)
+            saveMail(m_mails.at(index));
+        for (const Mail &mail : inserted)
+            saveMail(mail);
+    }
+
+    for (const int index : touched)
+        emit mailUpdated(m_mails.at(index).id);
     rebuild();
     notifyCounts();
-    return true;
+    return int(inserted.size());
 }
 
 bool MailStore::contains(const QString &id) const
@@ -2025,6 +2180,12 @@ QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
         }
     }
     replyMail.subject = subjectWithPrefix(original.subject, QStringLiteral("Re:"));
+    if (!original.messageId.isEmpty()) {
+        replyMail.inReplyTo = original.messageId;
+        replyMail.references = original.references;
+        if (!replyMail.references.contains(original.messageId))
+            replyMail.references << original.messageId;
+    }
     replyMail.body = body;
     if (!replyMail.body.endsWith(QLatin1Char('\n')))
         replyMail.body += QLatin1Char('\n');
