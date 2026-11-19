@@ -9,13 +9,19 @@ BUILD_DIR="${BUILD_DIR:-$ROOT/build-mac}"
 APP="$BUILD_DIR/Dearline.app"
 VERSION="0.1.0"
 DIST="$ROOT/dist"
-ZIP="$DIST/Dearline-${VERSION}-macOS-arm64.zip"
 
 if [[ ! -x "$QT_PREFIX/bin/macdeployqt" ]]; then
     echo "找不到 Qt: $QT_PREFIX" >&2
     echo "请设置 QT_PREFIX 指向 Qt 6.12 macOS 目录" >&2
     exit 1
 fi
+
+# 构建标记：git 短哈希 + 构建时间。写进包内 build-info.txt，也用于文件名，
+# 这样即使 Finder 的时间戳不可信，也能一眼看出是哪次构建。
+HASH="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo sync)"
+STAMP="$HASH · $(date '+%m-%d %H:%M')"
+ZIP="$DIST/Dearline-${VERSION}-macOS-arm64-${HASH}.zip"
+LATEST_ZIP="$DIST/Dearline-${VERSION}-macOS-arm64.zip"
 
 cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$QT_PREFIX"
@@ -50,17 +56,27 @@ for module in QtQuick QtQml Qt; do
     fi
 done
 
+# 包内构建信息：解压后可以直接 cat 这个文件确认版本。
+printf '见信 Dearline %s\n构建: %s\n架构: arm64\n' "$VERSION" "$STAMP" \
+    > "$APP/Contents/Resources/build-info.txt"
+
 xattr -cr "$APP" 2>/dev/null || true
 codesign --force --deep --sign - "$APP"
-# Finder 里显示的“修改日期”取 bundle 目录时间，签名后刷新成当前时间，避免看起来像旧构建。
+
+# Finder 显示的“修改日期”取 bundle 目录时间：签名后刷新成构建时间。
+# 必须在打 zip 之前完成，否则解压出来的还是旧时间。
 touch "$APP"
 
 mkdir -p "$DIST"
-rm -f "$ZIP"
+rm -f "$ZIP" "$LATEST_ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+cp "$ZIP" "$LATEST_ZIP"
 
 # 同时在 dist/ 放一份可直接双击的 .app（每次覆盖，避免留下旧构建）。
 rm -rf "$DIST/Dearline.app"
 ditto "$APP" "$DIST/Dearline.app"
-echo "已生成 $ZIP"
+touch "$DIST/Dearline.app"
+
+echo "构建标记: $STAMP"
+echo "已生成 ${ZIP}（同时复制为 $(basename "${LATEST_ZIP}")）"
 echo "校验: shasum -a 256 $ZIP"
