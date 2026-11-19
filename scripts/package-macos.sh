@@ -56,5 +56,9 @@ codesign --force --deep --sign - "$APP"
 mkdir -p "$DIST"
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+# 同时在 dist/ 放一份可直接双击的 .app（每次覆盖，避免留下旧构建）。
+rm -rf "$DIST/Dearline.app"
+ditto "$APP" "$DIST/Dearline.app"
 echo "已生成 $ZIP"
 echo "校验: shasum -a 256 $ZIP"
