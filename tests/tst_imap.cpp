@@ -20,6 +20,7 @@ class MockImapThread : public QThread
 public:
     quint16 port = 0;
     bool rejectLogin = false;
+    bool rejectPlainAuth = false;
     bool sawPlainAuth = false;
     QSet<QByteArray> failingUids;
 
@@ -57,7 +58,10 @@ protected:
                                 socket->write(tag + " OK LOGIN completed\r\n");
                         } else if (cmd.startsWith("AUTHENTICATE PLAIN")) {
                             sawPlainAuth = true;
-                            socket->write(tag + " OK AUTHENTICATE completed\r\n");
+                            if (rejectPlainAuth)
+                                socket->write(tag + " NO invalid credentials\r\n");
+                            else
+                                socket->write(tag + " OK AUTHENTICATE completed\r\n");
                         } else if (cmd.startsWith("SELECT")) {
                             socket->write("* 2 EXISTS\r\n" + tag + " OK [READ-WRITE] SELECT completed\r\n");
                         } else if (cmd.startsWith("UID SEARCH")) {
@@ -230,6 +234,34 @@ private slots:
         QCOMPARE(mails.size(), 1);
         QCOMPARE(mails.first().remoteUid, QStringLiteral("11"));
         QVERIFY(error.contains(QStringLiteral("1 封")));
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+void authFailureMessageIsFriendly()
+    {
+        // 服务器拒绝 LOGIN 且不支持 AUTHENTICATE PLAIN 时，给出可操作的中文提示。
+        MockImapThread server;
+        server.rejectLogin = true;
+        server.rejectPlainAuth = true;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("wrong");
+
+        ImapClient client;
+        QString error;
+        QVERIFY(!client.testConnection(account, &error));
+        QVERIFY2(error.contains(QStringLiteral("认证失败")), qPrintable(error));
+        QVERIFY2(error.contains(QStringLiteral("应用专用密码")), qPrintable(error));
 
         server.quit();
         QVERIFY(server.wait(3000));

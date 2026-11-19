@@ -218,7 +218,9 @@ bool ImapClient::login(const Account &account, QString *error)
     if (authenticatePlain(account, &authError))
         return true;
     if (error)
-        *error = QStringLiteral("%1；AUTHENTICATE PLAIN 也失败：%2").arg(*error, authError);
+        *error = QStringLiteral("认证失败：请检查用户名与密码。Gmail / Outlook / QQ 等"
+                                "需要在服务商后台生成「应用专用密码」，不能直接用登录密码（服务器返回：%1）")
+                     .arg(*error);
     return false;
 }
 
