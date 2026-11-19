@@ -279,29 +279,24 @@ Item {
                         font.pixelSize: 13
                     }
 
-                    Rectangle {
+                    Text {
                         x: 92
-                        y: 17
-                        width: 380
-                        height: 8
-                        radius: 4
-                        color: "#EEF1F6"
-
-                        Rectangle {
-                            width: parent.width * 0.82
-                            height: parent.height
-                            radius: 4
-                            color: root.theme.brand
-                        }
+                        y: 16
+                        // 绑定 settingsVisible，每次打开设置都重新统计一次实际占用。
+                        text: app.settingsVisible ? store.dataSizeLabel() : ""
+                        color: root.theme.text
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 15
+                        font.weight: Font.Medium
                     }
 
                     Text {
-                        x: 486
-                        y: 12
-                        text: "已使用 82%"
+                        x: 92
+                        y: 38
+                        text: "邮件、待办与账户都存在本机 SQLite（mail.db）"
                         color: root.theme.textMuted
                         font.family: root.theme.fontFamily
-                        font.pixelSize: 12
+                        font.pixelSize: 11
                     }
                 }
 

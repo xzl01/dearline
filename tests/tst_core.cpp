@@ -256,6 +256,27 @@ private slots:
         m_app->setFolder(QStringLiteral("inbox"));
     }
 
+    void storageLabelAndComposeGuard()
+    {
+        // 存储占用来自真实文件大小，不是写死的百分比。
+        const QString label = m_store->dataSizeLabel();
+        QVERIFY(!label.isEmpty());
+        QVERIFY(label != QStringLiteral("—"));
+
+        // 没有账户时点「写邮件」应该引导去添加账户，而不是打开写信窗口。
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MailStore fresh;
+        QString error;
+        QVERIFY2(fresh.open(dir.path(), &error), qPrintable(error));
+        QCOMPARE(fresh.accountList().size(), 0);
+        AppController controller(&fresh);
+        QSignalSpy spy(&controller, &AppController::addAccountRequested);
+        controller.openCompose(QStringLiteral("new"));
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(!controller.composeVisible());
+    }
+
     void emptyTrashClearsAndUndoes()
     {
         QVERIFY(m_store->trash({QStringLiteral("m-1004"), QStringLiteral("m-1012")}));

@@ -332,6 +332,12 @@ QStringList AppController::splitRecipients(const QString &text) const
 
 void AppController::openCompose(const QString &mode, const QString &id)
 {
+    // 还没有账户时，写邮件先去添加账户，避免写完发不出去。
+    if (m_store->accountList().isEmpty()) {
+        showToast(QStringLiteral("请先添加邮箱账户"), true);
+        emit addAccountRequested();
+        return;
+    }
     QVariantMap data;
     data.insert(QStringLiteral("mode"), mode);
     data.insert(QStringLiteral("mailId"), id);

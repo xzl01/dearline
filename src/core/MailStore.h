@@ -94,6 +94,9 @@ public:
     QVariantMap mail(const QString &id) const;
     QVariantList threadMails(const QString &id) const;
     bool contains(const QString &id) const;
+    // 数据目录里 SQLite 文件的实际占用，用于设置页展示。
+    Q_INVOKABLE QString dataSizeLabel() const;
+
     bool upsertRemoteMail(const Mail &mail, QString *error = nullptr);
     int upsertRemoteMails(const QList<Mail> &mails, QString *error = nullptr);
     QSet<QString> knownRemoteUids(const QString &accountId, const QString &folder) const;

@@ -1455,6 +1455,25 @@ bool MailStore::upsertRemoteMail(const Mail &mail, QString *error)
     return upsertRemoteMails({mail}, error) >= 0;
 }
 
+QString MailStore::dataSizeLabel() const
+{
+    if (m_dataDir.isEmpty())
+        return QStringLiteral("—");
+    qint64 bytes = 0;
+    const QDir dir(m_dataDir);
+    for (const QString &name : {QStringLiteral("mail.db"), QStringLiteral("mail.db-wal"),
+                                QStringLiteral("mail.db-shm")}) {
+        const QFileInfo info(dir.filePath(name));
+        if (info.exists())
+            bytes += info.size();
+    }
+    const double kb = double(bytes) / 1024.0;
+    const double mb = kb / 1024.0;
+    if (mb >= 1.0)
+        return QStringLiteral("%1 MB").arg(mb, 0, 'f', mb >= 10 ? 1 : 2);
+    return QStringLiteral("%1 KB").arg(kb, 0, 'f', 0);
+}
+
 QSet<QString> MailStore::knownRemoteUids(const QString &accountId, const QString &folder) const
 {
     QSet<QString> uids;
