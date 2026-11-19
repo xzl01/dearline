@@ -192,7 +192,8 @@ Window {
     }
     Shortcut {
         // 平台标准撤销：macOS 是 ⌘Z，其它是 Ctrl+Z。
-        sequence: StandardKey.Undo
+        // StandardKey 会展开成多个按键，用 sequences 一次性绑定，避免只绑到第一个。
+        sequences: [StandardKey.Undo]
         enabled: !typing && app.canUndo
         onActivated: app.undo()
     }

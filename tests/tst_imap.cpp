@@ -239,7 +239,35 @@ private slots:
         QVERIFY(server.wait(3000));
     }
 
-void authFailureMessageIsFriendly()
+void syncFailureRecordsError()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MailStore store;
+        QString error;
+        QVERIFY2(store.open(dir.path(), &error), qPrintable(error));
+        const QString id = store.createAccount(QStringLiteral("坏账户"),
+                                              QStringLiteral("bad@example.com"), QString());
+        QVERIFY(store.updateAccount(id,
+                                    QVariantMap{{QStringLiteral("imapHost"), QStringLiteral("127.0.0.1")},
+                                                {QStringLiteral("imapPort"), 9},
+                                                {QStringLiteral("imapSecurity"), QStringLiteral("none")},
+                                                {QStringLiteral("username"), QStringLiteral("u")},
+                                                {QStringLiteral("password"), QStringLiteral("p")},
+                                                {QStringLiteral("mailSyncEnabled"), true}}));
+        MailSyncService sync(&store);
+        QSignalSpy finished(&sync, &MailSyncService::finished);
+        sync.syncAccount(id);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 15000);
+        QVERIFY(!finished.first().at(1).toBool());
+
+        const QVariantMap account = store.account(id);
+        QVERIFY2(!account.value(QStringLiteral("lastMailError")).toString().isEmpty(),
+                 "失败原因要留在账户上，设置页才能显示");
+        QVERIFY(!account.value(QStringLiteral("lastMailSyncLabel")).toString().isEmpty());
+    }
+
+    void authFailureMessageIsFriendly()
     {
         // 服务器拒绝 LOGIN 且不支持 AUTHENTICATE PLAIN 时，给出可操作的中文提示。
         MockImapThread server;

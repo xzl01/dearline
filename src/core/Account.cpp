@@ -29,6 +29,8 @@ QJsonObject Account::toJson() const
     o.insert(QStringLiteral("mailSyncEnabled"), mailSyncEnabled);
     if (lastMailSync.isValid())
         o.insert(QStringLiteral("lastMailSync"), lastMailSync.toUTC().toString(Qt::ISODate));
+    if (!lastMailError.isEmpty())
+        o.insert(QStringLiteral("lastMailError"), lastMailError);
     return o;
 }
 
@@ -55,6 +57,7 @@ Account Account::fromJson(const QJsonObject &obj)
     a.username = obj.value(QStringLiteral("username")).toString();
     a.password = obj.value(QStringLiteral("password")).toString();
     a.mailSyncEnabled = obj.value(QStringLiteral("mailSyncEnabled")).toBool();
+    a.lastMailError = obj.value(QStringLiteral("lastMailError")).toString();
     a.lastMailSync = QDateTime::fromString(obj.value(QStringLiteral("lastMailSync")).toString(), Qt::ISODate);
     if (a.lastMailSync.isValid())
         a.lastMailSync = a.lastMailSync.toLocalTime();

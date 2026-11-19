@@ -344,6 +344,10 @@ QVariantMap MailStore::accountConfig(const QString &id) const
                     ++openCount;
             }
         }
+        map.insert(QStringLiteral("lastMailSyncLabel"),
+                   a.lastMailSync.isValid() ? a.lastMailSync.toLocalTime().toString(
+                                                  QStringLiteral("MM-dd HH:mm"))
+                                            : QString());
         map.insert(QStringLiteral("mailCount"), mailCount);
         map.insert(QStringLiteral("taskCount"), taskCount);
         map.insert(QStringLiteral("openTaskCount"), openCount);
@@ -513,6 +517,8 @@ bool MailStore::updateAccount(const QString &id, const QVariantMap &fields, QStr
             a.lastMailSync = v.canConvert<QDateTime>() ? v.toDateTime()
                                                        : QDateTime::fromString(v.toString(), Qt::ISODate);
         }
+        if (fields.contains(QStringLiteral("lastMailError")))
+            a.lastMailError = fields.value(QStringLiteral("lastMailError")).toString();
         if (fields.contains(QStringLiteral("lastSync"))) {
             const QVariant v = fields.value(QStringLiteral("lastSync"));
             a.lastSync = v.canConvert<QDateTime>() ? v.toDateTime()

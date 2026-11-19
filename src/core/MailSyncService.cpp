@@ -69,16 +69,25 @@ void MailSyncService::applyResult(const Account &account, bool ok, const QList<M
                                   const QString &error)
 {
     if (!ok) {
-        finish(account.id, false, error.isEmpty() ? QStringLiteral("IMAP 同步失败") : error, 0);
+        const QString reason = error.isEmpty() ? QStringLiteral("IMAP 同步失败") : error;
+        // 失败原因留在账户上，设置页能直接看到，不用翻 Toast。
+        m_store->updateAccount(account.id,
+                               QVariantMap{{QStringLiteral("lastMailSync"), QDateTime::currentDateTime()},
+                                           {QStringLiteral("lastMailError"), reason}});
+        finish(account.id, false, reason, 0);
         return;
     }
     const int inserted = mails.isEmpty() ? 0 : m_store->upsertRemoteMails(mails);
     if (inserted < 0) {
+        m_store->updateAccount(account.id,
+                               QVariantMap{{QStringLiteral("lastMailSync"), QDateTime::currentDateTime()},
+                                           {QStringLiteral("lastMailError"), QStringLiteral("邮件写入本地失败")}});
         finish(account.id, false, QStringLiteral("邮件写入本地失败"), 0);
         return;
     }
     m_store->updateAccount(account.id,
-                           QVariantMap{{QStringLiteral("lastMailSync"), QDateTime::currentDateTime()}});
+                           QVariantMap{{QStringLiteral("lastMailSync"), QDateTime::currentDateTime()},
+                                       {QStringLiteral("lastMailError"), QString()}});
     const QString message = mails.isEmpty() ? QStringLiteral("没有新邮件")
         : inserted == 0                 ? QStringLiteral("已是最新（%1 封已存在）").arg(mails.size())
                                         : QStringLiteral("收到 %1 封新邮件").arg(inserted);

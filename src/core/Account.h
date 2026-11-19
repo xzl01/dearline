@@ -31,6 +31,7 @@ struct Account
     QString password;
     bool mailSyncEnabled = false;
     QDateTime lastMailSync;
+    QString lastMailError; // 最近一次收信失败的原因，成功时清空
 
     QJsonObject toJson() const;
     static Account fromJson(const QJsonObject &obj);

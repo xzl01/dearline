@@ -148,8 +148,9 @@ Item {
 
                     Item {
                         required property var modelData
+                        readonly property bool showSyncState: modelData.mailSyncEnabled === true
                         width: parent.width
-                        height: 64
+                        height: showSyncState ? 78 : 64
 
                         MouseArea {
                             anchors.fill: parent
@@ -181,6 +182,25 @@ Item {
                             color: root.theme.textMuted
                             font.family: root.theme.fontFamily
                             font.pixelSize: 13
+                        }
+
+                        Text {
+                            x: 58
+                            y: 50
+                            // 配置了收信的账户才显示上次结果；失败时给出原因
+                            visible: modelData.mailSyncEnabled === true
+                                     && ((modelData.lastMailSyncLabel || "").length > 0
+                                         || (modelData.lastMailError || "").length > 0)
+                            width: parent.width - 240
+                            text: {
+                                if ((modelData.lastMailError || "").length > 0)
+                                    return "上次收信失败：" + modelData.lastMailError
+                                return "上次收信 " + modelData.lastMailSyncLabel + " 成功"
+                            }
+                            color: (modelData.lastMailError || "").length > 0 ? "#D92D20" : root.theme.textMuted
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
                         }
 
                         Text {
