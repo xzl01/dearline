@@ -53,6 +53,8 @@ cmake --build build -j20
 
 数据目录默认是 `~/.local/share/Dearline`；可用 `--data-dir` 指定，或用 `--reset` 清空后重新生成演示邮箱。
 
+确认自己跑的是哪个构建：设置页底部的「构建 …」，或 `dearline-cli status` 输出的括号内容（形如 `4d582cf · 11-19 16:26`；Linux 侧从源码同步构建时显示 `sync · 时间`）。
+
 ```bash
 ./build/dearline --data-dir /tmp/dd --reset
 ```

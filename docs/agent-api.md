@@ -63,7 +63,7 @@
 | 方法 | 参数 | 说明 |
 | --- | --- | --- |
 | `system.ping` | — | 健康检查 |
-| `system.capabilities` | — | 方法、参数、示例、socket、agent 指引 |
+| `system.capabilities` | — | 方法、参数、示例、socket、agent 指引；`build` 为构建标记（git 短哈希 + 构建时间），用于确认当前运行的构建 |
 | `folder.list` | — | 文件夹/标签、计数、未读数 |
 | `mail.list` | `folder`, `unread`, `query`, `limit`, `offset`, `account` | 列表（不含正文；每行带 `threadCount` / `threadUnread`；`account` 省略为当前账户） |
 | `mail.get` | `id` | 单封邮件（含正文、附件元数据） |

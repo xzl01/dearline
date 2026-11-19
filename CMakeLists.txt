@@ -13,6 +13,21 @@ file(GLOB QML_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js"
 )
 
+# 构建标记：git 短哈希 + 构建时间，用来区分“看起来一样”的不同构建。
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE DEARLINE_GIT_HASH
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(NOT DEARLINE_GIT_HASH)
+    set(DEARLINE_GIT_HASH "sync")
+endif()
+string(TIMESTAMP DEARLINE_BUILD_TIME "%m-%d %H:%M")
+set(DEARLINE_BUILD_STAMP "${DEARLINE_GIT_HASH} · ${DEARLINE_BUILD_TIME}")
+message(STATUS "Dearline build stamp: ${DEARLINE_BUILD_STAMP}")
+
 option(DEARLINE_BUILD_BENCH "构建性能基准工具（不参与测试）" OFF)
 option(DEARLINE_WARNINGS "为本项目目标开启编译警告" ON)
 
@@ -62,6 +77,10 @@ add_library(dearline_core STATIC
 )
 target_include_directories(dearline_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(dearline_core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Sql Qt6::Network)
+target_compile_definitions(dearline_core PUBLIC
+    DEARLINE_VERSION="${PROJECT_VERSION}"
+    DEARLINE_BUILD_STAMP="${DEARLINE_BUILD_STAMP}"
+)
 
 qt_add_executable(dearline src/main.cpp)
 qt_add_resources(dearline "dearline_qml"
@@ -93,7 +112,6 @@ if(APPLE)
     )
 endif()
 
-target_compile_definitions(dearline PRIVATE DEARLINE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(dearline PRIVATE dearline_core Qt6::Quick Qt6::QuickControls2)
 
 qt_add_executable(dearline-cli src/cli/main.cpp)

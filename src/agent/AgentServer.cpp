@@ -435,6 +435,7 @@ QJsonObject AgentServer::capabilities() const
     QJsonObject out;
     out.insert(QStringLiteral("app"), QStringLiteral("见信 Dearline"));
     out.insert(QStringLiteral("version"), QCoreApplication::applicationVersion());
+    out.insert(QStringLiteral("build"), QStringLiteral(DEARLINE_BUILD_STAMP));
     out.insert(QStringLiteral("apiVersion"), 1);
     out.insert(QStringLiteral("protocol"), QStringLiteral("jsonrpc-2.0 / newline-delimited"));
     out.insert(QStringLiteral("socket"), m_socketPath);

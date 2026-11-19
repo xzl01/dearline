@@ -682,7 +682,7 @@ Item {
             anchors.leftMargin: 32
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 18
-            text: "见信 Dearline " + appVersion + " · 基于 Qt 6 / QML · 本地优先"
+            text: "见信 Dearline " + appVersion + " · 构建 " + buildStamp + " · 基于 Qt 6 / QML"
             color: root.theme.textMuted
             font.family: root.theme.fontFamily
             font.pixelSize: 12

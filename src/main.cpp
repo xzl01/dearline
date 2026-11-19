@@ -159,6 +159,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("agentServer"), &agent);
     engine.rootContext()->setContextProperty(QStringLiteral("appVersion"), QCoreApplication::applicationVersion());
+    engine.rootContext()->setContextProperty(QStringLiteral("buildStamp"), QStringLiteral(DEARLINE_BUILD_STAMP));
     engine.rootContext()->setContextProperty(QStringLiteral("headless"), screenshotMode);
     engine.rootContext()->setContextProperty(QStringLiteral("startupState"), parser.value(uiStateOpt));
 

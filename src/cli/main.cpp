@@ -137,7 +137,8 @@ int main(int argc, char *argv[])
             printJson(caps);
         } else {
             out << caps.value(QStringLiteral("app")).toString() << " "
-                << caps.value(QStringLiteral("version")).toString() << Qt::endl;
+                << caps.value(QStringLiteral("version")).toString() << " ("
+                << caps.value(QStringLiteral("build")).toString() << ")" << Qt::endl;
             out << "socket: " << socketPath << Qt::endl;
             out << "接口: " << caps.value(QStringLiteral("methods")).toArray().size() << " 个" << Qt::endl;
             for (const QJsonValue &v : caps.value(QStringLiteral("methods")).toArray()) {
