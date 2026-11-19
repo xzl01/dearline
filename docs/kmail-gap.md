@@ -17,18 +17,20 @@
 | 忘记附件提醒 | 支持 | ✅ | 正文提到“附件/attach”但未添加时，发送前提示 |
 | 原文与导出 | 查看源码、保存 .eml | ✅ | 「查看原文」对话框；`mail.export` / `dearline-cli export` |
 | Agent 操作 | 无 | ✅ | JSON-RPC / CLI / MCP，可切会话视图、打标签、加附件、截图 |
+| 待办 / 任务 | 由 Kontact/KOrganizer 承担 | ✅ | 邮件转待办、独立新建、截止提醒、优先级与 CalDAV VTODO 同步 |
+| 多账户 | IMAP/POP3 多身份 | 🟡 | 本地多账户、切换与邮件/待办隔离已可用；IMAP/POP3/SMTP 收件投递未接入 |
 
 ## 仍缺失
 
 | 能力 | 状态 | 原因 / 计划 |
 | --- | --- | --- |
 | IMAP / POP3 / SMTP | 未实现 | 当前是 SQLite 本地邮箱；`MailStore` 已把读写集中，可替换为网络后端 |
-| 多身份 / 多账户 | 部分 | 固定 `me@dearline.app`；签名已可配置 |
+| 多身份 / 多账户 | 部分 | 已支持本地多账户与每账户发信身份；签名仍为全局单份，IMAP/POP3/SMTP 未接入 |
 | 过滤规则（服务端/本地） | 未实现 | 计划：条件（from/to/subject/大小）+ 动作（移动/标签/标记），带规则测试 |
 | 模板 / 片段 | 部分 | 只有签名；无模板库与变量替换 |
 | 打印 | 未实现 | 需要 Qt PrintSupport 与打印预览，本轮未引入新依赖 |
 | 地址簿 / 自动补全 | 未实现 | 可从历史收件人建轻量联系人表 |
-| 通知 / 新邮件提醒 | 未实现 | 没有网络收信，暂不需要 |
+| 通知 / 新邮件提醒 | 部分 | 待办到期有应用内 Toast；没有网络收信，暂无新邮件系统通知 |
 | 拼写检查 / 多语言 | 未实现 | 需词典与语言检测 |
 | PGP / S/MIME / 反钓鱼 | 不在范围 | 安全模型与密钥管理超出本轮 |
 | 日历邀请 / 行程识别 | 不在范围 | 需要日历组件 |
@@ -43,5 +45,5 @@
 
 ## 验证
 
-- `ctest` 16 项：搜索语法、线程分组、标签 CRUD、附件发送、草稿转已发送、签名/视图设置、Agent API。
-- 新增截图：`docs/screenshots/threaded.png`、`labels.png`、`draft.png`、`source.png`、`compose-attachment.png`。
+- `ctest` 覆盖存储、搜索语法、线程分组、标签、附件、草稿、控制器、Agent/传输、序列化与 CalDAV mock；详见 README 测试一节。
+- 新增截图：`docs/screenshots/todo.png`、`todo-dialog.png`、`account-dialog.png`、`accounts.png`、`settings.png`，以及既有邮件工作流截图。

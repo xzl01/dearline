@@ -74,7 +74,8 @@ int main(int argc, char *argv[])
     parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral(
         "status | caps | folders | list | search | read | send | reply | forward | archive | trash | "
         "delete | star | unstar | mark-read | mark-unread | move | label | unlabel | select | "
-        "ui-folder | ui-search | compose | activity | undo | watch | rpc"));
+        "ui-folder | ui-search | compose | activity | undo | watch | rpc | "
+        "todo | todo-add | todo-done | todo-delete | accounts | account-add | account-use | account-sync"));
     parser.addPositionalArgument(QStringLiteral("args"), QStringLiteral("命令参数"), QStringLiteral("[args...]"));
 
     QCommandLineOption jsonOpt(QStringLiteral("json"), QStringLiteral("输出原始 JSON"));
@@ -93,8 +94,14 @@ int main(int argc, char *argv[])
     QCommandLineOption unthreadedOpt(QStringLiteral("unthreaded"), QStringLiteral("关闭会话分组"));
     QCommandLineOption sortOpt(QStringLiteral("sort"), QStringLiteral("排序：0 日期↓ / 1 日期↑ / 2 发件人 / 3 主题"), QStringLiteral("n"));
     QCommandLineOption limitActivityOpt(QStringLiteral("count"), QStringLiteral("活动条数"), QStringLiteral("n"), QStringLiteral("20"));
+    QCommandLineOption dueOpt(QStringLiteral("due"), QStringLiteral("截止时间 ISO8601"), QStringLiteral("time"));
+    QCommandLineOption notesOpt(QStringLiteral("notes"), QStringLiteral("备注"), QStringLiteral("text"));
+    QCommandLineOption priorityOpt(QStringLiteral("priority"), QStringLiteral("优先级 0/1/2"), QStringLiteral("n"), QStringLiteral("1"));
+    QCommandLineOption accountOpt(QStringLiteral("account"), QStringLiteral("账户 id"), QStringLiteral("id"));
+    QCommandLineOption reopenOpt(QStringLiteral("reopen"), QStringLiteral("重新打开待办"));
     parser.addOptions({jsonOpt, socketOpt, folderOpt, unreadOpt, queryOpt, limitOpt, toOpt, subjectOpt,
-                       bodyOpt, fileOpt, allOpt, limitActivityOpt, attachOpt, threadedOpt, unthreadedOpt, sortOpt});
+                       bodyOpt, fileOpt, allOpt, limitActivityOpt, attachOpt, threadedOpt, unthreadedOpt, sortOpt,
+                       dueOpt, notesOpt, priorityOpt, accountOpt, reopenOpt});
 
     parser.process(app);
     const QStringList pos = parser.positionalArguments();
@@ -482,6 +489,160 @@ int main(int argc, char *argv[])
         }
         return 0;
     }
+    auto callOrReport = [&](const QString &method, const QJsonObject &params,
+                             QJsonObject *result) -> bool {
+        QString error;
+        const QJsonObject value = client.call(method, params, &error);
+        if (!error.isEmpty()) {
+            err << "错误: " << error << Qt::endl;
+            return false;
+        }
+        if (result)
+            *result = value;
+        return true;
+    };
+
+    if (command == QStringLiteral("accounts")) {
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("account.list"), {}, &result))
+            return 1;
+        if (json) {
+            printJson(result);
+        } else {
+            for (const QJsonValue &v : result.value(QStringLiteral("accounts")).toArray()) {
+                const QJsonObject a = v.toObject();
+                out << a.value(QStringLiteral("id")).toString().leftJustified(12)
+                    << (a.value(QStringLiteral("current")).toBool() ? "* " : "  ")
+                    << a.value(QStringLiteral("name")).toString().leftJustified(16)
+                    << a.value(QStringLiteral("email")).toString() << Qt::endl;
+            }
+        }
+        return 0;
+    }
+    if (command == QStringLiteral("account-add")) {
+        if (rest.size() < 2) {
+            err << "用法: account-add <名称> <邮箱>" << Qt::endl;
+            return 1;
+        }
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("account.create"),
+                          QJsonObject{{QStringLiteral("name"), rest.at(0)},
+                                      {QStringLiteral("email"), rest.at(1)}},
+                          &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << result.value(QStringLiteral("id")).toString() << Qt::endl;
+        return 0;
+    }
+    if (command == QStringLiteral("account-use")) {
+        if (rest.isEmpty()) {
+            err << "用法: account-use <账户 id>" << Qt::endl;
+            return 1;
+        }
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("account.switch"),
+                          QJsonObject{{QStringLiteral("id"), rest.at(0)}}, &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << "当前账户: " << result.value(QStringLiteral("current")).toString() << Qt::endl;
+        return 0;
+    }
+    if (command == QStringLiteral("account-sync")) {
+        if (rest.isEmpty()) {
+            err << "用法: account-sync <账户 id>" << Qt::endl;
+            return 1;
+        }
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("account.sync"),
+                          QJsonObject{{QStringLiteral("id"), rest.at(0)}}, &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << "已开始同步: " << result.value(QStringLiteral("account")).toString() << Qt::endl;
+        return 0;
+    }
+    if (command == QStringLiteral("todo")) {
+        QJsonObject params;
+        if (parser.isSet(accountOpt))
+            params.insert(QStringLiteral("account"), parser.value(accountOpt));
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("todo.list"), params, &result))
+            return 1;
+        if (json) {
+            printJson(result);
+        } else {
+            for (const QJsonValue &v : result.value(QStringLiteral("tasks")).toArray()) {
+                const QJsonObject t = v.toObject();
+                out << t.value(QStringLiteral("id")).toString().leftJustified(12)
+                    << (t.value(QStringLiteral("completed")).toBool() ? "[x] " : "[ ] ")
+                    << t.value(QStringLiteral("title")).toString().leftJustified(32)
+                    << t.value(QStringLiteral("dueLabel")).toString() << Qt::endl;
+            }
+            out << "未完成: " << result.value(QStringLiteral("open")).toInt() << Qt::endl;
+        }
+        return 0;
+    }
+    if (command == QStringLiteral("todo-add")) {
+        if (rest.isEmpty()) {
+            err << "用法: todo-add <标题> [--due ISO] [--notes 备注] [--priority 0|1|2]" << Qt::endl;
+            return 1;
+        }
+        QJsonObject params{{QStringLiteral("title"), rest.join(QLatin1Char(' '))},
+                           {QStringLiteral("priority"), parser.value(priorityOpt).toInt()}};
+        if (parser.isSet(dueOpt))
+            params.insert(QStringLiteral("due"), parser.value(dueOpt));
+        if (parser.isSet(notesOpt))
+            params.insert(QStringLiteral("notes"), parser.value(notesOpt));
+        if (parser.isSet(accountOpt))
+            params.insert(QStringLiteral("account"), parser.value(accountOpt));
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("todo.create"), params, &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << result.value(QStringLiteral("id")).toString() << Qt::endl;
+        return 0;
+    }
+    if (command == QStringLiteral("todo-done")) {
+        if (rest.isEmpty()) {
+            err << "用法: todo-done <待办 id> [--reopen]" << Qt::endl;
+            return 1;
+        }
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("todo.complete"),
+                          QJsonObject{{QStringLiteral("id"), rest.at(0)},
+                                      {QStringLiteral("completed"), !parser.isSet(reopenOpt)}},
+                          &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << (result.value(QStringLiteral("completed")).toBool() ? "已完成" : "已重新打开")
+                << Qt::endl;
+        return 0;
+    }
+    if (command == QStringLiteral("todo-delete")) {
+        if (rest.isEmpty()) {
+            err << "用法: todo-delete <待办 id>" << Qt::endl;
+            return 1;
+        }
+        QJsonObject result;
+        if (!callOrReport(QStringLiteral("todo.delete"),
+                          QJsonObject{{QStringLiteral("id"), rest.at(0)}}, &result))
+            return 1;
+        if (json)
+            printJson(result);
+        else
+            out << "已删除" << Qt::endl;
+        return 0;
+    }
+
     if (command == QStringLiteral("undo")) {
         return request(QStringLiteral("undo")) ? 0 : 1;
     }

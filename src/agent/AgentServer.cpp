@@ -270,6 +270,7 @@ QJsonObject AgentServer::capabilities() const
                               {QStringLiteral("query"), arg(QStringLiteral("string"), QStringLiteral("关键词，匹配主题/正文/发件人"))},
                               {QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 50)},
                               {QStringLiteral("offset"), arg(QStringLiteral("int"), QStringLiteral("跳过条数"), false, 0)},
+                              {QStringLiteral("account"), arg(QStringLiteral("string"), QStringLiteral("账户 id，默认当前账户"))},
                           },
                           QJsonObject{{QStringLiteral("folder"), QStringLiteral("inbox")}, {QStringLiteral("unread"), true}}));
     methods.append(method(QStringLiteral("mail.get"), QStringLiteral("读取单封邮件（含正文与附件元数据）"),
@@ -283,7 +284,8 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("path"), arg(QStringLiteral("string"), QStringLiteral("目标路径"), true)}}));
     methods.append(method(QStringLiteral("mail.search"), QStringLiteral("全局搜索邮件"),
                           QJsonObject{{QStringLiteral("query"), arg(QStringLiteral("string"), QStringLiteral("关键词"), true)},
-                                      {QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 20)}}));
+                                      {QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 20)},
+                                      {QStringLiteral("account"), arg(QStringLiteral("string"), QStringLiteral("账户 id，默认当前账户"))}}));
     methods.append(method(QStringLiteral("mail.send"), QStringLiteral("发送邮件（写入已发送）"),
                           QJsonObject{{QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"), true)},
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"), true)},
@@ -321,6 +323,54 @@ QJsonObject AgentServer::capabilities() const
                           QJsonObject{{QStringLiteral("name"), arg(QStringLiteral("string"), QStringLiteral("标签名称"), true)}}));
     methods.append(method(QStringLiteral("label.delete"), QStringLiteral("删除标签（同时从邮件移除）"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("标签 id"), true)}}));
+    methods.append(method(QStringLiteral("account.list"), QStringLiteral("列出邮箱账户、当前账户与计数")));
+    methods.append(method(QStringLiteral("account.create"), QStringLiteral("新建本地邮箱账户"),
+                          QJsonObject{{QStringLiteral("name"), arg(QStringLiteral("string"), QStringLiteral("账户名称"), true)},
+                                      {QStringLiteral("email"), arg(QStringLiteral("string"), QStringLiteral("邮箱地址"), true)},
+                                      {QStringLiteral("color"), arg(QStringLiteral("string"), QStringLiteral("颜色，如 #1552E8"))},
+                                      {QStringLiteral("switch"), arg(QStringLiteral("bool"), QStringLiteral("创建后切换过去"), false, false)}}));
+    methods.append(method(QStringLiteral("account.update"), QStringLiteral("修改账户名称/邮箱/颜色/CalDAV 配置"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)},
+                                      {QStringLiteral("name"), arg(QStringLiteral("string"), QStringLiteral("账户名称"))},
+                                      {QStringLiteral("email"), arg(QStringLiteral("string"), QStringLiteral("邮箱地址"))},
+                                      {QStringLiteral("color"), arg(QStringLiteral("string"), QStringLiteral("颜色"))},
+                                      {QStringLiteral("syncUrl"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 根地址"))},
+                                      {QStringLiteral("syncUser"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 用户名"))},
+                                      {QStringLiteral("syncPassword"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 密码/令牌"))},
+                                      {QStringLiteral("syncCalendar"), arg(QStringLiteral("string"), QStringLiteral("CalDAV 日历 id"))},
+                                      {QStringLiteral("syncEnabled"), arg(QStringLiteral("bool"), QStringLiteral("启用任务同步"))}}));
+    methods.append(method(QStringLiteral("account.delete"), QStringLiteral("删除空账户（仍有邮件或待办时拒绝）"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
+    methods.append(method(QStringLiteral("account.switch"), QStringLiteral("切换当前账户"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
+    methods.append(method(QStringLiteral("account.sync"), QStringLiteral("同步账户的 CalDAV 待办"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
+    methods.append(method(QStringLiteral("todo.list"), QStringLiteral("列出待办"),
+                          QJsonObject{{QStringLiteral("account"), arg(QStringLiteral("string"), QStringLiteral("账户 id，默认当前账户"))},
+                                      {QStringLiteral("completed"), arg(QStringLiteral("bool"), QStringLiteral("true 只看已完成 / false 只看未完成，省略为全部"))}}));
+    methods.append(method(QStringLiteral("todo.get"), QStringLiteral("读取单个待办"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("待办 id"), true)}}));
+    methods.append(method(QStringLiteral("todo.create"), QStringLiteral("新建待办（可关联邮件）"),
+                          QJsonObject{{QStringLiteral("title"), arg(QStringLiteral("string"), QStringLiteral("标题"), true)},
+                                      {QStringLiteral("due"), arg(QStringLiteral("string"), QStringLiteral("截止时间 ISO8601，可省略"))},
+                                      {QStringLiteral("notes"), arg(QStringLiteral("string"), QStringLiteral("备注"))},
+                                      {QStringLiteral("mailId"), arg(QStringLiteral("string"), QStringLiteral("关联邮件 id"))},
+                                      {QStringLiteral("priority"), arg(QStringLiteral("int"), QStringLiteral("0 低 / 1 中 / 2 高"), false, 1)},
+                                      {QStringLiteral("account"), arg(QStringLiteral("string"), QStringLiteral("账户 id，默认当前账户"))}}));
+    methods.append(method(QStringLiteral("todo.update"), QStringLiteral("修改待办字段"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("待办 id"), true)},
+                                      {QStringLiteral("title"), arg(QStringLiteral("string"), QStringLiteral("标题"))},
+                                      {QStringLiteral("due"), arg(QStringLiteral("string"), QStringLiteral("截止时间 ISO8601，空字符串清除"))},
+                                      {QStringLiteral("notes"), arg(QStringLiteral("string"), QStringLiteral("备注"))},
+                                      {QStringLiteral("priority"), arg(QStringLiteral("int"), QStringLiteral("0/1/2"))},
+                                      {QStringLiteral("completed"), arg(QStringLiteral("bool"), QStringLiteral("完成状态"))},
+                                      {QStringLiteral("mailId"), arg(QStringLiteral("string"), QStringLiteral("关联邮件 id，空字符串解除"))},
+                                      {QStringLiteral("account"), arg(QStringLiteral("string"), QStringLiteral("移动到账户"))}}));
+    methods.append(method(QStringLiteral("todo.complete"), QStringLiteral("完成 / 重新打开待办"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("待办 id"), true)},
+                                      {QStringLiteral("completed"), arg(QStringLiteral("bool"), QStringLiteral("true 完成 / false 重新打开"), false, true)}}));
+    methods.append(method(QStringLiteral("todo.delete"), QStringLiteral("删除待办"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("待办 id"), true)}}));
     methods.append(method(QStringLiteral("draft.save"), QStringLiteral("保存草稿（新建或更新）"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("已有草稿 id，可省略"))},
                                       {QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"))},
@@ -362,6 +412,9 @@ QJsonObject AgentServer::capabilities() const
                           QJsonObject{{QStringLiteral("open"), arg(QStringLiteral("bool"), QStringLiteral("true 打开"), false, true)}}));
     methods.append(method(QStringLiteral("ui.settings"), QStringLiteral("打开或关闭设置面板"),
                           QJsonObject{{QStringLiteral("open"), arg(QStringLiteral("bool"), QStringLiteral("true 打开"), false, true)}}));
+    methods.append(method(QStringLiteral("ui.todo"), QStringLiteral("打开或关闭待办视图"),
+                          QJsonObject{{QStringLiteral("open"), arg(QStringLiteral("bool"), QStringLiteral("true 打开"), false, true)}}));
+    methods.append(method(QStringLiteral("ui.convertToTodo"), QStringLiteral("把当前选中邮件转为待办")));
     methods.append(method(QStringLiteral("activity.list"), QStringLiteral("读取操作历史（含 agent 与用户操作）"),
                           QJsonObject{{QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 50)}}));
     methods.append(method(QStringLiteral("activity.subscribe"), QStringLiteral("订阅操作事件（JSON-RPC 通知）")));
@@ -375,7 +428,7 @@ QJsonObject AgentServer::capabilities() const
     out.insert(QStringLiteral("socket"), m_socketPath);
     out.insert(QStringLiteral("cli"), QStringLiteral("dearline-cli <command> --json"));
     out.insert(QStringLiteral("agentGuide"),
-               QStringLiteral("先调用 folder.list 与 mail.list 了解邮箱；读取单封用 mail.get；修改后可用 activity.list 观察，undo 撤销最近一次修改。Agent 的修改会实时出现在界面并附带撤销提示。"));
+               QStringLiteral("先调用 account.list 与 folder.list/mail.list 了解邮箱；读取单封用 mail.get；待办用 todo.list/todo.create；修改后可用 activity.list 观察，undo 撤销最近一次修改。Agent 的修改会实时出现在界面并附带撤销提示。"));
     out.insert(QStringLiteral("methods"), methods);
     return out;
 }
@@ -415,23 +468,26 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QString query = params.value(QStringLiteral("query")).toString();
         const int limit = params.value(QStringLiteral("limit")).toInt(50);
         const int offset = params.value(QStringLiteral("offset")).toInt(0);
+        const QString accountId = params.value(QStringLiteral("account")).toString();
         QJsonArray mails;
         int count = 0;
-        for (const QVariant &v : m_store->list(folder, unread, query, limit, offset)) {
+        for (const QVariant &v : m_store->list(folder, unread, query, limit, offset, accountId)) {
             mails.append(QJsonObject::fromVariantMap(v.toMap()));
             ++count;
         }
         return ok(QJsonObject{{QStringLiteral("mails"), mails},
                               {QStringLiteral("count"), count},
-                              {QStringLiteral("folder"), folder}});
+                              {QStringLiteral("folder"), folder},
+                              {QStringLiteral("account"), accountId.isEmpty() ? m_store->currentAccountId() : accountId}});
     }
     if (methodName == QStringLiteral("mail.search")) {
         const QString query = params.value(QStringLiteral("query")).toString();
         if (query.trimmed().isEmpty())
             return fail(-32602, QStringLiteral("query 不能为空"));
         const int limit = params.value(QStringLiteral("limit")).toInt(20);
+        const QString accountId = params.value(QStringLiteral("account")).toString();
         QJsonArray mails;
-        for (const QVariant &v : m_store->searchMails(query, limit))
+        for (const QVariant &v : m_store->searchMails(query, limit, accountId))
             mails.append(QJsonObject::fromVariantMap(v.toMap()));
         return ok(QJsonObject{{QStringLiteral("mails"), mails}, {QStringLiteral("query"), query}});
     }
@@ -586,6 +642,169 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             return fail(404, QStringLiteral("找不到标签: %1").arg(id));
         return ok(QJsonObject{{QStringLiteral("deleted"), id}});
     }
+
+    if (methodName == QStringLiteral("account.list")) {
+        QJsonArray accounts;
+        for (const QVariant &v : m_store->accountList())
+            accounts.append(QJsonObject::fromVariantMap(v.toMap()));
+        return ok(QJsonObject{{QStringLiteral("accounts"), accounts},
+                              {QStringLiteral("current"), m_store->currentAccountId()}});
+    }
+    if (methodName == QStringLiteral("account.create")) {
+        const QString name = params.value(QStringLiteral("name")).toString();
+        const QString email = params.value(QStringLiteral("email")).toString();
+        const QString color = params.value(QStringLiteral("color")).toString();
+        QString error;
+        const QString id = m_store->createAccount(name, email, color, &error);
+        if (id.isEmpty())
+            return fail(-32602, error);
+        if (params.value(QStringLiteral("switch")).toBool(false))
+            m_app->setCurrentAccount(id);
+        return ok(QJsonObject{{QStringLiteral("id"), id},
+                              {QStringLiteral("account"), QJsonObject::fromVariantMap(m_store->account(id))}});
+    }
+    if (methodName == QStringLiteral("account.update")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            return fail(-32602, QStringLiteral("id 不能为空"));
+        QVariantMap fields;
+        for (const QString &key : {QStringLiteral("name"), QStringLiteral("email"),
+                                   QStringLiteral("color"), QStringLiteral("syncUrl"),
+                                   QStringLiteral("syncUser"), QStringLiteral("syncPassword"),
+                                   QStringLiteral("syncCalendar")}) {
+            if (params.contains(key))
+                fields.insert(key, params.value(key).toString());
+        }
+        if (params.contains(QStringLiteral("syncEnabled")))
+            fields.insert(QStringLiteral("syncEnabled"), params.value(QStringLiteral("syncEnabled")).toBool());
+        QString error;
+        if (!m_store->updateAccount(id, fields, &error))
+            return fail(404, error);
+        return ok(QJsonObject{{QStringLiteral("account"), QJsonObject::fromVariantMap(m_store->account(id))}});
+    }
+    if (methodName == QStringLiteral("account.delete")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            return fail(-32602, QStringLiteral("id 不能为空"));
+        QString error;
+        if (!m_store->deleteAccount(id, &error))
+            return fail(409, error);
+        return ok(QJsonObject{{QStringLiteral("deleted"), id},
+                              {QStringLiteral("current"), m_store->currentAccountId()}});
+    }
+    if (methodName == QStringLiteral("account.switch")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (!m_app->setCurrentAccount(id))
+            return fail(404, QStringLiteral("找不到账户: %1").arg(id));
+        return ok(QJsonObject{{QStringLiteral("current"), m_store->currentAccountId()}});
+    }
+    if (methodName == QStringLiteral("account.sync")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (id.isEmpty())
+            return fail(-32602, QStringLiteral("id 不能为空"));
+        if (m_store->account(id).isEmpty())
+            return fail(404, QStringLiteral("找不到账户: %1").arg(id));
+        m_app->syncAccount(id);
+        return ok(QJsonObject{{QStringLiteral("account"), id},
+                              {QStringLiteral("syncing"), m_app->syncing()}});
+    }
+    if (methodName == QStringLiteral("todo.list")) {
+        const QString accountId = params.value(QStringLiteral("account")).toString();
+        const QVariantList all = m_store->taskList(accountId);
+        const bool filterCompleted = params.contains(QStringLiteral("completed"));
+        const bool completed = params.value(QStringLiteral("completed")).toBool();
+        QJsonArray tasks;
+        for (const QVariant &v : all) {
+            const QVariantMap t = v.toMap();
+            if (filterCompleted && t.value(QStringLiteral("completed")).toBool() != completed)
+                continue;
+            tasks.append(QJsonObject::fromVariantMap(t));
+        }
+        return ok(QJsonObject{{QStringLiteral("tasks"), tasks},
+                              {QStringLiteral("count"), tasks.size()},
+                              {QStringLiteral("open"), m_store->openTaskCount(accountId)},
+                              {QStringLiteral("account"), accountId.isEmpty() ? m_store->currentAccountId() : accountId}});
+    }
+    if (methodName == QStringLiteral("todo.get")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        const QVariantMap t = m_store->task(id);
+        if (t.isEmpty())
+            return fail(404, QStringLiteral("找不到待办: %1").arg(id));
+        return ok(QJsonObject{{QStringLiteral("task"), QJsonObject::fromVariantMap(t)}});
+    }
+    if (methodName == QStringLiteral("todo.create")) {
+        const QString title = params.value(QStringLiteral("title")).toString();
+        const QString dueText = params.value(QStringLiteral("due")).toString();
+        QDateTime due;
+        if (!dueText.isEmpty()) {
+            due = QDateTime::fromString(dueText, Qt::ISODate);
+            if (!due.isValid())
+                return fail(-32602, QStringLiteral("due 不是有效的 ISO8601 时间"));
+            due = due.toLocalTime();
+        }
+        QString error;
+        const QString id = m_store->createTask(
+            title, due, params.value(QStringLiteral("notes")).toString(),
+            params.value(QStringLiteral("mailId")).toString(),
+            params.value(QStringLiteral("priority")).toInt(1),
+            params.value(QStringLiteral("account")).toString(),
+            QStringLiteral("agent"), &error);
+        if (id.isEmpty())
+            return fail(-32602, error);
+        return ok(QJsonObject{{QStringLiteral("id"), id},
+                              {QStringLiteral("task"), QJsonObject::fromVariantMap(m_store->task(id))}});
+    }
+    if (methodName == QStringLiteral("todo.update")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (m_store->task(id).isEmpty())
+            return fail(404, QStringLiteral("找不到待办: %1").arg(id));
+        QVariantMap fields;
+        for (const QString &key : {QStringLiteral("title"), QStringLiteral("notes")}) {
+            if (params.contains(key))
+                fields.insert(key, params.value(key).toString());
+        }
+        if (params.contains(QStringLiteral("due"))) {
+            const QString text = params.value(QStringLiteral("due")).toString();
+            if (text.isEmpty()) {
+                fields.insert(QStringLiteral("due"), QDateTime());
+            } else {
+                QDateTime due = QDateTime::fromString(text, Qt::ISODate);
+                if (!due.isValid())
+                    return fail(-32602, QStringLiteral("due 不是有效的 ISO8601 时间"));
+                fields.insert(QStringLiteral("due"), due.toLocalTime());
+            }
+        }
+        if (params.contains(QStringLiteral("priority")))
+            fields.insert(QStringLiteral("priority"), params.value(QStringLiteral("priority")).toInt());
+        if (params.contains(QStringLiteral("completed")))
+            fields.insert(QStringLiteral("completed"), params.value(QStringLiteral("completed")).toBool());
+        if (params.contains(QStringLiteral("mailId")))
+            fields.insert(QStringLiteral("mailId"), params.value(QStringLiteral("mailId")).toString());
+        if (params.contains(QStringLiteral("account")))
+            fields.insert(QStringLiteral("accountId"), params.value(QStringLiteral("account")).toString());
+        QString error;
+        if (!m_store->updateTask(id, fields, QStringLiteral("agent"), &error))
+            return fail(400, error);
+        return ok(QJsonObject{{QStringLiteral("task"), QJsonObject::fromVariantMap(m_store->task(id))}});
+    }
+    if (methodName == QStringLiteral("todo.complete")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (m_store->task(id).isEmpty())
+            return fail(404, QStringLiteral("找不到待办: %1").arg(id));
+        const bool completed = params.value(QStringLiteral("completed")).toBool(true);
+        const bool changed = m_store->completeTask(id, completed, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("changed"), changed},
+                              {QStringLiteral("completed"), completed},
+                              {QStringLiteral("task"), QJsonObject::fromVariantMap(m_store->task(id))}});
+    }
+    if (methodName == QStringLiteral("todo.delete")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (m_store->task(id).isEmpty())
+            return fail(404, QStringLiteral("找不到待办: %1").arg(id));
+        m_store->deleteTask(id, QStringLiteral("agent"));
+        return ok(QJsonObject{{QStringLiteral("deleted"), id}});
+    }
+
     if (methodName == QStringLiteral("draft.save")) {
         const QString draftId = params.value(QStringLiteral("id")).toString();
         const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
@@ -639,6 +858,9 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             {QStringLiteral("sort"), m_store->sortMode()},
             {QStringLiteral("composeOpen"), m_app->composeVisible()},
             {QStringLiteral("agentPanelOpen"), m_app->agentPanelVisible()},
+            {QStringLiteral("todoOpen"), m_app->todoVisible()},
+            {QStringLiteral("currentAccount"), m_store->currentAccountId()},
+            {QStringLiteral("accounts"), QJsonArray::fromVariantList(m_store->accountList())},
             {QStringLiteral("folders"), folders},
         });
     }
@@ -719,6 +941,20 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
     if (methodName == QStringLiteral("ui.settings")) {
         m_app->setSettingsVisible(params.value(QStringLiteral("open")).toBool(true));
         return ok(QJsonObject{{QStringLiteral("settingsVisible"), m_app->settingsVisible()}});
+    }
+    if (methodName == QStringLiteral("ui.todo")) {
+        if (params.value(QStringLiteral("open")).toBool(true))
+            m_app->openTodo();
+        else
+            m_app->closeTodo();
+        return ok(QJsonObject{{QStringLiteral("todoOpen"), m_app->todoVisible()}});
+    }
+    if (methodName == QStringLiteral("ui.convertToTodo")) {
+        const QString id = m_app->convertSelectedToTask();
+        if (id.isEmpty())
+            return fail(409, QStringLiteral("没有选中邮件"));
+        return ok(QJsonObject{{QStringLiteral("id"), id},
+                              {QStringLiteral("task"), QJsonObject::fromVariantMap(m_store->task(id))}});
     }
     if (methodName == QStringLiteral("ui.screenshot")) {
         if (!m_window)

@@ -3,6 +3,7 @@
 #include "core/MailStore.h"
 
 #include <QFile>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -651,6 +652,249 @@ private slots:
         QVERIFY(m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size() >= 25);
     }
 
+
+    void accountsCrud()
+    {
+        QCOMPARE(m_store->accountList().size(), 1);
+        QCOMPARE(m_store->currentAccountId(), QStringLiteral("team"));
+        QVERIFY(m_store->account(QStringLiteral("team")).value(QStringLiteral("current")).toBool());
+        QVERIFY(m_store->account(QStringLiteral("nope")).isEmpty());
+
+        QString error;
+        const QString work = m_store->createAccount(QStringLiteral("工作室"),
+                                                    QStringLiteral("work@studio.design"),
+                                                    QStringLiteral("#D92D20"), &error);
+        QVERIFY2(!work.isEmpty(), qPrintable(error));
+        QCOMPARE(m_store->accountList().size(), 2);
+        QCOMPARE(m_store->currentAccountId(), QStringLiteral("team"));
+
+        error.clear();
+        QVERIFY(m_store->createAccount(QStringLiteral("重复"),
+                                       QStringLiteral("WORK@studio.design"), QString(), &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("已存在")));
+        QVERIFY(m_store->createAccount(QString(), QStringLiteral("x@y.com"), QString(), &error).isEmpty());
+
+        QVERIFY(m_store->setCurrentAccount(work));
+        QCOMPARE(m_store->currentAccountId(), work);
+        QCOMPARE(m_store->model()->count(), 0);
+        QCOMPARE(m_store->inboxUnread(), 0);
+        QVERIFY(m_store->account(work).value(QStringLiteral("current")).toBool());
+
+        QVERIFY(!m_store->setCurrentAccount(QStringLiteral("nope")));
+        QVERIFY(m_store->updateAccount(work,
+                                       QVariantMap{{QStringLiteral("name"), QStringLiteral("设计工作室")},
+                                                   {QStringLiteral("color"), QStringLiteral("#0F766E")}}));
+        QCOMPARE(m_store->account(work).value(QStringLiteral("name")).toString(),
+                 QStringLiteral("设计工作室"));
+        QCOMPARE(m_store->account(work).value(QStringLiteral("color")).toString(),
+                 QStringLiteral("#0F766E"));
+
+        QVERIFY(m_store->setCurrentAccount(QStringLiteral("team")));
+        QVERIFY(!m_store->deleteAccount(QStringLiteral("team")));
+        QVERIFY(m_store->deleteAccount(work));
+        QCOMPARE(m_store->accountList().size(), 1);
+        QVERIFY(!m_store->hasLabel(QStringLiteral("nope")));
+    }
+
+    void tasksCrud()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        QString error;
+        const QString id = m_store->createTask(QStringLiteral("写周报"), now.addSecs(3600),
+                                               QStringLiteral("总结本周"), QString(), 2,
+                                               QString(), QStringLiteral("ui"), &error);
+        QVERIFY2(!id.isEmpty(), qPrintable(error));
+        QCOMPARE(m_store->taskList().size(), 1);
+        QCOMPARE(m_store->openTaskCount(), 1);
+        QCOMPARE(m_store->task(id).value(QStringLiteral("title")).toString(), QStringLiteral("写周报"));
+        QVERIFY(m_store->task(id).value(QStringLiteral("dueLabel")).toString().size() > 0);
+        QCOMPARE(m_store->task(id).value(QStringLiteral("priority")).toInt(), 2);
+        QCOMPARE(m_store->task(id).value(QStringLiteral("accountId")).toString(), QStringLiteral("team"));
+        QCOMPARE(m_store->task(id).value(QStringLiteral("notes")).toString(), QStringLiteral("总结本周"));
+
+        QVERIFY(m_store->updateTask(id, QVariantMap{{QStringLiteral("title"), QStringLiteral("写月报")},
+                                                    {QStringLiteral("priority"), 1},
+                                                    {QStringLiteral("due"), now.addDays(1)}},
+                                    QStringLiteral("ui"), &error));
+        QCOMPARE(m_store->task(id).value(QStringLiteral("title")).toString(), QStringLiteral("写月报"));
+        QCOMPARE(m_store->task(id).value(QStringLiteral("priority")).toInt(), 1);
+
+        QVERIFY(m_store->completeTask(id, true));
+        QVERIFY(m_store->task(id).value(QStringLiteral("completed")).toBool());
+        QCOMPARE(m_store->openTaskCount(), 0);
+        QVERIFY(m_store->canUndo());
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &error));
+        QVERIFY(!m_store->task(id).value(QStringLiteral("completed")).toBool());
+
+        QVERIFY(m_store->deleteTask(id));
+        QVERIFY(m_store->task(id).isEmpty());
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &error));
+        QVERIFY(!m_store->task(id).isEmpty());
+
+        error.clear();
+        QVERIFY(m_store->createTask(QString(), now, QString(), QString(), 1, QString(),
+                                    QStringLiteral("ui"), &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("标题")));
+        QVERIFY(m_store->createTask(QStringLiteral("x"), now, QString(), QStringLiteral("nope"),
+                                    1, QString(), QStringLiteral("ui"), &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("邮件")));
+        QVERIFY(m_store->createTask(QStringLiteral("x"), now, QString(), QString(),
+                                    1, QStringLiteral("nope"), QStringLiteral("ui"), &error).isEmpty());
+        QVERIFY(error.contains(QStringLiteral("账户")));
+    }
+
+    void taskFromMailAndOrdering()
+    {
+        const QString fromMail = m_store->createTask(QStringLiteral("评审议题"), QDateTime(),
+                                                     QString(), QStringLiteral("m-1001"), 1);
+        QVERIFY(!fromMail.isEmpty());
+        QCOMPARE(m_store->task(fromMail).value(QStringLiteral("threadId")).toString(),
+                 QStringLiteral("t-1001"));
+        QCOMPARE(m_store->task(fromMail).value(QStringLiteral("mailSubject")).toString(),
+                 QStringLiteral("本周设计评审"));
+
+        const QDateTime now = QDateTime::currentDateTime();
+        const QString later = m_store->createTask(QStringLiteral("稍后"), now.addDays(2));
+        const QString sooner = m_store->createTask(QStringLiteral("马上"), now.addSecs(60));
+        const QString noDue = m_store->createTask(QStringLiteral("无期限"), QDateTime());
+        QVERIFY(!later.isEmpty() && !sooner.isEmpty() && !noDue.isEmpty());
+
+        const QVariantList tasks = m_store->taskList();
+        QCOMPARE(tasks.first().toMap().value(QStringLiteral("id")).toString(), sooner);
+        QCOMPARE(tasks.at(1).toMap().value(QStringLiteral("id")).toString(), later);
+        QSet<QString> tail{tasks.at(2).toMap().value(QStringLiteral("id")).toString(),
+                           tasks.at(3).toMap().value(QStringLiteral("id")).toString()};
+        QVERIFY(tail.contains(fromMail));
+        QVERIFY(tail.contains(noDue));
+
+        QVERIFY(m_store->completeTask(sooner, true));
+        QCOMPARE(m_store->taskList().last().toMap().value(QStringLiteral("id")).toString(), sooner);
+    }
+
+    void taskAccountScope()
+    {
+        QString error;
+        const QString work = m_store->createAccount(QStringLiteral("工作室"),
+                                                    QStringLiteral("work@studio.design"), QString(), &error);
+        QVERIFY(!work.isEmpty());
+        QVERIFY(m_store->setCurrentAccount(work));
+        const QString workTask = m_store->createTask(QStringLiteral("工作室任务"), QDateTime());
+        QVERIFY(!workTask.isEmpty());
+        QCOMPARE(m_store->taskList().size(), 1);
+        QCOMPARE(m_store->openTaskCount(), 1);
+        QCOMPARE(m_store->account(work).value(QStringLiteral("openTaskCount")).toInt(), 1);
+        QCOMPARE(m_store->account(work).value(QStringLiteral("mailCount")).toInt(), 0);
+        QVERIFY(!m_store->deleteAccount(work));
+
+        QVERIFY(m_store->setCurrentAccount(QStringLiteral("team")));
+        QCOMPARE(m_store->taskList().size(), 0);
+        QCOMPARE(m_store->openTaskCount(), 0);
+        QCOMPARE(m_store->account(work).value(QStringLiteral("openTaskCount")).toInt(), 1);
+
+        QVERIFY(m_store->deleteTask(workTask));
+        QVERIFY(m_store->deleteAccount(work));
+    }
+
+    void taskReminders()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        const QString id = m_store->createTask(QStringLiteral("到期任务"), now.addSecs(-60));
+        QSignalSpy spy(m_store, &MailStore::taskReminder);
+        m_store->checkReminders(now);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toMap().value(QStringLiteral("id")).toString(), id);
+        m_store->checkReminders(now);
+        QCOMPARE(spy.count(), 1);
+
+        QVERIFY(m_store->updateTask(id, QVariantMap{{QStringLiteral("due"), now.addDays(1)}}));
+        m_store->checkReminders(now);
+        QCOMPARE(spy.count(), 1);
+        m_store->checkReminders(now.addDays(2));
+        QCOMPARE(spy.count(), 2);
+
+        QVERIFY(m_store->completeTask(id, true));
+        m_store->checkReminders(now.addDays(3));
+        QCOMPARE(spy.count(), 2);
+    }
+
+    void taskPersistence()
+    {
+        const QString id = m_store->createTask(QStringLiteral("持久待办"), QDateTime());
+        QVERIFY(!id.isEmpty());
+        QString error;
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        QVERIFY(!m_store->task(id).isEmpty());
+        QCOMPARE(m_store->task(id).value(QStringLiteral("title")).toString(), QStringLiteral("持久待办"));
+    }
+
+    void mailAccountIsolation()
+    {
+        QString error;
+        const QString work = m_store->createAccount(QStringLiteral("工作邮箱"),
+                                                    QStringLiteral("work@example.com"), QString(), &error);
+        QVERIFY(!work.isEmpty());
+        QVERIFY(m_store->setCurrentAccount(work));
+        QCOMPARE(m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0).size(), 0);
+        const QString sentId = m_store->send({QStringLiteral("x@example.com")},
+                                             QStringLiteral("来自工作账户"), QStringLiteral("正文"));
+        QVERIFY(!sentId.isEmpty());
+        QCOMPARE(m_store->mail(sentId).value(QStringLiteral("accountId")).toString(), work);
+        QCOMPARE(m_store->mail(sentId).value(QStringLiteral("fromEmail")).toString(),
+                 QStringLiteral("work@example.com"));
+        QCOMPARE(m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size(), 1);
+
+        QVERIFY(m_store->setCurrentAccount(QStringLiteral("team")));
+        QCOMPARE(m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0).size(), 12);
+        QVERIFY(m_store->searchMails(QStringLiteral("来自工作账户"), 20).isEmpty());
+        QVERIFY(m_store->searchMails(QStringLiteral("来自工作账户"), 20, work).size() == 1);
+    }
+
+
+    void controllerTodoAndAccounts()
+    {
+        m_app->openTodo();
+        QVERIFY(m_app->todoVisible());
+        m_app->setFolder(QStringLiteral("inbox"));
+        QVERIFY(!m_app->todoVisible());
+
+        m_app->selectMail(QStringLiteral("m-1001"));
+        const QString fromMail = m_app->convertSelectedToTask();
+        QVERIFY(!fromMail.isEmpty());
+        QCOMPARE(m_app->tasks().size(), 1);
+        QCOMPARE(m_app->tasks().first().toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("本周设计评审"));
+        QCOMPARE(m_app->tasks().first().toMap().value(QStringLiteral("mailId")).toString(),
+                 QStringLiteral("m-1001"));
+        QCOMPARE(m_app->openTaskCount(), 1);
+
+        const QString standalone = m_app->createTask(QStringLiteral("独立待办"),
+                                                     QDateTime::currentDateTime().addDays(1));
+        QVERIFY(!standalone.isEmpty());
+        QCOMPARE(m_app->tasks().size(), 2);
+        QVERIFY(m_app->completeTask(standalone, true));
+        QCOMPARE(m_app->openTaskCount(), 1);
+        QVERIFY(m_app->updateTask(standalone, QVariantMap{{QStringLiteral("title"), QStringLiteral("已完成待办")}}));
+        QVERIFY(m_app->deleteTask(standalone));
+        QCOMPARE(m_app->tasks().size(), 1);
+
+        const QString work = m_app->createAccount(QStringLiteral("测试账户"),
+                                                  QStringLiteral("test@example.com"), QString());
+        QVERIFY(!work.isEmpty());
+        QCOMPARE(m_app->currentAccountId(), work);
+        QCOMPARE(m_app->tasks().size(), 0);
+        QVERIFY(m_app->setCurrentAccount(QStringLiteral("team")));
+        QCOMPARE(m_app->tasks().size(), 1);
+        QVERIFY(m_app->deleteAccount(work));
+        QCOMPARE(m_app->accounts().size(), 1);
+
+        const QString dueTask = m_app->createTask(QStringLiteral("到期提醒"),
+                                                 QDateTime::currentDateTime().addSecs(-60));
+        QVERIFY(!dueTask.isEmpty());
+        m_store->checkReminders(QDateTime::currentDateTime().addSecs(1));
+        QVERIFY(m_app->toastVisible());
+        QVERIFY(m_app->toastText().contains(QStringLiteral("待办到期")));
+    }
+
     void modelRowLookup()
     {
         m_store->setThreaded(true);
@@ -703,6 +947,97 @@ private slots:
         QCOMPARE(m_store->folder(), QStringLiteral("inbox"));
         QCOMPARE(m_store->model()->count(), 12);
         QCOMPARE(m_store->listTitle(), QStringLiteral("收件箱"));
+    }
+
+
+    void agentAccountsAndTodos()
+    {
+        int code = 0;
+        QString message;
+        QJsonObject r = m_agent->dispatch(QStringLiteral("account.list"), {}, &code, &message);
+        QCOMPARE(code, 0);
+        QCOMPARE(r.value(QStringLiteral("accounts")).toArray().size(), 1);
+        QCOMPARE(r.value(QStringLiteral("current")).toString(), QStringLiteral("team"));
+
+        r = m_agent->dispatch(QStringLiteral("account.create"),
+                              QJsonObject{{QStringLiteral("name"), QStringLiteral("工作邮箱")},
+                                          {QStringLiteral("email"), QStringLiteral("work@example.com")}},
+                              &code, &message);
+        QCOMPARE(code, 0);
+        const QString work = r.value(QStringLiteral("id")).toString();
+        QVERIFY(!work.isEmpty());
+
+        r = m_agent->dispatch(QStringLiteral("account.switch"),
+                              QJsonObject{{QStringLiteral("id"), work}}, &code, &message);
+        QCOMPARE(code, 0);
+        QCOMPARE(m_store->currentAccountId(), work);
+
+        r = m_agent->dispatch(QStringLiteral("todo.create"),
+                              QJsonObject{{QStringLiteral("title"), QStringLiteral("Agent 待办")},
+                                          {QStringLiteral("due"), QStringLiteral("2030-01-02T09:00:00+08:00")},
+                                          {QStringLiteral("priority"), 2},
+                                          {QStringLiteral("notes"), QStringLiteral("来自测试")}},
+                              &code, &message);
+        QCOMPARE(code, 0);
+        const QString taskId = r.value(QStringLiteral("id")).toString();
+        QVERIFY(!taskId.isEmpty());
+        QCOMPARE(r.value(QStringLiteral("task")).toObject().value(QStringLiteral("accountId")).toString(), work);
+
+        r = m_agent->dispatch(QStringLiteral("todo.list"), {}, &code, &message);
+        QCOMPARE(code, 0);
+        QCOMPARE(r.value(QStringLiteral("count")).toInt(), 1);
+
+        r = m_agent->dispatch(QStringLiteral("todo.update"),
+                              QJsonObject{{QStringLiteral("id"), taskId},
+                                          {QStringLiteral("title"), QStringLiteral("Agent 待办已改")},
+                                          {QStringLiteral("completed"), true}},
+                              &code, &message);
+        QCOMPARE(code, 0);
+        QVERIFY(r.value(QStringLiteral("task")).toObject().value(QStringLiteral("completed")).toBool());
+
+        r = m_agent->dispatch(QStringLiteral("todo.complete"),
+                              QJsonObject{{QStringLiteral("id"), taskId},
+                                          {QStringLiteral("completed"), false}},
+                              &code, &message);
+        QCOMPARE(code, 0);
+        QVERIFY(!m_store->task(taskId).value(QStringLiteral("completed")).toBool());
+
+        QCOMPARE(m_agent->dispatch(QStringLiteral("account.delete"),
+                                   QJsonObject{{QStringLiteral("id"), work}}, &code, &message).isEmpty(), true);
+        QCOMPARE(code, 409);
+
+        QCOMPARE(m_agent->dispatch(QStringLiteral("todo.delete"),
+                                   QJsonObject{{QStringLiteral("id"), taskId}}, &code, &message).isEmpty(), false);
+        QCOMPARE(code, 0);
+        QCOMPARE(m_agent->dispatch(QStringLiteral("account.delete"),
+                                   QJsonObject{{QStringLiteral("id"), work}}, &code, &message).isEmpty(), false);
+        QCOMPARE(code, 0);
+
+        m_agent->dispatch(QStringLiteral("todo.create"),
+                          QJsonObject{{QStringLiteral("title"), QStringLiteral("x")},
+                                      {QStringLiteral("due"), QStringLiteral("bad")}},
+                          &code, &message);
+        QCOMPARE(code, -32602);
+        m_agent->dispatch(QStringLiteral("todo.get"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("nope")}}, &code, &message);
+        QCOMPARE(code, 404);
+    }
+
+    void agentConvertSelectedMail()
+    {
+        int code = 0;
+        QString message;
+        m_agent->dispatch(QStringLiteral("ui.select"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("m-1001")}},
+                          &code, &message);
+        QCOMPARE(code, 0);
+        const QJsonObject converted = m_agent->dispatch(QStringLiteral("ui.convertToTodo"), {}, &code, &message);
+        QCOMPARE(code, 0);
+        QVERIFY(!converted.value(QStringLiteral("id")).toString().isEmpty());
+        QCOMPARE(converted.value(QStringLiteral("task")).toObject()
+                     .value(QStringLiteral("mailId")).toString(), QStringLiteral("m-1001"));
+        QCOMPARE(converted.value(QStringLiteral("task")).toObject()
+                     .value(QStringLiteral("title")).toString(), QStringLiteral("本周设计评审"));
     }
 
     void agentValidationErrors()

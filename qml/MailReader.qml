@@ -472,6 +472,7 @@ Rectangle {
         }
         Dtk.MenuSeparator { }
         Dtk.MenuItem { text: "标签…"; onTriggered: app.openLabels() }
+        Dtk.MenuItem { text: "转为待办"; onTriggered: { app.convertSelectedToTask(); app.openTodo() } }
         Dtk.MenuItem { text: "查看原文"; onTriggered: app.openSource() }
         Dtk.MenuItem { text: "导出为 .eml"; onTriggered: saveDialog.open() }
         Dtk.MenuSeparator { }

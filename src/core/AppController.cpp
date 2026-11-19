@@ -1,4 +1,5 @@
 #include "core/AppController.h"
+#include "core/TaskSync.h"
 
 #include <QClipboard>
 #include <QDateTime>
@@ -37,6 +38,33 @@ AppController::AppController(MailStore *store, QObject *parent)
     connect(m_store, &MailStore::viewChanged, this, &AppController::viewStateChanged);
     connect(m_store, &MailStore::signatureChanged, this, &AppController::signatureChanged);
     connect(m_store, &MailStore::activity, this, &AppController::handleActivity);
+    connect(m_store, &MailStore::tasksChanged, this, &AppController::tasksChanged);
+    connect(m_store, &MailStore::accountsChanged, this, &AppController::accountsChanged);
+    connect(m_store, &MailStore::currentAccountChanged, this, [this]() {
+        if (!m_selectedId.isEmpty()) {
+            const QVariantMap selected = m_store->mail(m_selectedId);
+            if (selected.value(QStringLiteral("accountId")).toString() != m_store->currentAccountId())
+                clearSelection();
+        }
+        emit currentAccountChanged();
+        emit tasksChanged();
+    });
+    connect(m_store, &MailStore::taskReminder, this, [this](const QVariantMap &task) {
+        showToast(QStringLiteral("待办到期：%1").arg(task.value(QStringLiteral("title")).toString()), false);
+    });
+
+    m_sync = new TaskSync(m_store, this);
+    connect(m_sync, &TaskSync::started, this, [this](const QString &) { emit syncChanged(); });
+    connect(m_sync, &TaskSync::finished, this,
+            [this](const QString &, bool ok, const QString &message, int uploaded, int downloaded) {
+                emit syncChanged();
+                if (ok) {
+                    showToast(QStringLiteral("待办同步完成：新增 %1，上传 %2")
+                                  .arg(downloaded).arg(uploaded), false);
+                } else {
+                    showToast(message, false);
+                }
+            });
 }
 
 void AppController::handleActivity(const QVariantMap &entry)
@@ -57,6 +85,10 @@ void AppController::handleActivity(const QVariantMap &entry)
 
 void AppController::selectMail(const QString &id)
 {
+    if (m_todoVisible) {
+        m_todoVisible = false;
+        emit todoVisibleChanged();
+    }
     if (id.isEmpty() || !m_store->contains(id)) {
         clearSelection();
         return;
@@ -123,6 +155,10 @@ void AppController::selectNearest(int row)
 
 void AppController::setFolder(const QString &folder)
 {
+    if (m_todoVisible) {
+        m_todoVisible = false;
+        emit todoVisibleChanged();
+    }
     m_store->setFilter(folder, m_store->unreadOnly(), QString());
 }
 
@@ -133,6 +169,10 @@ void AppController::setUnreadOnly(bool unreadOnly)
 
 void AppController::setQuery(const QString &query)
 {
+    if (m_todoVisible) {
+        m_todoVisible = false;
+        emit todoVisibleChanged();
+    }
     m_store->setQuery(query);
 }
 
@@ -493,6 +533,10 @@ void AppController::dismissOverlays()
     setAgentPanelVisible(false);
     closeLabels();
     closeSource();
+    if (m_todoVisible) {
+        m_todoVisible = false;
+        emit todoVisibleChanged();
+    }
 }
 
 void AppController::setSettingsVisible(bool visible)
@@ -593,6 +637,156 @@ void AppController::exportSource(const QString &path)
 void AppController::copyToClipboard(const QString &text)
 {
     QGuiApplication::clipboard()->setText(text);
+}
+
+
+void AppController::openTodo()
+{
+    if (m_todoVisible)
+        return;
+    m_todoVisible = true;
+    setSettingsVisible(false);
+    setAgentPanelVisible(false);
+    closeLabels();
+    closeSource();
+    emit todoVisibleChanged();
+}
+
+void AppController::closeTodo()
+{
+    if (!m_todoVisible)
+        return;
+    m_todoVisible = false;
+    emit todoVisibleChanged();
+}
+
+QString AppController::createTask(const QString &title, const QDateTime &due, const QString &notes,
+                                  const QString &mailId, int priority, const QString &accountId)
+{
+    QString error;
+    const QString id = m_store->createTask(title, due, notes, mailId, priority, accountId,
+                                           QStringLiteral("ui"), &error);
+    if (id.isEmpty()) {
+        if (!error.isEmpty())
+            showToast(error, false);
+        return {};
+    }
+    showToast(QStringLiteral("已添加待办"), true);
+    return id;
+}
+
+bool AppController::updateTask(const QString &id, const QVariantMap &fields)
+{
+    QString error;
+    if (!m_store->updateTask(id, fields, QStringLiteral("ui"), &error)) {
+        if (!error.isEmpty())
+            showToast(error, false);
+        return false;
+    }
+    showToast(QStringLiteral("待办已更新"), true);
+    return true;
+}
+
+bool AppController::completeTask(const QString &id, bool completed)
+{
+    if (!m_store->completeTask(id, completed)) {
+        refreshSelected();
+        return false;
+    }
+    showToast(completed ? QStringLiteral("待办已完成") : QStringLiteral("已重新打开待办"), true);
+    return true;
+}
+
+bool AppController::deleteTask(const QString &id)
+{
+    if (!m_store->deleteTask(id)) {
+        showToast(QStringLiteral("找不到待办"), false);
+        return false;
+    }
+    showToast(QStringLiteral("待办已删除"), true);
+    return true;
+}
+
+QString AppController::convertSelectedToTask()
+{
+    if (m_selectedId.isEmpty())
+        return {};
+    const QVariantMap selected = m_store->mail(m_selectedId);
+    if (selected.isEmpty())
+        return {};
+    const QString title = selected.value(QStringLiteral("subject")).toString();
+    QString notes = selected.value(QStringLiteral("preview")).toString();
+    if (notes.isEmpty())
+        notes = selected.value(QStringLiteral("body")).toString().left(500);
+    return createTask(title, QDateTime(), notes, m_selectedId, 1,
+                      selected.value(QStringLiteral("accountId")).toString());
+}
+
+bool AppController::setCurrentAccount(const QString &id)
+{
+    if (!m_store->setCurrentAccount(id)) {
+        showToast(QStringLiteral("找不到账户"), false);
+        return false;
+    }
+    clearSelection();
+    emit accountsChanged();
+    return true;
+}
+
+QString AppController::createAccount(const QString &name, const QString &email, const QString &color)
+{
+    QString error;
+    const QString id = m_store->createAccount(name, email, color, &error);
+    if (id.isEmpty()) {
+        if (!error.isEmpty())
+            showToast(error, false);
+        return {};
+    }
+    m_store->setCurrentAccount(id);
+    clearSelection();
+    showToast(QStringLiteral("账户已添加"), false);
+    return id;
+}
+
+bool AppController::syncing() const
+{
+    return m_sync && m_sync->busy();
+}
+
+void AppController::syncAccount(const QString &id)
+{
+    if (!m_sync)
+        return;
+    if (m_sync->busy()) {
+        showToast(QStringLiteral("同步正在进行中"), false);
+        return;
+    }
+    m_sync->syncAccount(id);
+}
+
+bool AppController::updateAccount(const QString &id, const QVariantMap &fields)
+{
+    QString error;
+    if (!m_store->updateAccount(id, fields, &error)) {
+        if (!error.isEmpty())
+            showToast(error, false);
+        return false;
+    }
+    showToast(QStringLiteral("账户已更新"), false);
+    return true;
+}
+
+bool AppController::deleteAccount(const QString &id)
+{
+    QString error;
+    if (!m_store->deleteAccount(id, &error)) {
+        if (!error.isEmpty())
+            showToast(error, false);
+        return false;
+    }
+    clearSelection();
+    showToast(QStringLiteral("账户已删除"), false);
+    return true;
 }
 
 void AppController::setAgentClients(int count)

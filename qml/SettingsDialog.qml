@@ -7,6 +7,8 @@ Item {
 
     property var theme
     property bool shown: false
+    signal addAccountRequested()
+    signal editAccountRequested(var account)
     visible: shown
     z: 210
 
@@ -110,42 +112,132 @@ Item {
                 width: parent.width
                 spacing: 0
 
-                Text {
-                    text: "账号"
-                    color: root.theme.textSecondary
-                    font.family: root.theme.fontFamily
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                }
-
                 Item {
                     width: parent.width
-                    height: 74
-
-                    Avatar {
-                        y: 12
-                        theme: root.theme
-                        text: "我"
-                        diameter: 46
-                    }
+                    height: 26
 
                     Text {
-                        x: 60
-                        y: 14
-                        text: "我 · 团队邮箱"
-                        color: root.theme.text
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "账号"
+                        color: root.theme.textSecondary
                         font.family: root.theme.fontFamily
-                        font.pixelSize: 15
+                        font.pixelSize: 13
                         font.weight: Font.Medium
                     }
 
                     Text {
-                        x: 60
-                        y: 38
-                        text: "me@dearline.app"
-                        color: root.theme.textMuted
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "+ 添加账户"
+                        color: root.theme.brand
                         font.family: root.theme.fontFamily
                         font.pixelSize: 13
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.addAccountRequested()
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: app.accounts
+
+                    Item {
+                        required property var modelData
+                        width: parent.width
+                        height: 64
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.editAccountRequested(modelData)
+                        }
+
+                        Avatar {
+                            y: 9
+                            theme: root.theme
+                            text: modelData.name.length > 0 ? modelData.name.substring(0, 1) : "账"
+                            diameter: 44
+                        }
+
+                        Text {
+                            x: 58
+                            y: 10
+                            text: modelData.name
+                            color: root.theme.text
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 15
+                            font.weight: Font.Medium
+                        }
+
+                        Text {
+                            x: 58
+                            y: 33
+                            text: modelData.email
+                            color: root.theme.textMuted
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 13
+                        }
+
+                        Text {
+                            visible: modelData.syncEnabled
+                            anchors.right: deleteAccountButton.left
+                            anchors.rightMargin: 52
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: app.syncing ? "同步中…" : "同步"
+                            color: syncAccountMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+
+                            MouseArea {
+                                id: syncAccountMouse
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: app.syncAccount(modelData.id)
+                            }
+                        }
+
+                        Text {
+                            visible: modelData.current
+                            anchors.right: deleteAccountButton.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "当前"
+                            color: root.theme.brand
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+
+                        Item {
+                            id: deleteAccountButton
+                            visible: app.accounts.length > 1
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28
+                            height: 28
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "trash"
+                                size: 14
+                                color: deleteAccountMouse.containsMouse ? "#D92D20" : "#B4BCC9"
+                                strokeWidth: 1.7
+                            }
+
+                            MouseArea {
+                                id: deleteAccountMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: app.deleteAccount(modelData.id)
+                            }
+                        }
                     }
                 }
 

@@ -11,8 +11,8 @@
 
 ## 铁律
 
-- **所有邮件修改必须经过 `MailStore`**（archive/trash/move/star/markRead/send/reply/forward/saveDraft/undo）。不要直接改 QML 里的数据，否则会丢失撤销、活动日志和持久化。
-- **界面状态只放在 `AppController`**（选中邮件、搜索、浮层、toast）。Agent 的 `ui.*` 方法也走这里。
+- **所有邮件/待办/账户修改必须经过 `MailStore`**（邮件写操作、任务 CRUD、账户 CRUD、undo）。不要直接改 QML 数据，否则会丢失撤销、活动日志和持久化。
+- **界面状态只放在 `AppController`**（选中邮件、搜索、浮层、toast、todoVisible、当前账户）。Agent 的 `ui.*` 方法也走这里。
 - **不要引入新的第三方依赖**。构建机有 Qt 6.12 基础模块（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）和已批准的 `dtk6declarative`（`org.deepin.dtk` 1.0 / Chameleon 样式）。DTK 仅用于视图/更多/移动菜单与设置开关，新增用法前先确认视觉一致性；不要引入其它依赖。图标仍用 QML Shapes 手绘（`qml/IconPaths.js`）。
 - **中文 UI 文案**，代码注释可用中文或英文，保持简洁。
 - QML 中 **Column/Row 会忽略子项的 `y`/`x`**，用 spacer Item 或嵌套布局，不要靠坐标硬塞。
@@ -42,7 +42,7 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
 ## 验证清单
 
 1. `cmake --build build -j20` 无错误（QML 也会被 `rcc` 打包，语法错误会在这里暴露）。
-2. `ctest --test-dir build --output-on-failure` 全绿。
+2. `ctest --test-dir build --output-on-failure` 全绿（core / search / transport / types / sync）。
 3. `scripts/dev-render.sh /tmp/ui.png` 能生成截图且无 QML 运行时警告；需要高质量截图时用 `DEARLINE_SCALE=2`（2x 渲染后平滑缩小）。
 4. Agent 链路：
    ```bash
@@ -80,6 +80,8 @@ scripts/dev-render.sh /tmp/ui.png main
 - **会话聚合**：threadId 相同的邮件在列表中合并为一行；列表模型带 threadCount/threadUnread，阅读器用 ui.state.threadMails 或 mail.thread 取会话成员。
 - **标签**：内置 project/subscription，自定义标签 id 形如 l-xxxxxxxx；mail.label 接受标签 id，搜索 label: 同时接受 id 与显示名。标签 CRUD 不进入撤销栈。
 - **附件**：mail.send / draft.save 的 attachments 支持元数据数组或路径数组；ui.attachCompose 可给当前写信窗口加附件。
+- **账户**：邮件与待办按 `accountId` 隔离；`account.switch` 切换当前账户；本地账户不代表 IMAP 已接入。
+- **待办**：邮件转待办保留 mailId/threadId；截止提醒由 `MailStore::checkReminders` 触发；CalDAV 同步在 `TaskSync`，mock 测试在 `tst_sync`。
 - 所有邮件写操作都会记录活动（actor=`agent`），并可通过 `undo` 撤销最近一次。
 - `ui.screenshot` 可以把当前窗口写成 PNG，适合做界面自查（不要把它当唯一验收手段）。
 
@@ -91,6 +93,9 @@ scripts/dev-render.sh /tmp/ui.png main
 | `src/core/AppController.*` | 选中、搜索、浮层、toast、Agent 的 ui.* |
 | `src/agent/AgentServer.*` | JSON-RPC 分发、socket、事件广播 |
 | `src/agent/AgentClient.*` | CLI/MCP 的客户端 |
+| `src/core/TaskSync.*` | CalDAV VTODO 同步 |
+| `qml/TodoPane.qml` / `TodoDialog.qml` | 待办视图与编辑器 |
+| `qml/AccountDialog.qml` | 本地账户 / CalDAV 配置 |
 | `src/cli/main.cpp` | `dearline-cli` |
 | `src/mcp/main.cpp` | MCP stdio server |
 | `qml/Main.qml` | 窗口、快捷键、浮层装配 |

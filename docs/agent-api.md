@@ -65,12 +65,12 @@
 | `system.ping` | — | 健康检查 |
 | `system.capabilities` | — | 方法、参数、示例、socket、agent 指引 |
 | `folder.list` | — | 文件夹/标签、计数、未读数 |
-| `mail.list` | `folder`, `unread`, `query`, `limit`, `offset` | 列表（不含正文；每行带 `threadCount` / `threadUnread`） |
+| `mail.list` | `folder`, `unread`, `query`, `limit`, `offset`, `account` | 列表（不含正文；每行带 `threadCount` / `threadUnread`；`account` 省略为当前账户） |
 | `mail.get` | `id` | 单封邮件（含正文、附件元数据） |
 | `mail.thread` | `id` | 同一会话的全部邮件 |
 | `mail.source` | `id` | 原始邮件（头信息 + 正文） |
 | `mail.export` | `id`, `path` | 导出 `.eml` |
-| `mail.search` | `query`, `limit` | 全局搜索（支持语法，见下） |
+| `mail.search` | `query`, `limit`, `account` | 全局搜索（支持语法，见下） |
 | `mail.send` | `to`, `subject`, `body`, `attachments` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组 |
 | `mail.reply` | `id`, `body`, `all` | 回复，原邮件会标为已读 |
 | `mail.forward` | `id`, `to`, `body` | 转发 |
@@ -84,6 +84,18 @@
 | `label.list` | — | 标签与使用数量 |
 | `label.create` | `name` | 新建标签，返回 `id` |
 | `label.delete` | `id` | 删除标签并从邮件移除 |
+| `account.list` | — | 账户列表、当前账户与邮件/待办计数 |
+| `account.create` | `name`, `email`, `color?`, `switch?` | 新建本地账户 |
+| `account.update` | `id`, `name?`, `email?`, `color?`, `syncUrl?`, `syncUser?`, `syncPassword?`, `syncCalendar?`, `syncEnabled?` | 修改账户与 CalDAV 配置 |
+| `account.delete` | `id` | 删除空账户（仍有邮件/待办时拒绝） |
+| `account.switch` | `id` | 切换当前账户 |
+| `account.sync` | `id` | 触发该账户的 CalDAV 待办同步（异步，结果通过 Toast/活动反馈） |
+| `todo.list` | `account?`, `completed?` | 列出待办，省略 `completed` 为全部 |
+| `todo.get` | `id` | 读取单个待办 |
+| `todo.create` | `title`, `due?`, `notes?`, `mailId?`, `priority?`, `account?` | 新建待办；`mailId` 可从邮件派生 |
+| `todo.update` | `id`, `title?`, `due?`, `notes?`, `priority?`, `completed?`, `mailId?`, `account?` | 修改待办 |
+| `todo.complete` | `id`, `completed?` | 完成 / 重新打开 |
+| `todo.delete` | `id` | 删除待办 |
 | `draft.save` | `id?`, `to`, `subject`, `body`, `attachments` | 新建或更新草稿 |
 | `settings.get` | — | 签名、会话视图、排序、标签 |
 | `settings.set` | `signature?`, `threaded?`, `sort?` | 修改设置 |
@@ -100,6 +112,8 @@
 | `ui.dismiss` | — | 关闭所有浮层 |
 | `ui.agentPanel` | `open` | 打开/关闭 Agent 活动面板 |
 | `ui.settings` | `open` | 打开/关闭设置 |
+| `ui.todo` | `open` | 打开/关闭待办视图 |
+| `ui.convertToTodo` | — | 把当前选中邮件转为待办 |
 | `ui.toast` | `text` | 界面提示 |
 | `ui.screenshot` | `path?` | 把当前窗口写成 PNG，返回路径/尺寸 |
 | `activity.list` | `limit` | 最近操作（含 actor） |
@@ -107,6 +121,40 @@
 | `undo` | — | 撤销最近一次修改 |
 
 `to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。标签 CRUD 不进入撤销栈（活动记录 `undoable=false`），给邮件加/删标签仍可撤销。
+
+
+### 待办与账户
+
+待办按账户隔离；`todo.list` 省略 `account` 时使用当前账户。`todo.create` 传 `mailId` 时自动继承该邮件的账户与 `threadId`；也可以用 `ui.convertToTodo` 直接转换当前选中的邮件。
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"todo.create","params":{
+  "title":"整理评审纪要",
+  "due":"2026-11-21T18:00:00+08:00",
+  "priority":2,
+  "mailId":"m-1001"
+}}
+```
+
+首次使用 CalDAV 同步时，先创建账户并写入日历集合地址（需要包含具体日历，暂不做 PROPFIND 发现）：
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"account.update","params":{
+  "id":"a-xxxxxxxx",
+  "syncUrl":"https://caldav.example.com/user/calendar/",
+  "syncUser":"user",
+  "syncPassword":"app-token",
+  "syncEnabled":true
+}}
+```
+
+然后调用 `account.sync`。同步语义：
+
+- REPORT 拉取远端 VTODO，按 UID 合并；
+- 本地 `dirty` 且更新时间不早于远端时保留本地，否则采用远端；
+- 本地有变更的任务逐个 PUT，成功后在任务上记录 `etag` / `href`；
+- 目前不传播远端删除，也不做后台自动轮询；
+- 密码/令牌明文保存在本地 SQLite，数据目录权限为 0700。
 
 ### 搜索语法
 
@@ -150,6 +198,14 @@ dearline-cli export m-1001 /tmp/m1001.eml
 dearline-cli draft m-1009
 dearline-cli compose --to a@b.com --subject Hi --attach /tmp/spec.txt
 dearline-cli rpc ui.screenshot '{"path":"/tmp/ui.png"}'
+dearline-cli todo
+dearline-cli todo-add "整理评审纪要" --due 2026-11-21T18:00:00+08:00 --priority 2
+dearline-cli todo-done t-xxxxxxxx
+dearline-cli todo-delete t-xxxxxxxx
+dearline-cli accounts
+dearline-cli account-add 工作室 work@studio.design
+dearline-cli account-use a-xxxxxxxx
+dearline-cli account-sync a-xxxxxxxx
 dearline-cli activity --count 10
 dearline-cli undo
 dearline-cli watch
@@ -173,7 +229,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `convert_to_todo`, `undo`。
 
 ## Agent 建议流程
 
@@ -188,4 +244,5 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 
 - Socket 位于 0700 的运行时目录，仅当前用户可读写；服务不监听 TCP。
 - 附件不会被执行；`ui.screenshot` 只写本地路径。
+- CalDAV 密码/令牌只能通过本地账户设置或 `account.update` 写入，保存在本地 SQLite；数据目录限制为当前用户读写，但没有系统钥匙串加密。
 - Agent 的修改与人工操作等价，都会写入活动日志并进入撤销栈。

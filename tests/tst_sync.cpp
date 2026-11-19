@@ -1,0 +1,221 @@
+#include "core/MailStore.h"
+#include "core/TaskSync.h"
+
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace Dearline;
+
+class MockCalDav : public QTcpServer
+{
+    Q_OBJECT
+public:
+    QStringList methods;
+    QStringList paths;
+    QList<QByteArray> bodies;
+    QList<QByteArray> auths;
+    bool fail = false;
+
+protected:
+    void incomingConnection(qintptr socketDescriptor) override
+    {
+        auto *socket = new QTcpSocket(this);
+        socket->setSocketDescriptor(socketDescriptor);
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+            QByteArray buffer = socket->property("buf").toByteArray();
+            buffer += socket->readAll();
+            socket->setProperty("buf", buffer);
+            const int headerEnd = buffer.indexOf("\r\n\r\n");
+            if (headerEnd < 0)
+                return;
+            const QByteArray head = buffer.left(headerEnd);
+            int contentLength = 0;
+            for (const QByteArray &line : head.split('\n')) {
+                if (line.toLower().startsWith("content-length:"))
+                    contentLength = line.mid(15).trimmed().toInt();
+            }
+            if (buffer.size() < headerEnd + 4 + contentLength)
+                return;
+            const QByteArray body = buffer.mid(headerEnd + 4, contentLength);
+            const QList<QByteArray> lines = head.split('\n');
+            const QList<QByteArray> first = lines.first().trimmed().split(' ');
+            const QByteArray method = first.value(0);
+            const QByteArray path = first.value(1);
+            methods << QString::fromUtf8(method);
+            paths << QString::fromUtf8(path);
+            bodies << body;
+            for (const QByteArray &line : lines) {
+                if (line.toLower().startsWith("authorization:"))
+                    auths << line.mid(14).trimmed();
+            }
+
+            QByteArray response;
+            if (fail) {
+                response = "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n"
+                           "Connection: close\r\n\r\n";
+            } else if (method == "REPORT") {
+                const QByteArray calendar1 =
+                    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\n"
+                    "UID:remote-1\r\nSUMMARY:远端任务\r\nDESCRIPTION:来自 CalDAV\r\n"
+                    "DUE:20300102T090000Z\r\nPRIORITY:1\r\nSTATUS:NEEDS-ACTION\r\n"
+                    "LAST-MODIFIED:20261119T010000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+                const QByteArray calendar2 =
+                    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\n"
+                    "UID:remote-2\r\nSUMMARY:远端已完成\r\nSTATUS:COMPLETED\r\n"
+                    "COMPLETED:20261118T100000Z\r\nPRIORITY:5\r\n"
+                    "LAST-MODIFIED:20261118T100000Z\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+                const QByteArray xml =
+                    "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\" "
+                    "xmlns:c=\"urn:ietf:params:xml:ns:caldav\">"
+                    "<d:response><d:href>/cal/remote-1.ics</d:href><d:propstat><d:prop>"
+                    "<d:getetag>\"e1\"</d:getetag><c:calendar-data>" + calendar1 +
+                    "</c:calendar-data></d:prop></d:propstat></d:response>"
+                    "<d:response><d:href>/cal/remote-2.ics</d:href><d:propstat><d:prop>"
+                    "<d:getetag>\"e2\"</d:getetag><c:calendar-data>" + calendar2 +
+                    "</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>";
+                response = "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\n"
+                           "Content-Length: " + QByteArray::number(xml.size()) + "\r\n"
+                           "Connection: close\r\n\r\n" + xml;
+            } else if (method == "PUT") {
+                response = "HTTP/1.1 201 Created\r\nETag: \"e3\"\r\n"
+                           "Content-Length: 0\r\nConnection: close\r\n\r\n";
+            } else if (method == "DELETE") {
+                response = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n"
+                           "Connection: close\r\n\r\n";
+            } else {
+                response = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n"
+                           "Connection: close\r\n\r\n";
+            }
+            socket->write(response);
+            socket->disconnectFromHost();
+        });
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+};
+
+class SyncTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_dir;
+    MailStore *m_store = nullptr;
+    MockCalDav *m_server = nullptr;
+    QString m_accountId;
+
+private slots:
+    void init()
+    {
+        QVERIFY(m_dir.isValid());
+        m_store = new MailStore(this);
+        QString error;
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        m_server = new MockCalDav;
+        QVERIFY(m_server->listen(QHostAddress::LocalHost, 0));
+        m_accountId = m_store->createAccount(QStringLiteral("CalDAV"),
+                                             QStringLiteral("cal@example.com"), QString());
+        QVERIFY(!m_accountId.isEmpty());
+        QVERIFY(m_store->updateAccount(m_accountId,
+                                       QVariantMap{{QStringLiteral("syncUrl"),
+                                                    QStringLiteral("http://127.0.0.1:%1/cal/")
+                                                        .arg(m_server->serverPort())},
+                                                   {QStringLiteral("syncUser"), QStringLiteral("user")},
+                                                   {QStringLiteral("syncPassword"), QStringLiteral("pass")},
+                                                   {QStringLiteral("syncEnabled"), true}}));
+        QVERIFY(m_store->setCurrentAccount(m_accountId));
+    }
+
+    void cleanup()
+    {
+        delete m_server;
+        delete m_store;
+        m_server = nullptr;
+        m_store = nullptr;
+        QDir(m_dir.path()).removeRecursively();
+        QDir().mkpath(m_dir.path());
+    }
+
+    void syncFailure()
+    {
+        m_server->fail = true;
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(!finished.first().at(1).toBool());
+        QVERIFY(finished.first().at(2).toString().contains(QStringLiteral("HTTP")));
+    }
+
+    void syncUpAndDown()
+    {
+        const QString localId = m_store->createTask(QStringLiteral("本地任务"),
+                                                    QDateTime::currentDateTime().addDays(1),
+                                                    QStringLiteral("本地备注"), QString(), 2,
+                                                    m_accountId);
+        QVERIFY(!localId.isEmpty());
+
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        const QList<QVariant> args = finished.first();
+        QCOMPARE(args.at(0).toString(), m_accountId);
+        QVERIFY2(args.at(1).toBool(), qPrintable(args.at(2).toString()));
+        QCOMPARE(args.at(3).toInt(), 1); // uploaded
+        QCOMPARE(args.at(4).toInt(), 2); // downloaded
+
+        QVERIFY(m_server->methods.contains(QStringLiteral("REPORT")));
+        QVERIFY(m_server->methods.contains(QStringLiteral("PUT")));
+        QVERIFY(m_server->auths.first().startsWith("Basic "));
+
+        const QVariantList tasks = m_store->taskList(m_accountId);
+        bool sawRemote1 = false;
+        bool sawRemote2 = false;
+        bool sawLocal = false;
+        for (const QVariant &v : tasks) {
+            const QVariantMap t = v.toMap();
+            const QString uid = t.value(QStringLiteral("uid")).toString();
+            if (uid == QStringLiteral("remote-1")) {
+                sawRemote1 = true;
+                QCOMPARE(t.value(QStringLiteral("title")).toString(), QStringLiteral("远端任务"));
+                QCOMPARE(t.value(QStringLiteral("priority")).toInt(), 2);
+                QVERIFY(t.value(QStringLiteral("due")).toString().startsWith(QStringLiteral("2030-01-02")));
+            } else if (uid == QStringLiteral("remote-2")) {
+                sawRemote2 = true;
+                QVERIFY(t.value(QStringLiteral("completed")).toBool());
+            } else if (t.value(QStringLiteral("id")).toString() == localId) {
+                sawLocal = true;
+                QVERIFY(!t.value(QStringLiteral("dirty")).toBool());
+                QCOMPARE(t.value(QStringLiteral("etag")).toString(), QStringLiteral("\"e3\""));
+                QVERIFY(!t.value(QStringLiteral("href")).toString().isEmpty());
+            }
+        }
+        QVERIFY(sawRemote1);
+        QVERIFY(sawRemote2);
+        QVERIFY(sawLocal);
+
+        bool putHasSummary = false;
+        for (const QByteArray &body : m_server->bodies) {
+            if (body.contains("SUMMARY:"))
+                putHasSummary = body.contains("SUMMARY:") && body.contains("本地任务");
+        }
+        QVERIFY(putHasSummary);
+
+        // A newer local edit wins over the older remote object and is uploaded.
+        QVERIFY(m_store->updateTask(localId, QVariantMap{{QStringLiteral("title"),
+                                                          QStringLiteral("本地任务改")}}));
+        finished.clear();
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(finished.first().at(1).toBool());
+        QCOMPARE(finished.first().at(3).toInt(), 1);
+        QCOMPARE(m_store->task(localId).value(QStringLiteral("title")).toString(),
+                 QStringLiteral("本地任务改"));
+    }
+};
+
+QTEST_GUILESS_MAIN(SyncTest)
+#include "tst_sync.moc"

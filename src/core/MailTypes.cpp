@@ -111,6 +111,7 @@ QJsonObject Mail::toJson() const
 {
     QJsonObject o;
     o.insert(QStringLiteral("id"), id);
+    o.insert(QStringLiteral("accountId"), accountId);
     o.insert(QStringLiteral("threadId"), threadId);
     o.insert(QStringLiteral("fromName"), fromName);
     o.insert(QStringLiteral("fromEmail"), fromEmail);
@@ -145,6 +146,7 @@ Mail Mail::fromJson(const QJsonObject &obj)
 {
     Mail m;
     m.id = obj.value(QStringLiteral("id")).toString();
+    m.accountId = obj.value(QStringLiteral("accountId")).toString(QStringLiteral("team"));
     m.threadId = obj.value(QStringLiteral("threadId")).toString();
     m.fromName = obj.value(QStringLiteral("fromName")).toString();
     m.fromEmail = obj.value(QStringLiteral("fromEmail")).toString();

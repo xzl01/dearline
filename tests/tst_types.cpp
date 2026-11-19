@@ -1,4 +1,6 @@
+#include "core/Account.h"
 #include "core/MailTypes.h"
+#include "core/Task.h"
 
 #include <QDate>
 #include <QtTest>
@@ -141,6 +143,65 @@ private slots:
         QCOMPARE(copy.attachments.size(), 1);
         QCOMPARE(copy.attachments.first().name, a.name);
         QCOMPARE(copy.date.toSecsSinceEpoch(), m.date.toSecsSinceEpoch());
+    }
+
+    void taskJsonRoundTrip()
+    {
+        Task t;
+        t.id = QStringLiteral("t-1");
+        t.uid = QStringLiteral("uid-1");
+        t.accountId = QStringLiteral("team");
+        t.title = QStringLiteral("写周报");
+        t.notes = QStringLiteral("备注");
+        t.due = QDateTime(QDate(2026, 11, 21), QTime(18, 0));
+        t.priority = 2;
+        t.completed = true;
+        t.completedAt = QDateTime(QDate(2026, 11, 20), QTime(10, 0));
+        t.mailId = QStringLiteral("m-1");
+        t.etag = QStringLiteral("\"e1\"");
+        t.href = QStringLiteral("/cal/t-1.ics");
+        t.dirty = false;
+
+        const Task copy = Task::fromJson(t.toJson());
+        QCOMPARE(copy.id, t.id);
+        QCOMPARE(copy.uid, t.uid);
+        QCOMPARE(copy.accountId, t.accountId);
+        QCOMPARE(copy.title, t.title);
+        QCOMPARE(copy.notes, t.notes);
+        QCOMPARE(copy.due.toSecsSinceEpoch(), t.due.toSecsSinceEpoch());
+        QCOMPARE(copy.priority, t.priority);
+        QCOMPARE(copy.completed, t.completed);
+        QCOMPARE(copy.completedAt.toSecsSinceEpoch(), t.completedAt.toSecsSinceEpoch());
+        QCOMPARE(copy.etag, t.etag);
+        QCOMPARE(copy.href, t.href);
+        QCOMPARE(copy.dirty, t.dirty);
+        QVERIFY(copy.dueLabel().contains(QStringLiteral("11月21日")));
+        QCOMPARE(copy.priorityLabel(), QStringLiteral("高"));
+    }
+
+    void accountJsonRoundTrip()
+    {
+        Account a;
+        a.id = QStringLiteral("a-1");
+        a.name = QStringLiteral("工作室");
+        a.email = QStringLiteral("work@example.com");
+        a.color = QStringLiteral("#0F766E");
+        a.syncUrl = QStringLiteral("https://caldav.example.com/cal/");
+        a.syncUser = QStringLiteral("user");
+        a.syncPassword = QStringLiteral("pass");
+        a.syncEnabled = true;
+        a.lastSync = QDateTime(QDate(2026, 11, 19), QTime(12, 0));
+
+        const Account copy = Account::fromJson(a.toJson());
+        QCOMPARE(copy.id, a.id);
+        QCOMPARE(copy.name, a.name);
+        QCOMPARE(copy.email, a.email);
+        QCOMPARE(copy.color, a.color);
+        QCOMPARE(copy.syncUrl, a.syncUrl);
+        QCOMPARE(copy.syncUser, a.syncUser);
+        QCOMPARE(copy.syncPassword, a.syncPassword);
+        QVERIFY(copy.syncEnabled);
+        QCOMPARE(copy.lastSync.toSecsSinceEpoch(), a.lastSync.toSecsSinceEpoch());
     }
 
     void invalidJsonFallsBack()

@@ -23,6 +23,7 @@ struct Attachment
 struct Mail
 {
     QString id;
+    QString accountId = QStringLiteral("team");
     QString threadId;
     QString fromName;
     QString fromEmail;

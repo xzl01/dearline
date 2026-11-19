@@ -18,8 +18,11 @@ namespace {
 
 const QString kDefaultSignature = QStringLiteral("-- \n见信团队\nme@dearline.app");
 
-bool accepts(const Mail &m, const QString &folder, bool unreadOnly, const SearchQuery &query)
+bool accepts(const Mail &m, const QString &folder, bool unreadOnly, const SearchQuery &query,
+             const QString &accountId)
 {
+    if (!accountId.isEmpty() && m.accountId != accountId)
+        return false;
     const bool searching = !query.isEmpty();
     if (searching) {
         if (query.folder.isEmpty()
@@ -102,6 +105,8 @@ MailStore::MailStore(QObject *parent)
 {
     m_model = new MailListModel(this);
     m_signature = kDefaultSignature;
+    m_reminderTimer.setInterval(30000);
+    connect(&m_reminderTimer, &QTimer::timeout, this, [this]() { checkReminders(); });
 }
 
 MailStore::~MailStore()
@@ -128,6 +133,10 @@ bool MailStore::open(const QString &dataDir, QString *error)
             *error = QStringLiteral("无法打开数据库: %1").arg(m_db.lastError().text());
         return false;
     }
+    QFile::setPermissions(dataDir, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+    QFile::setPermissions(dir.filePath(QStringLiteral("mail.db")),
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
     QSqlQuery pragma(m_db);
     pragma.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
@@ -139,21 +148,30 @@ bool MailStore::open(const QString &dataDir, QString *error)
     }
     schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)"));
     schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER DEFAULT 0)"));
+    schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, data TEXT NOT NULL)"));
+    schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL)"));
 
     loadLabels();
+    loadAccounts();
     loadSettings();
     loadAll();
     if (m_mails.isEmpty()) {
         m_mails = buildSeed();
-        for (const Mail &m : m_mails)
+        for (Mail &m : m_mails) {
+            if (m.accountId.isEmpty())
+                m.accountId = m_currentAccountId;
             saveMail(m);
+        }
     }
+    loadTasks();
     rebuild();
+    m_reminderTimer.start();
     return true;
 }
 
 void MailStore::close()
 {
+    m_reminderTimer.stop();
     if (m_db.isOpen())
         m_db.close();
     m_db = QSqlDatabase();
@@ -205,12 +223,65 @@ void MailStore::loadLabels()
     }
 }
 
+void MailStore::loadAccounts()
+{
+    m_accounts.clear();
+    QSqlQuery query(m_db);
+    if (query.exec(QStringLiteral("SELECT data FROM accounts ORDER BY rowid"))) {
+        while (query.next()) {
+            const QJsonObject obj = QJsonDocument::fromJson(query.value(0).toString().toUtf8()).object();
+            const Account a = Account::fromJson(obj);
+            if (!a.id.isEmpty())
+                m_accounts << a;
+        }
+    }
+    if (m_accounts.isEmpty()) {
+        Account a;
+        a.id = QStringLiteral("team");
+        a.name = QStringLiteral("团队邮箱");
+        a.email = QStringLiteral("me@dearline.app");
+        a.color = QStringLiteral("#1552E8");
+        m_accounts << a;
+        QSqlQuery insert(m_db);
+        insert.prepare(QStringLiteral("INSERT OR REPLACE INTO accounts (id, data) VALUES (?, ?)"));
+        insert.addBindValue(a.id);
+        insert.addBindValue(QString::fromUtf8(QJsonDocument(a.toJson()).toJson(QJsonDocument::Compact)));
+        insert.exec();
+    }
+}
+
+void MailStore::loadTasks()
+{
+    m_tasks.clear();
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT data FROM tasks")))
+        return;
+    while (query.next()) {
+        const QJsonObject obj = QJsonDocument::fromJson(query.value(0).toString().toUtf8()).object();
+        const Task t = Task::fromJson(obj);
+        if (!t.id.isEmpty())
+            m_tasks << t;
+    }
+}
+
 void MailStore::loadSettings()
 {
     const QString threaded = meta(QStringLiteral("threaded"));
     m_threaded = threaded == QStringLiteral("1");
     m_sortMode = meta(QStringLiteral("sort"), QStringLiteral("0")).toInt();
     m_signature = meta(QStringLiteral("signature"), kDefaultSignature);
+    const QString savedAccount = meta(QStringLiteral("currentAccount"),
+                                       m_accounts.isEmpty() ? QStringLiteral("team")
+                                                            : m_accounts.first().id);
+    bool found = false;
+    for (const Account &a : std::as_const(m_accounts)) {
+        if (a.id == savedAccount) {
+            found = true;
+            break;
+        }
+    }
+    m_currentAccountId = found ? savedAccount
+                               : (m_accounts.isEmpty() ? QStringLiteral("team") : m_accounts.first().id);
 }
 
 QString MailStore::meta(const QString &key, const QString &defaultValue) const
@@ -232,6 +303,597 @@ void MailStore::setMeta(const QString &key, const QString &value)
     query.exec();
 }
 
+
+void MailStore::saveAccount(const Account &account)
+{
+    if (!m_db.isOpen())
+        return;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("INSERT OR REPLACE INTO accounts (id, data) VALUES (?, ?)"));
+    query.addBindValue(account.id);
+    query.addBindValue(QString::fromUtf8(QJsonDocument(account.toJson()).toJson(QJsonDocument::Compact)));
+    query.exec();
+}
+
+QVariantMap MailStore::accountMap(const Account &a) const
+{
+    QVariantMap map = a.toJson().toVariantMap();
+    int mailCount = 0;
+    int taskCount = 0;
+    int openCount = 0;
+    for (const Mail &m : m_mails) {
+        if (m.accountId == a.id)
+            ++mailCount;
+    }
+    for (const Task &t : m_tasks) {
+        if (t.accountId == a.id) {
+            ++taskCount;
+            if (!t.completed)
+                ++openCount;
+        }
+    }
+    map.insert(QStringLiteral("mailCount"), mailCount);
+    map.insert(QStringLiteral("taskCount"), taskCount);
+    map.insert(QStringLiteral("openTaskCount"), openCount);
+    map.insert(QStringLiteral("current"), a.id == m_currentAccountId);
+    return map;
+}
+
+QString MailStore::currentAccountName() const
+{
+    for (const Account &a : m_accounts) {
+        if (a.id == m_currentAccountId)
+            return a.name;
+    }
+    return QStringLiteral("账户");
+}
+
+QString MailStore::currentAccountEmail() const
+{
+    for (const Account &a : m_accounts) {
+        if (a.id == m_currentAccountId)
+            return a.email;
+    }
+    return {};
+}
+
+QVariantList MailStore::accountList() const
+{
+    QVariantList out;
+    for (const Account &a : m_accounts)
+        out << accountMap(a);
+    return out;
+}
+
+QVariantMap MailStore::account(const QString &id) const
+{
+    for (const Account &a : m_accounts) {
+        if (a.id == id)
+            return accountMap(a);
+    }
+    return {};
+}
+
+QString MailStore::createAccount(const QString &name, const QString &email, const QString &color,
+                                 QString *error)
+{
+    const QString trimmedName = name.trimmed();
+    const QString trimmedEmail = email.trimmed();
+    if (trimmedName.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("账户名称不能为空");
+        return {};
+    }
+    for (const Account &a : std::as_const(m_accounts)) {
+        if (!trimmedEmail.isEmpty() && a.email.compare(trimmedEmail, Qt::CaseInsensitive) == 0) {
+            if (error)
+                *error = QStringLiteral("邮箱地址已存在");
+            return {};
+        }
+    }
+    Account a;
+    a.id = QStringLiteral("a-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    a.name = trimmedName;
+    a.email = trimmedEmail;
+    a.color = color.isEmpty() ? QStringLiteral("#1552E8") : color;
+    a.kind = QStringLiteral("local");
+    saveAccount(a);
+    m_accounts << a;
+    emit accountsChanged();
+    return a.id;
+}
+
+bool MailStore::updateAccount(const QString &id, const QVariantMap &fields, QString *error)
+{
+    for (Account &a : m_accounts) {
+        if (a.id != id)
+            continue;
+        if (fields.contains(QStringLiteral("name"))) {
+            const QString name = fields.value(QStringLiteral("name")).toString().trimmed();
+            if (name.isEmpty()) {
+                if (error)
+                    *error = QStringLiteral("账户名称不能为空");
+                return false;
+            }
+            a.name = name;
+        }
+        if (fields.contains(QStringLiteral("email"))) {
+            const QString email = fields.value(QStringLiteral("email")).toString().trimmed();
+            for (const Account &other : std::as_const(m_accounts)) {
+                if (other.id != id && !email.isEmpty()
+                    && other.email.compare(email, Qt::CaseInsensitive) == 0) {
+                    if (error)
+                        *error = QStringLiteral("邮箱地址已存在");
+                    return false;
+                }
+            }
+            a.email = email;
+        }
+        if (fields.contains(QStringLiteral("color")))
+            a.color = fields.value(QStringLiteral("color")).toString();
+        if (fields.contains(QStringLiteral("syncUrl")))
+            a.syncUrl = fields.value(QStringLiteral("syncUrl")).toString();
+        if (fields.contains(QStringLiteral("syncUser")))
+            a.syncUser = fields.value(QStringLiteral("syncUser")).toString();
+        if (fields.contains(QStringLiteral("syncPassword")))
+            a.syncPassword = fields.value(QStringLiteral("syncPassword")).toString();
+        if (fields.contains(QStringLiteral("syncCalendar")))
+            a.syncCalendar = fields.value(QStringLiteral("syncCalendar")).toString();
+        if (fields.contains(QStringLiteral("syncEnabled")))
+            a.syncEnabled = fields.value(QStringLiteral("syncEnabled")).toBool();
+        if (fields.contains(QStringLiteral("lastSync"))) {
+            const QVariant v = fields.value(QStringLiteral("lastSync"));
+            a.lastSync = v.canConvert<QDateTime>() ? v.toDateTime()
+                                                    : QDateTime::fromString(v.toString(), Qt::ISODate);
+        }
+        saveAccount(a);
+        emit accountsChanged();
+        if (id == m_currentAccountId)
+            emit currentAccountChanged();
+        return true;
+    }
+    if (error)
+        *error = QStringLiteral("找不到账户: %1").arg(id);
+    return false;
+}
+
+bool MailStore::deleteAccount(const QString &id, QString *error)
+{
+    if (m_accounts.size() <= 1) {
+        if (error)
+            *error = QStringLiteral("至少保留一个账户");
+        return false;
+    }
+    int index = -1;
+    for (int i = 0; i < m_accounts.size(); ++i) {
+        if (m_accounts.at(i).id == id) {
+            index = i;
+            break;
+        }
+    }
+    if (index < 0) {
+        if (error)
+            *error = QStringLiteral("找不到账户: %1").arg(id);
+        return false;
+    }
+    for (const Mail &m : std::as_const(m_mails)) {
+        if (m.accountId == id) {
+            if (error)
+                *error = QStringLiteral("账户仍有邮件，暂不能删除");
+            return false;
+        }
+    }
+    for (const Task &t : std::as_const(m_tasks)) {
+        if (t.accountId == id) {
+            if (error)
+                *error = QStringLiteral("账户仍有待办，暂不能删除");
+            return false;
+        }
+    }
+    m_accounts.removeAt(index);
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("DELETE FROM accounts WHERE id = ?"));
+    query.addBindValue(id);
+    query.exec();
+    if (m_currentAccountId == id && !m_accounts.isEmpty()) {
+        m_currentAccountId = m_accounts.first().id;
+        setMeta(QStringLiteral("currentAccount"), m_currentAccountId);
+        emit currentAccountChanged();
+    }
+    emit accountsChanged();
+    return true;
+}
+
+bool MailStore::setCurrentAccount(const QString &id)
+{
+    bool found = false;
+    for (const Account &a : std::as_const(m_accounts)) {
+        if (a.id == id) {
+            found = true;
+            break;
+        }
+    }
+    if (!found || id == m_currentAccountId)
+        return found;
+    m_currentAccountId = id;
+    setMeta(QStringLiteral("currentAccount"), id);
+    emit currentAccountChanged();
+    emit accountsChanged();
+    emit filterChanged();
+    emit countsChanged();
+    emit tasksChanged();
+    rebuild();
+    return true;
+}
+
+
+QVariantMap MailStore::taskMap(const Task &t) const
+{
+    QVariantMap map = t.toJson().toVariantMap();
+    map.insert(QStringLiteral("dueLabel"), t.dueLabel());
+    map.insert(QStringLiteral("priorityLabel"), t.priorityLabel());
+    map.insert(QStringLiteral("overdue"), t.isOverdue());
+    map.insert(QStringLiteral("accountName"), account(t.accountId).value(QStringLiteral("name")).toString());
+    if (!t.mailId.isEmpty()) {
+        const QVariantMap m = mail(t.mailId);
+        map.insert(QStringLiteral("mailSubject"), m.value(QStringLiteral("subject")).toString());
+        map.insert(QStringLiteral("mailFrom"), m.value(QStringLiteral("fromName")).toString());
+    }
+    return map;
+}
+
+QVariantList MailStore::taskList(const QString &accountId) const
+{
+    const QString targetAccount = accountId.isEmpty() ? m_currentAccountId : accountId;
+    QVector<Task> filtered;
+    for (const Task &t : m_tasks) {
+        if (t.accountId == targetAccount && !t.deleted)
+            filtered << t;
+    }
+    std::sort(filtered.begin(), filtered.end(), [](const Task &a, const Task &b) {
+        if (a.completed != b.completed)
+            return !a.completed;
+        if (a.completed) {
+            if (a.completedAt != b.completedAt)
+                return a.completedAt > b.completedAt;
+            return a.updated > b.updated;
+        }
+        if (a.due.isValid() != b.due.isValid())
+            return a.due.isValid();
+        if (a.due != b.due)
+            return a.due < b.due;
+        return a.updated > b.updated;
+    });
+    QVariantList out;
+    for (const Task &t : std::as_const(filtered))
+        out << taskMap(t);
+    return out;
+}
+
+QVariantMap MailStore::task(const QString &id) const
+{
+    const Task *t = findTask(id);
+    return t ? taskMap(*t) : QVariantMap();
+}
+
+int MailStore::openTaskCount(const QString &accountId) const
+{
+    const QString targetAccount = accountId.isEmpty() ? m_currentAccountId : accountId;
+    int n = 0;
+    for (const Task &t : m_tasks) {
+        if (t.accountId == targetAccount && !t.completed && !t.deleted)
+            ++n;
+    }
+    return n;
+}
+
+Task *MailStore::findTask(const QString &id)
+{
+    for (Task &t : m_tasks) {
+        if (t.id == id)
+            return &t;
+    }
+    return nullptr;
+}
+
+const Task *MailStore::findTask(const QString &id) const
+{
+    for (const Task &t : m_tasks) {
+        if (t.id == id)
+            return &t;
+    }
+    return nullptr;
+}
+
+QString MailStore::createTask(const QString &title, const QDateTime &due, const QString &notes,
+                              const QString &mailId, int priority, const QString &accountId,
+                              const QString &actor, QString *error)
+{
+    const QString trimmed = title.trimmed();
+    if (trimmed.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("待办标题不能为空");
+        return {};
+    }
+    QString targetAccount = accountId.isEmpty() ? m_currentAccountId : accountId;
+    QString threadId;
+    if (!mailId.isEmpty()) {
+        const Mail *m = findMail(mailId);
+        if (!m) {
+            if (error)
+                *error = QStringLiteral("找不到邮件: %1").arg(mailId);
+            return {};
+        }
+        threadId = m->threadId;
+        if (accountId.isEmpty())
+            targetAccount = m->accountId;
+    }
+    if (account(targetAccount).isEmpty()) {
+        if (error)
+            *error = QStringLiteral("找不到账户: %1").arg(targetAccount);
+        return {};
+    }
+    Task t;
+    t.id = QStringLiteral("t-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    t.uid = t.id;
+    t.accountId = targetAccount;
+    t.title = trimmed;
+    t.notes = notes;
+    t.due = due;
+    t.priority = qBound(0, priority, 2);
+    t.mailId = mailId;
+    t.threadId = threadId;
+    t.created = QDateTime::currentDateTime();
+    t.updated = t.created;
+    t.dirty = true;
+    m_tasks << t;
+    saveTask(t);
+
+    UndoRecord rec;
+    rec.label = QStringLiteral("新建待办");
+    rec.actor = actor;
+    rec.action = QStringLiteral("todo_create");
+    rec.tasksCreated = {t.id};
+    pushUndo(rec);
+    emit tasksChanged();
+    emit accountsChanged();
+    recordActivity(actor, QStringLiteral("todo_create"),
+                   QStringLiteral("新建待办「%1」").arg(t.title));
+    return t.id;
+}
+
+bool MailStore::updateTask(const QString &id, const QVariantMap &fields,
+                           const QString &actor, QString *error)
+{
+    Task *t = findTask(id);
+    if (!t) {
+        if (error)
+            *error = QStringLiteral("找不到待办: %1").arg(id);
+        return false;
+    }
+    const Task before = *t;
+    if (fields.contains(QStringLiteral("title"))) {
+        const QString title = fields.value(QStringLiteral("title")).toString().trimmed();
+        if (title.isEmpty()) {
+            if (error)
+                *error = QStringLiteral("待办标题不能为空");
+            return false;
+        }
+        t->title = title;
+    }
+    if (fields.contains(QStringLiteral("notes")))
+        t->notes = fields.value(QStringLiteral("notes")).toString();
+    if (fields.contains(QStringLiteral("due"))) {
+        const QVariant v = fields.value(QStringLiteral("due"));
+        QDateTime due;
+        if (v.canConvert<QDateTime>())
+            due = v.toDateTime();
+        else if (v.canConvert<QDate>())
+            due = QDateTime(v.toDate(), QTime(0, 0));
+        else if (!v.toString().isEmpty())
+            due = QDateTime::fromString(v.toString(), Qt::ISODate);
+        if (due != t->due)
+            t->remindedFor.clear();
+        t->due = due;
+    }
+    if (fields.contains(QStringLiteral("priority")))
+        t->priority = qBound(0, fields.value(QStringLiteral("priority")).toInt(), 2);
+    if (fields.contains(QStringLiteral("accountId"))) {
+        const QString accountId = fields.value(QStringLiteral("accountId")).toString();
+        if (account(accountId).isEmpty()) {
+            if (error)
+                *error = QStringLiteral("找不到账户: %1").arg(accountId);
+            return false;
+        }
+        t->accountId = accountId;
+    }
+    if (fields.contains(QStringLiteral("mailId"))) {
+        const QString mailId = fields.value(QStringLiteral("mailId")).toString();
+        if (!mailId.isEmpty()) {
+            const Mail *m = findMail(mailId);
+            if (!m) {
+                if (error)
+                    *error = QStringLiteral("找不到邮件: %1").arg(mailId);
+                return false;
+            }
+            t->threadId = m->threadId;
+        } else {
+            t->threadId.clear();
+        }
+        t->mailId = mailId;
+    }
+    if (fields.contains(QStringLiteral("completed"))) {
+        const bool completed = fields.value(QStringLiteral("completed")).toBool();
+        if (completed != t->completed) {
+            t->completed = completed;
+            t->completedAt = completed ? QDateTime::currentDateTime() : QDateTime();
+            if (!completed)
+                t->remindedFor.clear();
+        }
+    }
+    t->updated = QDateTime::currentDateTime();
+    t->dirty = true;
+
+    UndoRecord rec;
+    rec.label = QStringLiteral("更新待办");
+    rec.actor = actor;
+    rec.action = QStringLiteral("todo_update");
+    rec.tasksBefore = {before};
+    pushUndo(rec);
+    saveTask(*t);
+    emit tasksChanged();
+    emit accountsChanged();
+    recordActivity(actor, QStringLiteral("todo_update"),
+                   QStringLiteral("更新待办「%1」").arg(t->title));
+    return true;
+}
+
+bool MailStore::completeTask(const QString &id, bool completed, const QString &actor)
+{
+    Task *t = findTask(id);
+    if (!t || t->completed == completed)
+        return false;
+    const Task before = *t;
+    t->completed = completed;
+    t->completedAt = completed ? QDateTime::currentDateTime() : QDateTime();
+    t->updated = t->completedAt.isValid() ? t->completedAt : QDateTime::currentDateTime();
+    t->dirty = true;
+    if (!completed)
+        t->remindedFor.clear();
+
+    UndoRecord rec;
+    rec.label = completed ? QStringLiteral("完成待办") : QStringLiteral("重新打开待办");
+    rec.actor = actor;
+    rec.action = completed ? QStringLiteral("todo_complete") : QStringLiteral("todo_reopen");
+    rec.tasksBefore = {before};
+    pushUndo(rec);
+    saveTask(*t);
+    emit tasksChanged();
+    emit accountsChanged();
+    recordActivity(actor, rec.action,
+                   completed ? QStringLiteral("已完成「%1」").arg(t->title)
+                             : QStringLiteral("重新打开「%1」").arg(t->title));
+    return true;
+}
+
+bool MailStore::deleteTask(const QString &id, const QString &actor)
+{
+    Task *t = findTask(id);
+    if (!t)
+        return false;
+    const Task before = *t;
+    for (int i = m_tasks.size() - 1; i >= 0; --i) {
+        if (m_tasks.at(i).id == id) {
+            m_tasks.removeAt(i);
+            break;
+        }
+    }
+    removeTaskRow(id);
+
+    UndoRecord rec;
+    rec.label = QStringLiteral("删除待办");
+    rec.actor = actor;
+    rec.action = QStringLiteral("todo_delete");
+    rec.tasksBefore = {before};
+    pushUndo(rec);
+    emit tasksChanged();
+    emit accountsChanged();
+    recordActivity(actor, QStringLiteral("todo_delete"),
+                   QStringLiteral("删除待办「%1」").arg(before.title));
+    return true;
+}
+
+
+QVariantList MailStore::syncTasks(const QString &accountId) const
+{
+    QVariantList out;
+    for (const Task &t : m_tasks) {
+        if (t.accountId == accountId && !t.deleted)
+            out << taskMap(t);
+    }
+    return out;
+}
+
+bool MailStore::applyRemoteTask(const Task &remote, QString *error)
+{
+    if (account(remote.accountId).isEmpty()) {
+        if (error)
+            *error = QStringLiteral("找不到账户: %1").arg(remote.accountId);
+        return false;
+    }
+    Task *existing = nullptr;
+    if (!remote.uid.isEmpty()) {
+        for (Task &t : m_tasks) {
+            if (t.accountId == remote.accountId && t.uid == remote.uid) {
+                existing = &t;
+                break;
+            }
+        }
+    }
+    if (!existing && !remote.id.isEmpty()) {
+        for (Task &t : m_tasks) {
+            if (t.id == remote.id) {
+                existing = &t;
+                break;
+            }
+        }
+    }
+    if (existing) {
+        const QString id = existing->id;
+        const QString uid = existing->uid;
+        const QDateTime created = existing->created;
+        *existing = remote;
+        existing->id = id;
+        existing->uid = uid.isEmpty() ? remote.uid : uid;
+        existing->created = created.isValid() ? created : remote.created;
+        existing->dirty = false;
+        saveTask(*existing);
+    } else {
+        Task t = remote;
+        if (t.id.isEmpty() || findTask(t.id))
+            t.id = QStringLiteral("t-") + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+        if (t.uid.isEmpty())
+            t.uid = t.id;
+        if (!t.created.isValid())
+            t.created = QDateTime::currentDateTime();
+        if (!t.updated.isValid())
+            t.updated = t.created;
+        t.dirty = false;
+        m_tasks << t;
+        saveTask(t);
+    }
+    emit tasksChanged();
+    emit accountsChanged();
+    return true;
+}
+
+bool MailStore::markTaskSynced(const QString &id, const QString &etag, const QString &href)
+{
+    Task *t = findTask(id);
+    if (!t)
+        return false;
+    t->etag = etag;
+    t->href = href;
+    t->dirty = false;
+    saveTask(*t);
+    emit tasksChanged();
+    return true;
+}
+
+void MailStore::checkReminders(const QDateTime &now)
+{
+    for (Task &t : m_tasks) {
+        if (t.completed || !t.due.isValid() || t.due > now)
+            continue;
+        const QString dueKey = t.due.toUTC().toString(Qt::ISODate);
+        if (t.remindedFor == dueKey)
+            continue;
+        t.remindedFor = dueKey;
+        saveTask(t);
+        emit taskReminder(taskMap(t));
+    }
+}
+
 void MailStore::saveMail(const Mail &mail)
 {
     if (!m_db.isOpen())
@@ -240,6 +902,27 @@ void MailStore::saveMail(const Mail &mail)
     query.prepare(QStringLiteral("INSERT OR REPLACE INTO mails (id, data) VALUES (?, ?)"));
     query.addBindValue(mail.id);
     query.addBindValue(QString::fromUtf8(QJsonDocument(mail.toJson()).toJson(QJsonDocument::Compact)));
+    query.exec();
+}
+
+void MailStore::saveTask(const Task &task)
+{
+    if (!m_db.isOpen())
+        return;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("INSERT OR REPLACE INTO tasks (id, data) VALUES (?, ?)"));
+    query.addBindValue(task.id);
+    query.addBindValue(QString::fromUtf8(QJsonDocument(task.toJson()).toJson(QJsonDocument::Compact)));
+    query.exec();
+}
+
+void MailStore::removeTaskRow(const QString &id)
+{
+    if (!m_db.isOpen())
+        return;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("DELETE FROM tasks WHERE id = ?"));
+    query.addBindValue(id);
     query.exec();
 }
 
@@ -340,7 +1023,7 @@ void MailStore::rebuild()
     filtered.reserve(m_mails.size());
     const SearchQuery parsed = normalizeQuery(SearchQuery::parse(m_query));
     for (const Mail &m : m_mails) {
-        if (accepts(m, m_folder, m_unreadOnly, parsed))
+        if (accepts(m, m_folder, m_unreadOnly, parsed, m_currentAccountId))
             filtered << m;
     }
 
@@ -463,7 +1146,7 @@ int MailStore::folderCount(const QString &folder) const
 {
     int n = 0;
     for (const Mail &m : m_mails) {
-        if (m.folder == folder)
+        if (m.accountId == m_currentAccountId && m.folder == folder)
             ++n;
     }
     return n;
@@ -473,7 +1156,7 @@ int MailStore::inboxUnread() const
 {
     int n = 0;
     for (const Mail &m : m_mails) {
-        if (m.folder == QStringLiteral("inbox") && m.unread)
+        if (m.accountId == m_currentAccountId && m.folder == QStringLiteral("inbox") && m.unread)
             ++n;
     }
     return n;
@@ -494,7 +1177,7 @@ QVariantList MailStore::labels() const
     for (const auto &label : m_labels) {
         int count = 0;
         for (const Mail &m : m_mails) {
-            if (m.labels.contains(label.first))
+            if (m.accountId == m_currentAccountId && m.labels.contains(label.first))
                 ++count;
         }
         out << QVariantMap{{QStringLiteral("id"), label.first},
@@ -522,12 +1205,16 @@ QVariantList MailStore::folderList() const
     int drafts = 0;
     int sent = 0;
     int archiveCount = 0;
+    int spamCount = 0;
     for (const Mail &m : m_mails) {
+        if (m.accountId != m_currentAccountId)
+            continue;
         if (m.starred && m.folder != QStringLiteral("trash") && m.folder != QStringLiteral("spam"))
             ++starred;
         if (m.folder == QStringLiteral("drafts")) ++drafts;
         if (m.folder == QStringLiteral("sent")) ++sent;
         if (m.folder == QStringLiteral("archive")) ++archiveCount;
+        if (m.folder == QStringLiteral("spam")) ++spamCount;
     }
 
     QVariantList list;
@@ -542,12 +1229,12 @@ QVariantList MailStore::folderList() const
     list << make(QStringLiteral("archive"), QStringLiteral("归档"), QStringLiteral("archive"),
                  archiveCount, 0, QStringLiteral("folder"));
     list << make(QStringLiteral("spam"), QStringLiteral("垃圾邮件"), QStringLiteral("alert"),
-                 0, 0, QStringLiteral("folder"));
+                 spamCount, 0, QStringLiteral("folder"));
 
     for (const auto &label : m_labels) {
         int count = 0;
         for (const Mail &m : m_mails) {
-            if (m.labels.contains(label.first))
+            if (m.accountId == m_currentAccountId && m.labels.contains(label.first))
                 ++count;
         }
         list << make(QStringLiteral("label:") + label.first, label.second,
@@ -557,12 +1244,13 @@ QVariantList MailStore::folderList() const
 }
 
 QVariantList MailStore::list(const QString &folder, bool unreadOnly, const QString &query,
-                             int limit, int offset) const
+                             int limit, int offset, const QString &accountId) const
 {
+    const QString targetAccount = accountId.isEmpty() ? m_currentAccountId : accountId;
     const SearchQuery parsed = normalizeQuery(SearchQuery::parse(query));
     QVector<Mail> filtered;
     for (const Mail &m : m_mails) {
-        if (accepts(m, folder, unreadOnly, parsed))
+        if (accepts(m, folder, unreadOnly, parsed, targetAccount))
             filtered << m;
     }
     std::sort(filtered.begin(), filtered.end(), [](const Mail &a, const Mail &b) {
@@ -592,9 +1280,9 @@ QVariantList MailStore::list(const QString &folder, bool unreadOnly, const QStri
     return out;
 }
 
-QVariantList MailStore::searchMails(const QString &query, int limit) const
+QVariantList MailStore::searchMails(const QString &query, int limit, const QString &accountId) const
 {
-    return list(QStringLiteral("all"), false, query, limit, 0);
+    return list(QStringLiteral("all"), false, query, limit, 0, accountId);
 }
 
 QVariantMap MailStore::mail(const QString &id) const
@@ -616,7 +1304,8 @@ QVariantList MailStore::threadMails(const QString &id) const
     QVector<Mail> messages;
     for (const Mail &other : m_mails) {
         const QString otherKey = other.threadId.isEmpty() ? other.id : other.threadId;
-        if (otherKey == key && other.folder != QStringLiteral("trash") && other.folder != QStringLiteral("spam"))
+        if (otherKey == key && other.accountId == m->accountId
+            && other.folder != QStringLiteral("trash") && other.folder != QStringLiteral("spam"))
             messages << other;
     }
     std::sort(messages.begin(), messages.end(), [](const Mail &a, const Mail &b) {
@@ -695,8 +1384,37 @@ bool MailStore::undoLast(const QString &actor, QString *summary)
         saveMail(m);
         emit mailUpdated(m.id);
     }
+    bool tasksTouched = false;
+    for (const QString &id : record.tasksCreated) {
+        for (int i = m_tasks.size() - 1; i >= 0; --i) {
+            if (m_tasks.at(i).id == id) {
+                m_tasks.removeAt(i);
+                break;
+            }
+        }
+        removeTaskRow(id);
+        tasksTouched = true;
+    }
+    for (const Task &t : record.tasksBefore) {
+        bool found = false;
+        for (Task &existing : m_tasks) {
+            if (existing.id == t.id) {
+                existing = t;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            m_tasks << t;
+        saveTask(t);
+        tasksTouched = true;
+    }
     rebuild();
     notifyCounts();
+    if (tasksTouched) {
+        emit tasksChanged();
+        emit accountsChanged();
+    }
     recordActivity(actor, QStringLiteral("undo"), QStringLiteral("已撤销：%1").arg(record.label));
     if (summary)
         *summary = record.label;
@@ -1056,9 +1774,13 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
 
     Mail m;
     m.id = newId(QStringLiteral("m"));
+    m.accountId = m_currentAccountId;
     m.threadId = m.id;
     m.fromName = QStringLiteral("我");
-    m.fromEmail = QStringLiteral("me@dearline.app");
+    const QVariantMap senderAccount = account(m_currentAccountId);
+    m.fromEmail = senderAccount.value(QStringLiteral("email")).toString();
+    if (m.fromEmail.isEmpty())
+        m.fromEmail = QStringLiteral("me@dearline.app");
     m.to = recipients;
     m.subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
     m.body = body;
@@ -1139,9 +1861,12 @@ QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
     const Mail original = *found;
     Mail replyMail;
     replyMail.id = newId(QStringLiteral("m"));
+    replyMail.accountId = original.accountId;
     replyMail.threadId = original.threadId.isEmpty() ? original.id : original.threadId;
     replyMail.fromName = QStringLiteral("我");
-    replyMail.fromEmail = QStringLiteral("me@dearline.app");
+    replyMail.fromEmail = account(original.accountId).value(QStringLiteral("email")).toString();
+    if (replyMail.fromEmail.isEmpty())
+        replyMail.fromEmail = QStringLiteral("me@dearline.app");
     replyMail.to = {QStringLiteral("%1 <%2>").arg(original.fromName, original.fromEmail)};
     if (replyAll) {
         for (const QString &r : original.to) {
@@ -1205,9 +1930,12 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
     }
     Mail fwd;
     fwd.id = newId(QStringLiteral("m"));
+    fwd.accountId = original.accountId;
     fwd.threadId = fwd.id;
     fwd.fromName = QStringLiteral("我");
-    fwd.fromEmail = QStringLiteral("me@dearline.app");
+    fwd.fromEmail = account(original.accountId).value(QStringLiteral("email")).toString();
+    if (fwd.fromEmail.isEmpty())
+        fwd.fromEmail = QStringLiteral("me@dearline.app");
     fwd.to = recipients;
     fwd.subject = subjectWithPrefix(original.subject, QStringLiteral("Fwd:"));
     fwd.body = body;
@@ -1271,9 +1999,12 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
 
     Mail m;
     m.id = newId(QStringLiteral("m"));
+    m.accountId = m_currentAccountId;
     m.threadId = m.id;
     m.fromName = QStringLiteral("我");
-    m.fromEmail = QStringLiteral("me@dearline.app");
+    m.fromEmail = account(m_currentAccountId).value(QStringLiteral("email")).toString();
+    if (m.fromEmail.isEmpty())
+        m.fromEmail = QStringLiteral("me@dearline.app");
     m.to = to;
     m.subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
     m.body = body;

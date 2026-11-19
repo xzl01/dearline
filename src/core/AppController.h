@@ -9,6 +9,8 @@
 
 namespace Dearline {
 
+class TaskSync;
+
 class AppController : public QObject
 {
     Q_OBJECT
@@ -37,6 +39,12 @@ class AppController : public QObject
     Q_PROPERTY(bool sourceVisible READ sourceVisible NOTIFY sourceChanged)
     Q_PROPERTY(bool labelsVisible READ labelsVisible NOTIFY labelsVisibleChanged)
     Q_PROPERTY(QString sourceText READ sourceText NOTIFY sourceChanged)
+    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged)
+    Q_PROPERTY(QVariantList accounts READ accounts NOTIFY accountsChanged)
+    Q_PROPERTY(QString currentAccountId READ currentAccountId NOTIFY currentAccountChanged)
+    Q_PROPERTY(bool todoVisible READ todoVisible NOTIFY todoVisibleChanged)
+    Q_PROPERTY(int openTaskCount READ openTaskCount NOTIFY tasksChanged)
+    Q_PROPERTY(bool syncing READ syncing NOTIFY syncChanged)
 
 public:
     explicit AppController(MailStore *store, QObject *parent = nullptr);
@@ -66,6 +74,12 @@ public:
     bool sourceVisible() const { return m_sourceVisible; }
     bool labelsVisible() const { return m_labelsVisible; }
     QString sourceText() const { return m_sourceText; }
+    QVariantList tasks() const { return m_store->taskList(); }
+    QVariantList accounts() const { return m_store->accountList(); }
+    QString currentAccountId() const { return m_store->currentAccountId(); }
+    bool todoVisible() const { return m_todoVisible; }
+    int openTaskCount() const { return m_store->openTaskCount(); }
+    bool syncing() const;
 
     void setAgentClients(int count);
     void setAgentPanelVisible(bool visible);
@@ -114,6 +128,20 @@ public slots:
     void openLabels();
     void closeLabels();
     void exportSource(const QString &path);
+    void openTodo();
+    void closeTodo();
+    QString createTask(const QString &title, const QDateTime &due, const QString &notes = QString(),
+                       const QString &mailId = QString(), int priority = 1,
+                       const QString &accountId = QString());
+    bool updateTask(const QString &id, const QVariantMap &fields);
+    bool completeTask(const QString &id, bool completed);
+    bool deleteTask(const QString &id);
+    QString convertSelectedToTask();
+    bool setCurrentAccount(const QString &id);
+    QString createAccount(const QString &name, const QString &email, const QString &color);
+    bool updateAccount(const QString &id, const QVariantMap &fields);
+    bool deleteAccount(const QString &id);
+    void syncAccount(const QString &id);
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
@@ -132,6 +160,11 @@ signals:
     void signatureChanged();
     void sourceChanged();
     void labelsVisibleChanged();
+    void tasksChanged();
+    void accountsChanged();
+    void currentAccountChanged();
+    void todoVisibleChanged();
+    void syncChanged();
 
 private:
     void refreshSelected();
@@ -156,6 +189,8 @@ private:
     int m_composeRevision = 0;
     bool m_sourceVisible = false;
     bool m_labelsVisible = false;
+    bool m_todoVisible = false;
+    TaskSync *m_sync = nullptr;
     QString m_sourceText;
 };
 

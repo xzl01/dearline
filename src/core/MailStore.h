@@ -1,12 +1,15 @@
 #pragma once
 
+#include "core/Account.h"
 #include "core/MailListModel.h"
 #include "core/MailTypes.h"
 #include "core/SearchQuery.h"
+#include "core/Task.h"
 
 #include <QJsonObject>
 #include <QObject>
 #include <QSqlDatabase>
+#include <QTimer>
 #include <QVariantList>
 #include <QVector>
 
@@ -23,6 +26,11 @@ class MailStore : public QObject
     Q_PROPERTY(int inboxUnread READ inboxUnread NOTIFY countsChanged)
     Q_PROPERTY(QVariantList folders READ folderList NOTIFY countsChanged)
     Q_PROPERTY(QVariantList labels READ labels NOTIFY countsChanged)
+    Q_PROPERTY(QVariantList taskList READ taskList NOTIFY tasksChanged)
+    Q_PROPERTY(QVariantList accountList READ accountList NOTIFY accountsChanged)
+    Q_PROPERTY(QString currentAccountId READ currentAccountId NOTIFY currentAccountChanged)
+    Q_PROPERTY(QString currentAccountName READ currentAccountName NOTIFY currentAccountChanged)
+    Q_PROPERTY(QString currentAccountEmail READ currentAccountEmail NOTIFY currentAccountChanged)
     Q_PROPERTY(bool threaded READ threaded NOTIFY viewChanged)
     Q_PROPERTY(int sortMode READ sortMode NOTIFY viewChanged)
     Q_PROPERTY(QString signature READ signature NOTIFY signatureChanged)
@@ -46,6 +54,21 @@ public:
     QVariantList labels() const;
     QString labelName(const QString &id) const;
 
+    QVariantList taskList(const QString &accountId = QString()) const;
+    QVariantMap task(const QString &id) const;
+    int openTaskCount(const QString &accountId = QString()) const;
+
+    QVariantList accountList() const;
+    QVariantMap account(const QString &id) const;
+    QString currentAccountId() const { return m_currentAccountId; }
+    QString currentAccountName() const;
+    QString currentAccountEmail() const;
+    QString createAccount(const QString &name, const QString &email, const QString &color,
+                          QString *error = nullptr);
+    bool updateAccount(const QString &id, const QVariantMap &fields, QString *error = nullptr);
+    bool deleteAccount(const QString &id, QString *error = nullptr);
+    bool setCurrentAccount(const QString &id);
+
     bool threaded() const { return m_threaded; }
     int sortMode() const { return m_sortMode; }
     void setThreaded(bool threaded);
@@ -61,8 +84,8 @@ public:
     void setFilter(const QString &folder, bool unreadOnly, const QString &query);
 
     QVariantList list(const QString &folder, bool unreadOnly, const QString &query,
-                      int limit, int offset) const;
-    QVariantList searchMails(const QString &query, int limit) const;
+                      int limit, int offset, const QString &accountId = QString()) const;
+    QVariantList searchMails(const QString &query, int limit, const QString &accountId = QString()) const;
     QVariantMap mail(const QString &id) const;
     QVariantList threadMails(const QString &id) const;
     bool contains(const QString &id) const;
@@ -79,6 +102,21 @@ public:
 
     QString createLabel(const QString &name, const QString &actor = QStringLiteral("ui"));
     bool deleteLabel(const QString &id, const QString &actor = QStringLiteral("ui"));
+
+    QString createTask(const QString &title, const QDateTime &due, const QString &notes = QString(),
+                       const QString &mailId = QString(), int priority = 1,
+                       const QString &accountId = QString(), const QString &actor = QStringLiteral("ui"),
+                       QString *error = nullptr);
+    bool updateTask(const QString &id, const QVariantMap &fields,
+                    const QString &actor = QStringLiteral("ui"), QString *error = nullptr);
+    bool completeTask(const QString &id, bool completed,
+                      const QString &actor = QStringLiteral("ui"));
+    bool deleteTask(const QString &id, const QString &actor = QStringLiteral("ui"));
+    void checkReminders(const QDateTime &now = QDateTime::currentDateTime());
+
+    QVariantList syncTasks(const QString &accountId) const;
+    bool applyRemoteTask(const Task &task, QString *error = nullptr);
+    bool markTaskSynced(const QString &id, const QString &etag, const QString &href);
 
     QString source(const QString &id) const;
     bool exportEml(const QString &id, const QString &path, QString *error = nullptr) const;
@@ -116,6 +154,10 @@ signals:
     void signatureChanged();
     void mailUpdated(const QString &id);
     void activity(const QVariantMap &entry);
+    void tasksChanged();
+    void accountsChanged();
+    void currentAccountChanged();
+    void taskReminder(const QVariantMap &task);
 
 private:
     struct UndoRecord {
@@ -124,17 +166,28 @@ private:
         QString action;
         QVector<Mail> before;
         QStringList created;
+        QVector<Task> tasksBefore;
+        QStringList tasksCreated;
     };
 
     void rebuild();
     void loadAll();
     void loadLabels();
     void loadSettings();
+    void loadAccounts();
+    void loadTasks();
     void saveMail(const Mail &mail);
+    void saveAccount(const Account &account);
+    void saveTask(const Task &task);
+    void removeTaskRow(const QString &id);
     void removeMailRow(const QString &id);
     bool upsertInMemory(const Mail &mail);
     Mail *findMail(const QString &id);
     const Mail *findMail(const QString &id) const;
+    Task *findTask(const QString &id);
+    const Task *findTask(const QString &id) const;
+    QVariantMap taskMap(const Task &task) const;
+    QVariantMap accountMap(const Account &account) const;
     QString newId(const QString &prefix) const;
     void recordActivity(const QString &actor, const QString &action, const QString &summary,
                         bool undoable = true);
@@ -148,6 +201,9 @@ private:
 
     MailListModel *m_model = nullptr;
     QVector<Mail> m_mails;
+    QVector<Task> m_tasks;
+    QVector<Account> m_accounts;
+    QString m_currentAccountId = QStringLiteral("team");
     QVariantList m_activities;
     QVector<UndoRecord> m_undo;
     QSqlDatabase m_db;
@@ -160,6 +216,7 @@ private:
     int m_sortMode = 0;
     QString m_signature;
     QVector<QPair<QString, QString>> m_labels; // id, name
+    QTimer m_reminderTimer;
     int m_activitySeq = 0;
 };
 

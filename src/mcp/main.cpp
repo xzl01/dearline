@@ -155,6 +155,29 @@ QJsonObject toolList()
                       schema(QJsonObject{{QStringLiteral("to"), prop(QStringLiteral("string"), QStringLiteral("收件人"))},
                                          {QStringLiteral("subject"), prop(QStringLiteral("string"), QStringLiteral("主题"))},
                                          {QStringLiteral("body"), prop(QStringLiteral("string"), QStringLiteral("正文"))}})));
+    tools.append(tool(QStringLiteral("list_accounts"), QStringLiteral("列出邮箱账户与当前账户"), schema({})));
+    tools.append(tool(QStringLiteral("list_todos"), QStringLiteral("列出待办"),
+                      schema(QJsonObject{{QStringLiteral("account"), prop(QStringLiteral("string"), QStringLiteral("账户 id"))},
+                                         {QStringLiteral("completed"), prop(QStringLiteral("boolean"), QStringLiteral("只看已完成/未完成，省略为全部"))}})));
+    tools.append(tool(QStringLiteral("create_todo"), QStringLiteral("新建待办，可关联邮件"),
+                      schema(QJsonObject{{QStringLiteral("title"), prop(QStringLiteral("string"), QStringLiteral("标题"))},
+                                         {QStringLiteral("due"), prop(QStringLiteral("string"), QStringLiteral("截止时间 ISO8601"))},
+                                         {QStringLiteral("notes"), prop(QStringLiteral("string"), QStringLiteral("备注"))},
+                                         {QStringLiteral("mailId"), prop(QStringLiteral("string"), QStringLiteral("关联邮件 id"))},
+                                         {QStringLiteral("priority"), prop(QStringLiteral("integer"), QStringLiteral("0 低 / 1 中 / 2 高"))},
+                                         {QStringLiteral("account"), prop(QStringLiteral("string"), QStringLiteral("账户 id"))}},
+                              QJsonArray{QStringLiteral("title")})));
+    tools.append(tool(QStringLiteral("complete_todo"), QStringLiteral("完成或重新打开待办"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("待办 id"))},
+                                         {QStringLiteral("completed"), prop(QStringLiteral("boolean"), QStringLiteral("true 完成 / false 重新打开"))}},
+                              QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("delete_todo"), QStringLiteral("删除待办"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("待办 id"))}},
+                              QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("sync_account"), QStringLiteral("同步账户的 CalDAV 待办"),
+                      schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("账户 id"))}},
+                              QJsonArray{QStringLiteral("id")})));
+    tools.append(tool(QStringLiteral("convert_to_todo"), QStringLiteral("把当前选中邮件转为待办"), schema({})));
     tools.append(tool(QStringLiteral("undo"), QStringLiteral("撤销最近一次修改"), schema({})));
 
     QJsonObject result;
@@ -188,6 +211,13 @@ QJsonObject callTool(AgentClient &client, const QString &name, const QJsonObject
         {"set_signature", "settings.set"},
         {"screenshot", "ui.screenshot"},
         {"open_compose", "ui.compose"},
+        {"list_accounts", "account.list"},
+        {"list_todos", "todo.list"},
+        {"create_todo", "todo.create"},
+        {"complete_todo", "todo.complete"},
+        {"delete_todo", "todo.delete"},
+        {"sync_account", "account.sync"},
+        {"convert_to_todo", "ui.convertToTodo"},
         {"undo", "undo"},
     };
     QString method;

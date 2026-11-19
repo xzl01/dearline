@@ -16,7 +16,7 @@ Window {
     Theme { id: theme }
 
     readonly property bool typing: topBar.searchActive || app.composeVisible || app.settingsVisible
-                                  || app.labelsVisible || app.sourceVisible
+                                  || app.labelsVisible || app.sourceVisible || app.todoVisible
 
     Column {
         id: shell
@@ -36,23 +36,36 @@ Window {
             height: parent.height - theme.topBarHeight
 
             Sidebar {
+                id: sidebar
                 height: parent.height
                 theme: theme
                 onComposeClicked: app.openCompose("new")
-                onTeamMenuClicked: app.showToast("当前账号：团队邮箱 me@dearline.app", false)
+                onAddAccountRequested: accountDialog.openNew()
             }
 
             MailListPane {
                 id: mailList
+                visible: !app.todoVisible
                 height: parent.height
                 theme: theme
             }
 
             MailReader {
                 id: reader
+                visible: !app.todoVisible
                 width: panes.width - theme.sidebarWidth - theme.listWidth
                 height: parent.height
                 theme: theme
+            }
+
+            TodoPane {
+                id: todoPane
+                visible: app.todoVisible
+                width: panes.width - theme.sidebarWidth
+                height: parent.height
+                theme: theme
+                onCreateRequested: todoDialog.openNew("", "", "")
+                onEditRequested: function(task) { todoDialog.openTask(task) }
             }
         }
     }
@@ -75,6 +88,8 @@ Window {
         anchors.fill: parent
         theme: theme
         shown: app.settingsVisible
+        onAddAccountRequested: accountDialog.openNew()
+        onEditAccountRequested: function(account) { accountDialog.openAccount(account) }
     }
 
     LabelDialog {
@@ -83,6 +98,18 @@ Window {
     }
 
     SourceDialog {
+        anchors.fill: parent
+        theme: theme
+    }
+
+    TodoDialog {
+        id: todoDialog
+        anchors.fill: parent
+        theme: theme
+    }
+
+    AccountDialog {
+        id: accountDialog
         anchors.fill: parent
         theme: theme
     }
@@ -215,6 +242,8 @@ Window {
                 app.setSettingsVisible(false)
             } else if (app.agentPanelVisible) {
                 app.setAgentPanelVisible(false)
+            } else if (app.todoVisible) {
+                app.closeTodo()
             }
         }
     }
@@ -244,6 +273,21 @@ Window {
             mailList.showViewMenu()
         else if (startupState === "moremenu")
             reader.showMoreMenu()
+        else if (startupState === "todo")
+            app.openTodo()
+        else if (startupState === "todo-dialog") {
+            app.openTodo()
+            todoDialog.openNew("", "", "")
+        }
+        else if (startupState === "accounts")
+            sidebar.showAccountMenu()
+        else if (startupState === "account-dialog")
+            accountDialog.openNew()
+        else if (startupState === "todo-save") {
+            app.openTodo()
+            todoDialog.openNew("", "QML 保存测试", "来自 QML", "2026-11-25 15:30")
+            todoDialog.save()
+        }
         else if (startupState === "threaded")
             app.setThreaded(true)
         else if (startupState === "labels")

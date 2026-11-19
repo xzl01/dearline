@@ -1,4 +1,5 @@
 import QtQuick
+import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
@@ -6,6 +7,11 @@ Rectangle {
     property var theme
     signal composeClicked()
     signal teamMenuClicked()
+    signal addAccountRequested()
+
+    function showAccountMenu() {
+        accountMenu.showAt(teamBox)
+    }
 
     width: 270
     color: theme.sidebarBg
@@ -45,7 +51,7 @@ Rectangle {
         Text {
             x: 46
             anchors.verticalCenter: parent.verticalCenter
-            text: "团队邮箱"
+            text: store.currentAccountName
             color: theme.text
             font.family: theme.fontFamily
             font.pixelSize: 18
@@ -64,8 +70,47 @@ Rectangle {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.teamMenuClicked()
+            onClicked: accountMenu.showAt(teamBox)
         }
+    }
+
+    Dtk.Menu {
+        id: accountMenu
+        parent: root
+
+        function showAt(item) {
+            const p = item.mapToItem(root, 0, item.height + 6)
+            x = p.x
+            y = p.y
+            open()
+        }
+
+        Repeater {
+            model: store.accountList
+
+            Dtk.MenuItem {
+                required property var modelData
+                text: (modelData.current ? "✓  " : "     ") + modelData.name
+                onTriggered: app.setCurrentAccount(modelData.id)
+            }
+        }
+
+        Dtk.MenuSeparator { }
+        Dtk.MenuItem {
+            text: "添加账户…"
+            onTriggered: root.addAccountRequested()
+        }
+    }
+
+    SidebarRow {
+        y: 154
+        width: root.width
+        theme: root.theme
+        icon: "todo"
+        label: "待办"
+        badge: app.openTaskCount
+        selected: app.todoVisible
+        onClicked: app.openTodo()
     }
 
     SoftShadow {
@@ -144,7 +189,7 @@ Rectangle {
 
     Column {
         id: folderColumn
-        y: 168
+        y: 212
         width: parent.width
 
         Repeater {
@@ -173,7 +218,7 @@ Rectangle {
 
     Rectangle {
         x: 20
-        y: 505
+        y: 548
         width: 234
         height: 1
         color: "#DDE5F2"
@@ -181,7 +226,7 @@ Rectangle {
 
     Text {
         x: 20
-        y: 532
+        y: 575
         text: "标签"
         color: theme.textMuted
         font.family: theme.fontFamily
@@ -190,7 +235,7 @@ Rectangle {
 
     Column {
         id: labelColumn
-        y: 556
+        y: 599
         width: parent.width
 
         Repeater {

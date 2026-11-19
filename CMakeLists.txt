@@ -14,6 +14,12 @@ file(GLOB QML_SOURCES CONFIGURE_DEPENDS
 )
 
 add_library(dearline_core STATIC
+    src/core/Account.h
+    src/core/Account.cpp
+    src/core/Task.h
+    src/core/Task.cpp
+    src/core/TaskSync.h
+    src/core/TaskSync.cpp
     src/core/MailTypes.h
     src/core/MailTypes.cpp
     src/core/MailListModel.h
@@ -67,5 +73,9 @@ add_test(NAME transport COMMAND tst_transport)
 qt_add_executable(tst_types tests/tst_types.cpp)
 target_link_libraries(tst_types PRIVATE dearline_core Qt6::Test)
 add_test(NAME types COMMAND tst_types)
+
+qt_add_executable(tst_sync tests/tst_sync.cpp)
+target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)
+add_test(NAME sync COMMAND tst_sync)
 
 install(TARGETS dearline dearline-cli dearline-mcp RUNTIME DESTINATION bin)
