@@ -917,6 +917,15 @@ void AppController::cancelConfirm()
     setConfirm(ConfirmKind::None, QString(), QString(), QString());
 }
 
+void AppController::restoreSelected()
+{
+    if (m_selectedId.isEmpty())
+        return;
+    const int row = m_store->model()->indexOf(m_selectedId);
+    if (m_store->move({m_selectedId}, QStringLiteral("inbox")))
+        selectNearest(row);
+}
+
 void AppController::requestAddAccount()
 {
     emit addAccountRequested();

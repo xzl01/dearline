@@ -23,13 +23,23 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 34
 
-            // 回收站里的邮件不能归档或移动，按钮直接置灰。
+            // 回收站里用「恢复」替代归档；垃圾邮件里是「不是垃圾邮件」。
+            ActionButton {
+                theme: root.theme
+                icon: "inbox"
+                text: app.folder === "spam" ? "不是垃圾邮件" : "恢复"
+                compact: root.width < 640
+                visible: app.folder === "trash" || app.folder === "spam"
+                enabled: app.hasSelection
+                onClicked: app.restoreSelected()
+            }
             ActionButton {
                 theme: root.theme
                 icon: "archive"
                 text: "归档"
                 compact: root.width < 640
-                enabled: app.hasSelection && app.folder !== "trash"
+                visible: app.folder !== "trash"
+                enabled: app.hasSelection
                 onClicked: app.archiveSelected()
             }
             ActionButton {
@@ -37,7 +47,8 @@ Rectangle {
                 icon: "mail"
                 text: "标为未读"
                 compact: root.width < 640
-                enabled: app.hasSelection && app.folder !== "trash"
+                visible: app.folder !== "trash"
+                enabled: app.hasSelection
                 onClicked: app.markUnreadSelected()
             }
             ActionButton {
@@ -47,7 +58,8 @@ Rectangle {
                 text: "移动到"
                 trailingIcon: "chevron-down"
                 compact: root.width < 640
-                enabled: app.hasSelection && app.folder !== "trash"
+                visible: app.folder !== "trash"
+                enabled: app.hasSelection
                 onClicked: moveMenu.showAt(moveButton)
             }
             ActionButton {

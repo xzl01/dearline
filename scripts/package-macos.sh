@@ -77,6 +77,21 @@ rm -rf "$DIST/Dearline.app"
 ditto "$APP" "$DIST/Dearline.app"
 touch "$DIST/Dearline.app"
 
+# 安装包（可选）：pkgbuild 会把 App 装到 /Applications，双击即可安装。
+# pkgbuild 在沙箱里不能直接写工作区，先打到临时目录再拷进 dist。
+PKG="$DIST/Dearline-${VERSION}-macOS-arm64-${HASH}.pkg"
+if command -v pkgbuild >/dev/null 2>&1; then
+    STAGE="$(mktemp -d)"
+    OUTDIR="$(mktemp -d)"
+    mkdir -p "$STAGE/Applications"
+    ditto "$APP" "$STAGE/Applications/Dearline.app"
+    pkgbuild --root "$STAGE" --identifier app.dearline.client --version "$VERSION" \
+             --install-location / "$OUTDIR/Dearline.pkg" >/dev/null
+    cp "$OUTDIR/Dearline.pkg" "$PKG"
+    cp "$PKG" "$DIST/Dearline-${VERSION}-macOS-arm64.pkg"
+    rm -rf "$STAGE" "$OUTDIR"
+fi
+
 echo "构建标记: $STAMP"
 echo "已生成 ${ZIP}（同时复制为 $(basename "${LATEST_ZIP}")）"
 echo "校验: shasum -a 256 $ZIP"

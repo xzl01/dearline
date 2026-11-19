@@ -220,6 +220,12 @@ Window {
         onActivated: app.archiveSelected()
     }
     Shortcut {
+        // 回收站/垃圾邮件里把当前邮件移回收件箱。
+        sequence: "u"
+        enabled: !typing && app.hasSelection
+        onActivated: app.restoreSelected()
+    }
+    Shortcut {
         sequence: "Delete"
         enabled: !typing && app.hasSelection
         onActivated: app.trashSelected()

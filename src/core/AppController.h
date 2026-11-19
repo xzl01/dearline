@@ -165,6 +165,7 @@ public slots:
     Q_INVOKABLE void testMailSettings(const QVariantMap &fields);
     Q_INVOKABLE void requestAddAccount();
     Q_INVOKABLE void requestEmptyTrash();
+    Q_INVOKABLE void restoreSelected();
     Q_INVOKABLE void acceptConfirm();
     Q_INVOKABLE void cancelConfirm();
 

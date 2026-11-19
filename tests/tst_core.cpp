@@ -241,6 +241,24 @@ private slots:
         QVERIFY(m_store->mail(QStringLiteral("m-1004")).isEmpty());
     }
 
+void restoreFromTrashAndSpam()
+    {
+        QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
+        m_app->setFolder(QStringLiteral("trash"));
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
+        m_app->restoreSelected();
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("inbox"));
+
+        QVERIFY(m_store->move({QStringLiteral("m-1004")}, QStringLiteral("spam")));
+        m_app->setFolder(QStringLiteral("spam"));
+        QVERIFY(m_app->selectMailByAgent(QStringLiteral("m-1004")));
+        m_app->restoreSelected();
+        QCOMPARE(m_store->mail(QStringLiteral("m-1004")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("inbox"));
+        m_app->setFolder(QStringLiteral("inbox"));
+    }
+
     void archiveBlockedInTrash()
     {
         QVERIFY(m_store->trash({QStringLiteral("m-1004")}));
