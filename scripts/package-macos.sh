@@ -52,6 +52,8 @@ done
 
 xattr -cr "$APP" 2>/dev/null || true
 codesign --force --deep --sign - "$APP"
+# Finder 里显示的“修改日期”取 bundle 目录时间，签名后刷新成当前时间，避免看起来像旧构建。
+touch "$APP"
 
 mkdir -p "$DIST"
 rm -f "$ZIP"
