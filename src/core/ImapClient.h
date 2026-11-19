@@ -21,6 +21,9 @@ public:
     bool fetchInbox(const Account &account, QList<Mail> *mails, QString *error = nullptr,
                     int maxMessages = 30, const QSet<QString> &skipUids = {});
     bool testConnection(const Account &account, QString *error = nullptr);
+    // 按需下载单个附件：重新取整封邮件再按文件名抽取（实现简单、兼容性好）。
+    bool fetchAttachment(const Account &account, int uid, const QString &name, QByteArray *data,
+                         QString *error = nullptr);
 
 private:
     bool connectToServer(const Account &account, QString *error);
@@ -32,6 +35,8 @@ private:
     bool authenticatePlain(const Account &account, QString *error);
     bool selectFolder(const QString &folder, QString *error);
     bool searchAll(QList<int> *uids, QString *error);
+    bool fetchRaw(int uid, const Account &account, QByteArray *raw, QByteArray *metadata,
+                  QString *error);
     bool fetchUid(int uid, const Account &account, Mail *mail, QString *error);
     bool fetchMany(const QList<int> &uids, const Account &account, QList<Mail> *mails,
                    QString *error);

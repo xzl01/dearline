@@ -398,6 +398,54 @@ QString encodedHeader(const QString &value)
 
 } // namespace
 
+bool collectAttachment(const Part &part, int depth, const QString &name, QByteArray *data,
+                         QString *mime)
+{
+    if (depth > 6)
+        return false;
+    const QString type = contentTypeOf(part.headers);
+    const QString encoding = part.headers.value(QStringLiteral("content-transfer-encoding"));
+    const QByteArray decoded = transferDecode(part.body, encoding);
+
+    if (type.startsWith(QStringLiteral("multipart/"))) {
+        const QString boundary = paramValue(part.headers.value(QStringLiteral("content-type")),
+                                            QStringLiteral("boundary"));
+        if (boundary.isEmpty())
+            return false;
+        const QByteArray marker = (QStringLiteral("--") + boundary).toUtf8();
+        const QList<QByteArray> chunks = splitBytes(decoded, marker);
+        for (int i = 1; i < chunks.size(); ++i) {
+            QByteArray chunk = chunks.at(i);
+            if (chunk.startsWith("--"))
+                break;
+            if (chunk.startsWith("\r\n"))
+                chunk = chunk.mid(2);
+            else if (chunk.startsWith("\n"))
+                chunk = chunk.mid(1);
+            QByteArray header;
+            QByteArray body;
+            splitHeaderBody(chunk, &header, &body);
+            Part child;
+            child.headers = parseHeaders(header);
+            child.body = body;
+            if (collectAttachment(child, depth + 1, name, data, mime))
+                return true;
+        }
+        return false;
+    }
+
+    QString filename = paramValue(part.headers.value(QStringLiteral("content-disposition")),
+                                  QStringLiteral("filename"));
+    if (filename.isEmpty())
+        filename = paramValue(part.headers.value(QStringLiteral("content-type")), QStringLiteral("name"));
+    if (filename != name)
+        return false;
+    *data = decoded;
+    if (mime)
+        *mime = type;
+    return true;
+}
+
 Mail MimeParser::parse(const QByteArray &raw, const QString &accountId,
                        const QString &folder, QString *error)
 {
@@ -538,6 +586,21 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
     }
     out += QStringLiteral("--") + boundary + QStringLiteral("--\r\n");
     return out.toUtf8();
+}
+
+bool MimeParser::extractAttachment(const QByteArray &raw, const QString &name,
+                                   QByteArray *data, QString *mime)
+{
+    if (!data)
+        return false;
+    data->clear();
+    QByteArray header;
+    QByteArray body;
+    splitHeaderBody(raw, &header, &body);
+    Part root;
+    root.headers = parseHeaders(header);
+    root.body = body;
+    return collectAttachment(root, 0, name, data, mime);
 }
 
 } // namespace Dearline

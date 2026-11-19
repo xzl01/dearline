@@ -15,6 +15,8 @@
 #include <QMimeDatabase>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QDir>
+#include <QStandardPaths>
 #include <QThread>
 #include <QUrl>
 
@@ -575,12 +577,62 @@ void AppController::openAttachment(const QString &mailId, int index)
     const QVariantList attachments = mail.value(QStringLiteral("attachments")).toList();
     if (index < 0 || index >= attachments.size())
         return;
-    const QString path = attachments.at(index).toMap().value(QStringLiteral("path")).toString();
+    const QVariantMap attachment = attachments.at(index).toMap();
+    const QString path = attachment.value(QStringLiteral("path")).toString();
     if (!path.isEmpty() && QFileInfo::exists(path)) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         return;
     }
-    showToast(QStringLiteral("演示附件不包含文件内容"), false);
+
+    // 远端邮件：点击附件时才按需通过 IMAP 下载整封邮件并抽出该附件。
+    const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
+    const QString name = attachment.value(QStringLiteral("name")).toString();
+    if (uid.isEmpty() || name.isEmpty()) {
+        showToast(QStringLiteral("这个附件没有可下载的内容"), false);
+        return;
+    }
+    const Account account = Account::fromJson(QJsonObject::fromVariantMap(
+        m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+    if (account.imapHost.isEmpty()) {
+        showToast(QStringLiteral("该账户没有配置 IMAP，无法下载附件"), false);
+        return;
+    }
+
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+        + QStringLiteral("/dearline-attachments");
+    QDir().mkpath(dir);
+    const QString target = dir + QLatin1Char('/') + QFileInfo(name).fileName();
+    showToast(QStringLiteral("正在下载附件 %1…").arg(name), false);
+
+    QPointer<AppController> guard(this);
+    QThread *thread = QThread::create([guard, account, uid, name, target]() {
+        ImapClient client;
+        QByteArray data;
+        QString error;
+        const bool fetched = client.fetchAttachment(account, uid.toInt(), name, &data, &error);
+        bool saved = false;
+        if (fetched) {
+            QFile file(target);
+            saved = file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+            file.close();
+        }
+        QMetaObject::invokeMethod(guard, [guard, saved, target, name, error, fetched]() {
+            if (!guard)
+                return;
+            if (!fetched) {
+                guard->showToast(error.isEmpty() ? QStringLiteral("附件下载失败") : error, false);
+                return;
+            }
+            if (!saved) {
+                guard->showToast(QStringLiteral("附件保存失败"), false);
+                return;
+            }
+            guard->showToast(QStringLiteral("已下载 %1").arg(name), false);
+            QDesktopServices::openUrl(QUrl::fromLocalFile(target));
+        }, Qt::QueuedConnection);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
 }
 
 void AppController::undo()

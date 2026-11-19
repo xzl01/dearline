@@ -22,6 +22,7 @@ public:
     quint16 port = 0;
     bool rejectLogin = false;
     bool rejectPlainAuth = false;
+    bool withAttachment = false;
     bool sawPlainAuth = false;
     QSet<QByteArray> failingUids;
 
@@ -70,8 +71,8 @@ protected:
                         } else if (cmd.startsWith("UID FETCH")) {
                             const QByteArray spec = cmd.split(' ').value(2);
                             const QList<QByteArray> parts = spec.split(',');
-                            auto writeFetch = [socket](const QByteArray &uid) {
-                                const QByteArray raw =
+                            auto writeFetch = [socket, this](const QByteArray &uid) {
+                                QByteArray raw =
                                     "From: Alice <alice@example.com>\r\n"
                                     "To: me@example.com\r\n"
                                     "Subject: " + (uid == "10" ? QByteArray("Hello 10") : QByteArray("Hello 11")) + "\r\n"
@@ -80,6 +81,21 @@ protected:
                                     "Content-Type: text/plain; charset=UTF-8\r\n"
                                     "Content-Transfer-Encoding: 8bit\r\n\r\n"
                                     "Body " + uid + "\r\n";
+                                if (withAttachment) {
+                                    raw = "From: Alice <alice@example.com>\r\n"
+                                        "Subject: attach\r\n"
+                                        "MIME-Version: 1.0\r\n"
+                                        "Content-Type: multipart/mixed; boundary=\"B1\"\r\n\r\n"
+                                        "--B1\r\n"
+                                        "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+                                        "see attachment\r\n"
+                                        "--B1\r\n"
+                                        "Content-Type: text/plain; name=\"note.txt\"\r\n"
+                                        "Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+                                        "Content-Transfer-Encoding: base64\r\n\r\n"
+                                        "aGVsbG8gYXR0YWNobWVudA==\r\n"
+                                        "--B1--\r\n";
+                                }
                                 const QByteArray flags = uid == "11" ? "\\Seen \\Flagged" : "";
                                 socket->write("* 1 FETCH (UID " + uid + " FLAGS (" + flags
                                               + ") INTERNALDATE \"19-Nov-2026 10:00:00 +0800\" BODY[] {"
@@ -273,6 +289,36 @@ private slots:
         QVERIFY(content.contains(QStringLiteral("[imap]")));
         QVERIFY(content.contains(QStringLiteral("LOGIN ***")));
         QVERIFY2(!content.contains(QStringLiteral("s3cret-pass")), "日志里不能出现密码");
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void fetchAttachmentContent()
+    {
+        MockImapThread server;
+        server.withAttachment = true;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QByteArray data;
+        QString error;
+        QVERIFY2(client.fetchAttachment(account, 10, QStringLiteral("note.txt"), &data, &error),
+                 qPrintable(error));
+        QCOMPARE(data, QByteArray("hello attachment"));
+
+        QByteArray missing;
+        QVERIFY(!client.fetchAttachment(account, 10, QStringLiteral("nope.txt"), &missing, &error));
 
         server.quit();
         QVERIFY(server.wait(3000));

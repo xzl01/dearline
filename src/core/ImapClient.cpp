@@ -266,8 +266,10 @@ bool ImapClient::searchAll(QList<int> *uids, QString *error)
     return true;
 }
 
-bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *error)
+bool ImapClient::fetchRaw(int uid, const Account &account, QByteArray *raw, QByteArray *metadata,
+                        QString *error)
 {
+    Q_UNUSED(account)
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     const QByteArray commandText = "UID FETCH " + QByteArray::number(uid)
         + " (UID FLAGS INTERNALDATE BODY.PEEK[])";
@@ -278,8 +280,9 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
         return false;
     }
 
-    QByteArray metadata;
-    QByteArray raw;
+    raw->clear();
+    if (metadata)
+        metadata->clear();
     while (true) {
         QByteArray line;
         if (!readLine(&line, error))
@@ -295,20 +298,30 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
         }
         if (!line.contains("FETCH"))
             continue;
-        metadata = line;
+        if (metadata)
+            *metadata = line;
         static const QRegularExpression literal(QStringLiteral("\\{(\\d+)\\}[\\r\\n]*$"));
         const auto match = literal.match(QString::fromLatin1(line));
         if (!match.hasMatch())
             continue;
         const int size = match.captured(1).toInt();
-        if (size > 0 && !readLiteral(size, &raw, error))
+        if (size > 0 && !readLiteral(size, raw, error))
             return false;
     }
-    if (raw.isEmpty()) {
+    if (raw->isEmpty()) {
         if (error)
             *error = QStringLiteral("IMAP FETCH 返回空邮件");
         return false;
     }
+    return true;
+}
+
+bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *error)
+{
+    QByteArray metadata;
+    QByteArray raw;
+    if (!fetchRaw(uid, account, &raw, &metadata, error))
+        return false;
 
     Mail parsed = MimeParser::parse(raw, account.id, QStringLiteral("inbox"), error);
     parsed.remoteUid = QString::number(uid);
@@ -329,6 +342,36 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
             parsed.date = date.toLocalTime();
     }
     *mail = parsed;
+    return true;
+}
+
+bool ImapClient::fetchAttachment(const Account &account, int uid, const QString &name,
+                                 QByteArray *data, QString *error)
+{
+    if (!data)
+        return false;
+    if (!connectToServer(account, error))
+        return false;
+    if (!login(account, error)) {
+        m_socket.close();
+        return false;
+    }
+    const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
+                                                        : account.imapFolder;
+    if (!selectFolder(folder, error)) {
+        logout();
+        return false;
+    }
+    QByteArray raw;
+    const bool fetched = fetchRaw(uid, account, &raw, nullptr, error);
+    logout();
+    if (!fetched)
+        return false;
+    if (!MimeParser::extractAttachment(raw, name, data)) {
+        if (error)
+            *error = QStringLiteral("邮件里找不到附件：%1").arg(name);
+        return false;
+    }
     return true;
 }
 

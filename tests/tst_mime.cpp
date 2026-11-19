@@ -85,6 +85,31 @@ private slots:
         QCOMPARE(mail.body, QStringLiteral("Hello world & friends"));
     }
 
+    void extractAttachmentContent()
+    {
+        const QByteArray raw =
+            "From: Alice <alice@example.com>\r\n"
+            "Subject: 带附件\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"B1\"\r\n\r\n"
+            "--B1\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "见附件\r\n"
+            "--B1\r\n"
+            "Content-Type: text/plain; name=\"note.txt\"\r\n"
+            "Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "aGVsbG8gYXR0YWNobWVudA==\r\n"
+            "--B1--\r\n";
+
+        QByteArray data;
+        QVERIFY(MimeParser::extractAttachment(raw, QStringLiteral("note.txt"), &data));
+        QCOMPARE(data, QByteArray("hello attachment"));
+
+        QByteArray missing;
+        QVERIFY(!MimeParser::extractAttachment(raw, QStringLiteral("nope.txt"), &missing));
+    }
+
     void buildRoundTrip()
     {
         QTemporaryDir dir;
