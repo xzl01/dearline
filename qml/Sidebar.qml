@@ -267,7 +267,8 @@ Rectangle {
                     label: modelData.name
                     badge: modelData.badge
                     alert: modelData.id === "sent" && app.failedSends > 0
-                    selected: store.folder === modelData.id
+                    // 待办面板打开时侧栏只高亮「待办」，文件夹不再保持第二个高亮。
+                    selected: !app.todoVisible && store.folder === modelData.id
                     onClicked: app.setFolder(modelData.id)
                 }
             }
@@ -310,7 +311,7 @@ Rectangle {
                     theme: root.theme
                     icon: modelData.icon
                     label: modelData.name
-                    selected: store.folder === modelData.id
+                    selected: !app.todoVisible && store.folder === modelData.id
                     trailingChevron: true
                     onClicked: app.setFolder(modelData.id)
                 }
