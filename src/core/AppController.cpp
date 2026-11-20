@@ -640,8 +640,15 @@ QString AppController::webBaseCss() const
         "table{max-width:100%;border-collapse:collapse;}"
         "pre,code{font-family:Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre-wrap;}"
         // 长回复会有几十层 blockquote；每层 border-left + margin/padding 叠起来
-        // 会把正文推到视口外，并形成满屏黑色竖线。拍平引用缩进，正文保持可读。
-        "blockquote{margin:0!important;padding:0!important;border:0!important;}"
+        // 会把正文推到视口外，并形成满屏黑色竖线。只给最外层/第二层保留
+        // 一条细引用线，更深的引用全部拍平，兼顾层级感和可读性。
+        "blockquote{margin:6px 0!important;padding:0 0 0 12px!important;"
+        "border-left:2px solid #DDE5F0!important;color:#4B5563!important;}"
+        "blockquote blockquote{margin:3px 0!important;padding:0 0 0 10px!important;"
+        "border-left:1px solid #E8EDF5!important;}"
+        "blockquote blockquote blockquote{margin:0!important;padding:0!important;"
+        "border:0!important;}"
+        ".moz-cite-prefix{color:#8A93A3!important;font-size:14px!important;}"
         "a{color:#2563EB;}"
         // 长正文的滚动条由 QML 自绘（见 WebMailView.qml），隐藏 Chromium 自带滚动条。
         "::-webkit-scrollbar{display:none;}");
