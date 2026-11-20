@@ -50,7 +50,8 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
 2. `ctest --test-dir build --output-on-failure` 全绿（core / search / transport / types / mime / imap / smtp / sync）。
 3. `scripts/dev-render.sh /tmp/ui.png` 能生成截图且无 QML 运行时警告；需要高质量截图时用 `DEARLINE_SCALE=2`（2x 渲染后平滑缩小）。
    - UI 组件冒烟：`ctest --test-dir build -R ui_check`（等价于 `dearline --self-check --demo --size 1750x899 --qml-dir qml --no-agent`）会检查写邮件按钮、侧栏行、列表行、对话框等关键组件是否存在且尺寸符合设计稿——改 QML 结构后先跑它。
-   - QML→C++ 接口：`ctest --test-dir build -R qml_api`（`python3 scripts/check-qml-api.py`）会扫描 QML 里的 `app.*` / `store.*` 调用，确认 C++ 侧真的有可调用实现。
+   - QML→C++ 接口：`ctest --test-dir build -R qml_api`（`python3 scripts/check-qml-api.py`）会扫描 QML 里的 `app.*` / `store.*` 调用与 `Connections` 处理器，确认方法、属性、信号在 C++ 侧都存在；改动 QML/C++ 接口后先跑它。
+   - 界面状态渲染：`ctest --test-dir build -R ui_states`（`python3 scripts/check-ui-states.py build/dearline`）把 18 个界面状态各渲染一次，捕获 QML 运行时警告 / TypeError / 非零退出。
 4. Agent 链路：
    ```bash
    ./build/dearline-cli status

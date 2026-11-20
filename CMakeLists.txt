@@ -190,6 +190,11 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME qml_api COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-qml-api.py
         ${CMAKE_CURRENT_SOURCE_DIR})
+    # 全部界面状态冒烟：逐个状态离屏渲染，检查退出码与 QML 运行时警告/TypeError。
+    add_test(NAME ui_states COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-ui-states.py
+        $<TARGET_FILE:dearline>)
+    set_tests_properties(ui_states PROPERTIES TIMEOUT 300)
 endif()
 
 qt_add_executable(tst_sync tests/tst_sync.cpp)
