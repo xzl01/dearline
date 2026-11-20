@@ -56,6 +56,14 @@ for module in QtQuick QtQml Qt; do
     fi
 done
 
+
+# QML 模块复制完成后需要再跑一次 macdeployqt：
+# Contents/Resources/qml 里的插件 dylib 依赖 QtQuickControls2Impl / QtQuickDialogs2 等
+# framework，第一次部署时这些 QML 文件还没拷进去，macdeployqt 扫不到。
+find "$APP/Contents" -name _CodeSignature -type d -prune -exec rm -rf {} + 2>/dev/null || true
+codesign --remove-signature "$APP" 2>/dev/null || true
+"$QT_PREFIX/bin/macdeployqt" "$APP" -always-overwrite -no-plugins -no-strip
+
 # 包内构建信息：解压后可以直接 cat 这个文件确认版本。
 printf '见信 Dearline %s\n构建: %s\n架构: arm64\n' "$VERSION" "$STAMP" \
     > "$APP/Contents/Resources/build-info.txt"
