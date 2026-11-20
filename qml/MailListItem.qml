@@ -66,7 +66,7 @@ Item {
         id: senderText
         x: 95
         y: 13
-        width: parent.width - 95 - 74
+        width: Math.max(0, parent.width - 95 - 74)
         text: root.sender
         color: root.theme.text
         font.family: root.theme.fontFamily
@@ -74,22 +74,28 @@ Item {
         font.weight: root.unread ? Font.Bold : Font.Medium
         elide: Text.ElideRight
         maximumLineCount: 1
+        clip: true
     }
 
     Text {
         anchors.right: parent.right
         anchors.rightMargin: 20
         y: 15
+        width: 64
         text: root.time
         color: root.theme.textMuted
         font.family: root.theme.fontFamily
         font.pixelSize: 14
+        horizontalAlignment: Text.AlignRight
+        elide: Text.ElideLeft
+        maximumLineCount: 1
+        clip: true
     }
 
     Text {
         x: 95
         y: 41
-        width: parent.width - 95 - 22 - (root.threadCount > 1 ? 46 : 0)
+        width: Math.max(0, parent.width - 95 - 22 - (root.threadCount > 1 ? 46 : 0))
         text: root.subject
         color: root.theme.text
         font.family: root.theme.fontFamily
@@ -97,6 +103,7 @@ Item {
         font.weight: Font.DemiBold
         elide: Text.ElideRight
         maximumLineCount: 1
+        clip: true
     }
 
     Rectangle {
@@ -122,13 +129,14 @@ Item {
     Text {
         x: 95
         y: 71
-        width: parent.width - 95 - (root.failed ? 96 : 24)
+        width: Math.max(0, parent.width - 95 - (root.failed ? 96 : 24))
         text: root.preview
         color: "#6C7481"
         font.family: root.theme.fontFamily
         font.pixelSize: 14
         elide: Text.ElideRight
         maximumLineCount: 1
+        clip: true
     }
 
     Rectangle {

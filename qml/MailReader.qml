@@ -338,11 +338,16 @@ Rectangle {
                 Text {
                     x: 74
                     y: 0
+                    // 长邮箱/名字要截断，不能压到右侧日期和星标上。
+                    width: Math.max(0, parent.width - 74 - 140)
                     text: root.mail.fromName || ""
                     color: root.theme.text
                     font.family: root.theme.fontFamily
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    clip: true
                 }
 
                 Row {
