@@ -587,6 +587,9 @@ void AppController::trashSelected()
         // 已经在回收站：永久删除前先确认。
         const QString subject = m_store->mail(m_selectedId)
                                     .value(QStringLiteral("subject")).toString();
+        m_confirmMailId = m_selectedId;
+        m_confirmAccountId = m_store->mail(m_selectedId)
+                                 .value(QStringLiteral("accountId")).toString();
         setConfirm(ConfirmKind::DeleteForever, QStringLiteral("永久删除这封邮件？"),
                    QStringLiteral("「%1」将被永久删除，之后仍可用「撤销」找回。").arg(subject),
                    QStringLiteral("永久删除"));
@@ -743,6 +746,13 @@ void AppController::openCompose(const QString &mode, const QString &id)
             if (!subject.startsWith(QStringLiteral("Re:"), Qt::CaseInsensitive))
                 subject = QStringLiteral("Re: ") + subject;
             data.insert(QStringLiteral("subject"), subject);
+            // 回复要沿用原会话，发送时才能写 In-Reply-To/References。
+            data.insert(QStringLiteral("threadId"),
+                        original.value(QStringLiteral("threadId")).toString());
+            data.insert(QStringLiteral("inReplyTo"),
+                        original.value(QStringLiteral("messageId")).toString());
+            data.insert(QStringLiteral("references"),
+                        original.value(QStringLiteral("references")).toList());
             QString quoted;
             const QStringList lines = original.value(QStringLiteral("body")).toString().split(QLatin1Char('\n'));
             for (const QString &line : lines)
@@ -769,7 +779,10 @@ void AppController::openCompose(const QString &mode, const QString &id)
                 subject = QStringLiteral("Fwd: ") + subject;
             data.insert(QStringLiteral("subject"), subject);
             data.insert(QStringLiteral("forwarded"), original);
-            data.insert(QStringLiteral("attachments"), original.value(QStringLiteral("attachments")).toList());
+            QVariantList forwardedAttachments;
+            for (const Attachment &attachment : m_store->materializeAttachments(id))
+                forwardedAttachments << attachment.toJson().toVariantMap();
+            data.insert(QStringLiteral("attachments"), forwardedAttachments);
         }
     }
 
@@ -796,6 +809,10 @@ void AppController::openDraft(const QString &id)
     data.insert(QStringLiteral("format"),
                 draft.value(QStringLiteral("bodyHtml")).toString().isEmpty()
                     ? QStringLiteral("text") : QStringLiteral("html"));
+    // 草稿如果是回复，发送时要继续沿用原会话。
+    data.insert(QStringLiteral("threadId"), draft.value(QStringLiteral("threadId")));
+    data.insert(QStringLiteral("inReplyTo"), draft.value(QStringLiteral("inReplyTo")));
+    data.insert(QStringLiteral("references"), draft.value(QStringLiteral("references")));
     m_composeData = data;
     m_composeVisible = true;
     ++m_composeRevision;
@@ -838,9 +855,20 @@ void AppController::closeComposeInternal(bool keepDraft)
         if (hasContent) {
             const QString htmlBody = composeFormat() == QStringLiteral("html")
                 ? MimeParser::textToHtml(body) : QString();
-            m_store->saveDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
-                               QStringLiteral("ui"), htmlBody,
-                               splitRecipients(m_composeData.value(QStringLiteral("cc")).toString()));
+            QString threadId;
+            QString inReplyTo;
+            QStringList references;
+            composeThreadingContext(&threadId, &inReplyTo, &references);
+            const QString savedId =
+                m_store->saveDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
+                                   QStringLiteral("ui"), htmlBody,
+                                   splitRecipients(m_composeData.value(QStringLiteral("cc")).toString()),
+                                   inReplyTo, references, threadId);
+            if (savedId.isEmpty()) {
+                // 保存失败时不能把窗口关掉，否则用户输入直接丢失。
+                showToast(QStringLiteral("草稿保存失败，请检查磁盘或数据库权限"), false);
+                return;
+            }
             showToast(QStringLiteral("已保存到草稿箱"), true);
         }
     }
@@ -880,8 +908,54 @@ void AppController::setComposeFormat(const QString &format)
     if (composeFormat() == normalized)
         return;
     m_composeData.insert(QStringLiteral("format"), normalized);
-    ++m_composeRevision;
+    // 只更新格式，不递增 composeRevision：QML 的 Connections 只在 revision
+    // 变化时重载输入框，递增会把用户正在输入的收件人/主题/正文清空。
     emit composeChanged();
+}
+
+void AppController::updateComposeField(const QString &field, const QString &value)
+{
+    if (!m_composeVisible)
+        return;
+    static const QStringList allowed = {
+        QStringLiteral("to"), QStringLiteral("cc"), QStringLiteral("subject"),
+        QStringLiteral("body"),
+    };
+    if (!allowed.contains(field))
+        return;
+    if (m_composeData.value(field).toString() == value)
+        return;
+    m_composeData.insert(field, value);
+}
+
+void AppController::composeThreadingContext(QString *threadId, QString *inReplyTo,
+                                            QStringList *references) const
+{
+    *threadId = m_composeData.value(QStringLiteral("threadId")).toString();
+    *inReplyTo = m_composeData.value(QStringLiteral("inReplyTo")).toString();
+    references->clear();
+    for (const QVariant &v : m_composeData.value(QStringLiteral("references")).toList())
+        references->append(v.toString());
+
+    if (!inReplyTo->isEmpty() && !references->contains(*inReplyTo))
+        references->append(*inReplyTo);
+
+    const QString mode = m_composeData.value(QStringLiteral("mode")).toString();
+    const QString mailId = m_composeData.value(QStringLiteral("mailId")).toString();
+    const bool isReply = mode == QStringLiteral("reply") || mode == QStringLiteral("replyAll")
+        || mode == QStringLiteral("replyList");
+    if (inReplyTo->isEmpty() && isReply && !mailId.isEmpty() && m_store->contains(mailId)) {
+        const QVariantMap original = m_store->mail(mailId);
+        *inReplyTo = original.value(QStringLiteral("messageId")).toString();
+        if (threadId->isEmpty())
+            *threadId = original.value(QStringLiteral("threadId")).toString();
+        if (references->isEmpty()) {
+            for (const QVariant &v : original.value(QStringLiteral("references")).toList())
+                references->append(v.toString());
+        }
+        if (!inReplyTo->isEmpty() && !references->contains(*inReplyTo))
+            references->append(*inReplyTo);
+    }
 }
 
 // 当前写信格式对应的 HTML 正文（纯文本格式返回空）。
@@ -895,16 +969,26 @@ QString AppController::composeHtmlBody() const
 bool AppController::sendCompose(const QString &to, const QString &cc, const QString &subject,
                             const QString &body)
 {
+    m_composeData.insert(QStringLiteral("to"), to);
+    m_composeData.insert(QStringLiteral("cc"), cc);
+    m_composeData.insert(QStringLiteral("subject"), subject);
+    m_composeData.insert(QStringLiteral("body"), body);
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
     const QString htmlBody = composeFormat() == QStringLiteral("html")
         ? MimeParser::textToHtml(body) : QString();
     const QStringList ccList = splitRecipients(cc);
+    QString threadId;
+    QString inReplyTo;
+    QStringList references;
+    composeThreadingContext(&threadId, &inReplyTo, &references);
     QString error;
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(to), subject, body, composeAttachments(),
-                        QStringLiteral("ui"), &error, htmlBody, ccList)
+                        QStringLiteral("ui"), &error, htmlBody, ccList, inReplyTo, references,
+                        threadId)
         : m_store->sendDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
-                             QStringLiteral("ui"), &error, htmlBody, ccList);
+                             QStringLiteral("ui"), &error, htmlBody, ccList, inReplyTo, references,
+                             threadId);
     if (id.isEmpty()) {
         if (!error.isEmpty())
             showToast(error, false);
@@ -929,15 +1013,21 @@ bool AppController::sendOpenCompose(const QString &actor)
         ? MimeParser::textToHtml(body) : QString();
     const QStringList ccList =
         splitRecipients(m_composeData.value(QStringLiteral("cc")).toString());
+    QString threadId;
+    QString inReplyTo;
+    QStringList references;
+    composeThreadingContext(&threadId, &inReplyTo, &references);
     QString error;
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                         m_composeData.value(QStringLiteral("subject")).toString(),
-                        body, composeAttachments(), actor, &error, htmlBody, ccList)
+                        body, composeAttachments(), actor, &error, htmlBody, ccList, inReplyTo,
+                        references, threadId)
         : m_store->sendDraft(draftId,
                              splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                              m_composeData.value(QStringLiteral("subject")).toString(),
-                             body, composeAttachments(), actor, &error, htmlBody, ccList);
+                             body, composeAttachments(), actor, &error, htmlBody, ccList,
+                             inReplyTo, references, threadId);
     if (id.isEmpty()) {
         if (!error.isEmpty())
             showToast(error, false);
@@ -955,12 +1045,24 @@ bool AppController::sendOpenCompose(const QString &actor)
 QString AppController::saveDraftCompose(const QString &to, const QString &cc,
                                         const QString &subject, const QString &body)
 {
+    m_composeData.insert(QStringLiteral("to"), to);
+    m_composeData.insert(QStringLiteral("cc"), cc);
+    m_composeData.insert(QStringLiteral("subject"), subject);
+    m_composeData.insert(QStringLiteral("body"), body);
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
     const QString htmlBody = composeFormat() == QStringLiteral("html")
         ? MimeParser::textToHtml(body) : QString();
+    QString threadId;
+    QString inReplyTo;
+    QStringList references;
+    composeThreadingContext(&threadId, &inReplyTo, &references);
     const QString id = m_store->saveDraft(draftId, splitRecipients(to), subject, body,
                                           composeAttachments(), QStringLiteral("ui"), htmlBody,
-                                          splitRecipients(cc));
+                                          splitRecipients(cc), inReplyTo, references, threadId);
+    if (id.isEmpty()) {
+        showToast(QStringLiteral("草稿保存失败：数据库写入失败，内容仍保留在编辑器"), false);
+        return {};
+    }
     closeComposeInternal(false);
     showToast(QStringLiteral("草稿已保存"), true);
     return id;
@@ -1352,7 +1454,8 @@ void AppController::retryFailedSends()
         showToast(QStringLiteral("没有发送失败的邮件"), false);
         return;
     }
-    const int requeued = m_store->retryOutbox();
+    const int requeued =
+        m_store->retryOutboxForAccount(m_store->currentAccountId());
     if (requeued == 0) {
         showToast(QStringLiteral("没有可以重试的邮件"), false);
         return;
@@ -1432,6 +1535,8 @@ void AppController::setConfirm(ConfirmKind kind, const QString &title, const QSt
 
 void AppController::requestEmptyTrash()
 {
+    m_confirmMailId.clear();
+    m_confirmAccountId = m_store->currentAccountId();
     const int count = int(m_store->list(QStringLiteral("trash"), false, QString(), 1000, 0).size());
     if (count == 0) {
         showToast(QStringLiteral("回收站已经是空的"), true);
@@ -1445,19 +1550,32 @@ void AppController::requestEmptyTrash()
 void AppController::acceptConfirm()
 {
     const ConfirmKind kind = m_confirm;
+    const QString targetMailId = m_confirmMailId;
+    const QString targetAccountId = m_confirmAccountId;
+    m_confirmMailId.clear();
+    m_confirmAccountId.clear();
     setConfirm(ConfirmKind::None, QString(), QString(), QString());
     if (kind == ConfirmKind::EmptyTrash) {
-        const int count = m_store->emptyTrash();
+        const int count = m_store->emptyTrash(QStringLiteral("ui"), targetAccountId);
         clearSelection();
         showToast(count > 0 ? QStringLiteral("已清空回收站（%1 封）").arg(count)
                             : QStringLiteral("回收站已经是空的"), count == 0);
         return;
     }
     if (kind == ConfirmKind::DeleteForever) {
-        if (m_selectedId.isEmpty())
+        // 弹窗期间选择可能被 Agent 改掉：只删弹窗打开时绑定的那封，
+        // 并在执行前复核它仍在原账户的回收站里。
+        if (targetMailId.isEmpty() || !m_store->contains(targetMailId))
             return;
-        const int row = m_store->model()->indexOf(m_selectedId);
-        if (m_store->deleteForever({m_selectedId}))
+        const QVariantMap target = m_store->mail(targetMailId);
+        if (target.value(QStringLiteral("folder")).toString() != QStringLiteral("trash")
+            || (!targetAccountId.isEmpty()
+                && target.value(QStringLiteral("accountId")).toString() != targetAccountId)) {
+            showToast(QStringLiteral("邮件状态已变化，请重新操作"), false);
+            return;
+        }
+        const int row = m_store->model()->indexOf(targetMailId);
+        if (m_store->deleteForever({targetMailId}))
             selectNearest(row);
     }
 }

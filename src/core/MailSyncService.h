@@ -28,8 +28,9 @@ signals:
     void finished(const QString &accountId, bool ok, const QString &message, int fetched);
 
 private:
-    void applyResult(const Account &account, bool ok, const QList<Mail> &mails,
-                     const QString &error);
+    void applyResult(const Account &account, const QString &folder, bool ok,
+                     const QList<Mail> &mails, const QString &error, int serverUidValidity,
+                     bool uidValidityChanged);
     void finish(const QString &accountId, bool ok, const QString &message, int fetched);
 
     MailStore *m_store = nullptr;

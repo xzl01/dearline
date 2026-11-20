@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QScreen>
 #include <QElapsedTimer>
+#include <QSslSocket>
 
 #ifdef Q_OS_MACOS
 #include "macos/windowstyle.h"
@@ -110,13 +111,9 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
 
-    // DTK Declarative 的 Chameleon 样式只在 Linux 上可用；macOS 使用系统样式。
-#ifdef Q_OS_LINUX
-    QQuickStyle::setStyle(QStringLiteral("Chameleon"));
-#elif defined(Q_OS_MACOS)
-    // macOS 原生样式不允许自定义 TextField/ComboBox 背景，使用 Fusion 保持与设计稿一致。
+    // 不再依赖 DTK / Chameleon：所有平台统一用 Qt Quick Controls 自带的 Fusion。
+    // Linux 上标准 Qt 安装没有 Chameleon 模块，强制选择它会导致启动失败。
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
-#endif
 
     QCoreApplication::setApplicationName(QStringLiteral("Dearline"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
@@ -142,9 +139,18 @@ int main(int argc, char *argv[])
     QCommandLineOption uiStateOpt(QStringLiteral("state"), QStringLiteral("启动后打开的界面状态（compose/settings/agent/reply/search）"), QStringLiteral("name"));
     QCommandLineOption shotScaleOpt(QStringLiteral("screenshot-scale"), QStringLiteral("以 N 倍分辨率渲染后平滑缩小（默认 1）"), QStringLiteral("n"), QStringLiteral("1"));
     QCommandLineOption selfCheckOpt(QStringLiteral("self-check"), QStringLiteral("检查关键界面组件与布局后退出（UI 回归用）"));
+    QCommandLineOption sslCheckOpt(QStringLiteral("ssl-check"), QStringLiteral("检查 TLS 后端是否可用后退出（打包验收用）"));
     parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, logOpt,
-                       demoOpt, stateOpt, uiStateOpt, shotScaleOpt, selfCheckOpt});
+                       demoOpt, stateOpt, uiStateOpt, shotScaleOpt, selfCheckOpt, sslCheckOpt});
     parser.process(app);
+
+    // 打包验收：确认分发包里的 TLS 插件能被 Qt 找到。
+    if (parser.isSet(sslCheckOpt)) {
+        const bool ok = QSslSocket::supportsSsl();
+        std::printf("ssl=%d\n", ok ? 1 : 0);
+        std::printf("backends=%s\n", QSslSocket::availableBackends().join(QLatin1Char(',')).toUtf8().constData());
+        return ok ? 0 : 2;
+    }
 
     // DEARLINE_TRACE=1 时输出启动各阶段耗时，便于定位首帧慢的问题。
     QElapsedTimer traceTimer;
@@ -203,6 +209,23 @@ int main(int argc, char *argv[])
     traceAt("控制器与 Agent 就绪");
 
     QQmlApplicationEngine engine;
+#ifdef Q_OS_MACOS
+    // 分发包把 Qt QML 模块放在 Contents/Resources/qml；早期打包/部分部署工具
+    // 会写到 Contents/qml。两个路径都显式加入，避免默认启动时找不到
+    // QtQuick.Controls 等模块。
+    {
+        const QString appDir = QCoreApplication::applicationDirPath();
+        const QStringList qmlCandidates = {
+            appDir + QStringLiteral("/../Resources/qml"),
+            appDir + QStringLiteral("/../qml"),
+        };
+        for (const QString &candidate : qmlCandidates) {
+            if (QDir(candidate).exists())
+                engine.addImportPath(candidate);
+        }
+        QCoreApplication::addLibraryPath(appDir + QStringLiteral("/../PlugIns"));
+    }
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("store"), &store);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("agentServer"), &agent);

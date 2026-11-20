@@ -6,6 +6,9 @@
 #include "core/MimeParser.h"
 #include "core/SmtpClient.h"
 
+#include <QFileInfo>
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
@@ -26,7 +29,14 @@ OutboxService::~OutboxService()
 {
     if (m_thread && m_thread->isRunning()) {
         m_thread->requestInterruption();
-        m_thread->wait(5000);
+        // 工作线程可能正阻塞在“发送结果写库”的 BlockingQueuedConnection 上；
+        // 主线程必须继续处理事件，否则双方互等，退出会卡满 5 秒。
+        QElapsedTimer timer;
+        timer.start();
+        while (m_thread->isRunning() && timer.elapsed() < 5000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            m_thread->wait(50);
+        }
     }
 }
 
@@ -68,6 +78,22 @@ void OutboxService::sendPending()
                 + QLatin1Char('@') + domain;
             m_store->setMessageId(job.mail.id, job.mail.messageId);
         }
+        // 附件必须在进入 SMTP 前确认可读：转发收到的邮件时附件只有元数据，
+        // 直接构造 MIME 会发出“同名 0 字节文件”。
+        bool attachmentOk = true;
+        for (const Attachment &attachment : job.mail.attachments) {
+            const QFileInfo info(attachment.localPath);
+            if (attachment.localPath.isEmpty() || !info.exists() || !info.isFile()
+                || !info.isReadable()) {
+                m_store->setSmtpResult(job.mail.id, QStringLiteral("failed"),
+                                       QStringLiteral("附件「%1」未下载或无法读取，邮件未发送")
+                                           .arg(attachment.name));
+                attachmentOk = false;
+                break;
+            }
+        }
+        if (!attachmentOk)
+            continue;
         job.mime = MimeParser::build(job.mail, job.account.name, job.account.email);
         jobs << job;
     }
@@ -91,6 +117,15 @@ void OutboxService::sendPending()
             QString error;
             result.ok = client.send(job.account, job.mail, job.mime, &error);
             result.error = error;
+            // SMTP 已经接受就立刻持久化，不能等整批结束：中途退出/崩溃后，
+            // 这些邮件仍会是 pending，重启后会重复投递。
+            if (guard) {
+                QMetaObject::invokeMethod(guard, [guard, id = result.id, ok = result.ok,
+                                                  err = result.error]() {
+                    if (guard)
+                        guard->recordMailResult(id, ok, err);
+                }, Qt::BlockingQueuedConnection);
+            }
             if (result.ok && !job.account.imapHost.isEmpty()) {
                 // 最好的努力：把已发送副本追加到服务器 Sent，失败只记日志，不影响发送结果。
                 ImapClient imap;
@@ -121,9 +156,7 @@ void OutboxService::applyResults(const QVector<Result> &results)
     int failed = 0;
     QString lastError;
     for (const Result &result : results) {
-        m_store->setSmtpResult(result.id,
-                               result.ok ? QStringLiteral("sent") : QStringLiteral("failed"),
-                               result.error);
+        // 结果已在每封发送成功后立即写库，这里只统计以更新界面。
         if (result.ok)
             ++sent;
         else {
@@ -138,6 +171,13 @@ void OutboxService::applyResults(const QVector<Result> &results)
     emit finished(sent, failed, lastError);
     if (!m_store->pendingOutbox().isEmpty())
         QTimer::singleShot(0, this, &OutboxService::sendPending);
+}
+
+void OutboxService::recordMailResult(const QString &id, bool ok, const QString &error)
+{
+    if (!m_store || id.isEmpty())
+        return;
+    m_store->setSmtpResult(id, ok ? QStringLiteral("sent") : QStringLiteral("failed"), error);
 }
 
 void OutboxService::setBusy(bool busy)

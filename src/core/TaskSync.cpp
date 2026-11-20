@@ -2,6 +2,7 @@
 
 #include "core/MailStore.h"
 
+#include <QDebug>
 #include <QHash>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -46,6 +47,20 @@ QDateTime variantTime(const QVariant &value)
     if (value.canConvert<QDateTime>())
         return value.toDateTime();
     return QDateTime::fromString(value.toString(), Qt::ISODate);
+}
+
+bool sameOrigin(const QUrl &url, const QUrl &base)
+{
+    if (!url.isValid() || !base.isValid() || url.host().isEmpty() || base.host().isEmpty())
+        return false;
+    auto effectivePort = [](const QUrl &u) {
+        if (u.port() > 0)
+            return u.port();
+        return u.scheme() == QStringLiteral("https") ? 443 : 80;
+    };
+    return url.scheme().compare(base.scheme(), Qt::CaseInsensitive) == 0
+        && url.host().compare(base.host(), Qt::CaseInsensitive) == 0
+        && effectivePort(url) == effectivePort(base);
 }
 
 QDateTime parseIcsTime(const QString &value)
@@ -214,29 +229,36 @@ void TaskSync::uploadNext()
     if (!path.endsWith(QLatin1Char('/')))
         path += QLatin1Char('/');
     base.setPath(path);
-    const QString href = task.value(QStringLiteral("href")).toString();
     const QString uid = task.value(QStringLiteral("uid")).toString();
-    const QUrl url = href.isEmpty() ? base.resolved(QUrl(uid + QStringLiteral(".ics")))
-                                    : base.resolved(QUrl(href));
+    const QString existingHref = task.value(QStringLiteral("href")).toString();
+    const QUrl existingUrl = existingHref.isEmpty() ? QUrl()
+                                                    : base.resolved(QUrl(existingHref));
+    // 历史 href 可能指向别的服务器（用户换过 CalDAV 地址）。绝不能把当前账户
+    // 的 Authorization 发到其他 origin；换机时按新集合重新关联资源。
+    const bool existingUsable = sameOrigin(existingUrl, base);
+    if (!existingHref.isEmpty() && !existingUsable)
+        qWarning().noquote() << "忽略不属于当前 CalDAV 集合的旧 href:" << existingHref;
+    const QUrl url = existingUsable ? existingUrl : base.resolved(QUrl(uid + QStringLiteral(".ics")));
 
     QNetworkRequest request(url);
     request.setTransferTimeout(15000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("text/calendar; charset=utf-8"));
-    if (!m_account.syncUser.isEmpty()) {
+    if (!m_account.syncUser.isEmpty() && sameOrigin(url, base)) {
         const QByteArray token = (m_account.syncUser + QLatin1Char(':') + m_account.syncPassword)
                                     .toUtf8().toBase64();
         request.setRawHeader("Authorization", "Basic " + token);
     }
     const QString etag = task.value(QStringLiteral("etag")).toString();
-    const QString existingHref = task.value(QStringLiteral("href")).toString();
-    if (!etag.isEmpty())
+    if (existingUsable && !etag.isEmpty())
         request.setRawHeader("If-Match", etag.toUtf8());
-    else if (existingHref.isEmpty())
+    else if (!existingUsable)
         request.setRawHeader("If-None-Match", "*");
 
     m_reply = m_nam.put(request, buildICal(task).toUtf8());
-    connect(m_reply, &QNetworkReply::finished, this, [this, task]() { onPutFinished(m_reply); });
+    connect(m_reply, &QNetworkReply::finished, this, [this]() { onPutFinished(m_reply); });
 }
 
 void TaskSync::onPutFinished(QNetworkReply *reply)
@@ -264,9 +286,15 @@ void TaskSync::onPutFinished(QNetworkReply *reply)
         return;
     }
     if (!m_uploading.isEmpty()) {
-        m_store->markTaskSynced(m_uploading.value(QStringLiteral("id")).toString(),
-                                QString::fromUtf8(uploadedEtag), uploadedUrl.toString());
-        ++m_uploaded;
+        const qint64 expectedUpdatedMs =
+            m_uploading.value(QStringLiteral("updatedMs")).toLongLong();
+        if (m_store->markTaskSyncedIfVersion(m_uploading.value(QStringLiteral("id")).toString(),
+                                             expectedUpdatedMs, QString::fromUtf8(uploadedEtag),
+                                             uploadedUrl.toString())) {
+            ++m_uploaded;
+        } else {
+            qWarning().noquote() << "任务在上传期间被修改，保留 dirty 等待下一轮同步";
+        }
         m_uploading.clear();
     }
     uploadNext();

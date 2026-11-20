@@ -25,7 +25,7 @@
 - **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
 - **无障碍 / 可自动化**：顶栏、侧栏、文件夹、列表行、阅读区按钮、待办面板，以及写信 / 设置 / 待办 / 账户 / 原文 / 确认等对话框的主要按钮都暴露辅助功能（AX）名称与 `AXPress` 动作，VoiceOver 或基于辅助功能的自动化可以按名称读取并操作界面。
 - **本地持久化**：SQLite（`mail.db`），设置页显示真实占用大小；窗口大小与位置也会记住，下次启动恢复。首次启动是**空邮箱**，不会塞入演示邮件；需要演示数据时加 `--demo`（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
-- **自绘组件**：菜单（`AppMenu`）、开关（`AppSwitch`）、阴影（`SoftShadow`）等全部 QML 自绘，与设计稿保持一致；不再依赖 DTK 控件（macOS / Linux 表现一致）。
+- **自绘组件**：菜单（`AppMenu`）、开关（`AppSwitch`）、阴影（`SoftShadow`）等全部 QML 自绘，与设计稿保持一致；不依赖 DTK 控件，Qt Quick Controls 统一使用内置 `Fusion` 样式（macOS / Linux 表现一致）。macOS 安装包最低支持 macOS 14.4（Qt 6.12 的部署下限）。
 - **Agent 原生支持**：
   - 本地 JSON-RPC 2.0（Unix socket），带能力发现（`system.capabilities`）；
   - `dearline-cli` 命令行；

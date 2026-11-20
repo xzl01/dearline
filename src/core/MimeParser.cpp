@@ -2,6 +2,7 @@
 
 #include "core/TextCodec.h"
 
+#include <QColor>
 #include <QFile>
 #include <QRegularExpression>
 #include <QStringList>
@@ -343,9 +344,101 @@ QString sanitizeHtml(const QString &html)
                  QString());
     text.replace(QRegularExpression(QStringLiteral("vbscript\\s*:"), QRegularExpression::CaseInsensitiveOption),
                  QString());
-    // 远程/内嵌图片不显示：Qt 富文本里会变成破图
-    text.replace(QRegularExpression(QStringLiteral("<\\s*img\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption),
-                 QString());
+    // body 的 bgcolor 会被 Qt 应用到正文背景，但 body text 颜色属性会被忽略，
+    // 深色邮件就变成“深底深字”。这里去掉 body 属性：深色 body 用一层带白字的
+    // div 包住正文，浅色 body 直接回到阅读器白底。
+    static const QRegularExpression bodyRe(QStringLiteral("<\\s*body\\b([^>]*)>"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch bodyMatch = bodyRe.match(text);
+    if (bodyMatch.hasMatch()) {
+        const QString attrs = bodyMatch.captured(1);
+        QString bg;
+        const QRegularExpression bgRe(
+            QStringLiteral("bgcolor\\s*=\\s*(\"#?[0-9a-zA-Z]+\"|'#?[0-9a-zA-Z]+'|#?[0-9a-zA-Z]+)"),
+            QRegularExpression::CaseInsensitiveOption);
+        const auto bgMatch = bgRe.match(attrs);
+        if (bgMatch.hasMatch()) {
+            bg = bgMatch.captured(1);
+            bg.remove(QLatin1Char('"'));
+            bg.remove(QLatin1Char('\''));
+        }
+        if (bg.isEmpty()) {
+            const QRegularExpression bgStyle(
+                QStringLiteral("background(?:-color)?\\s*:\\s*(#[0-9a-fA-F]{3,8})"),
+                QRegularExpression::CaseInsensitiveOption);
+            const auto styleMatch = bgStyle.match(attrs);
+            if (styleMatch.hasMatch())
+                bg = styleMatch.captured(1);
+        }
+        QColor color(bg);
+        // 深色 body：保留背景色，加标记让阅读器把默认文字色切成白色；
+        // 浅色/无背景：去掉 bgcolor，统一阅读器白底。
+        if (color.isValid() && color.lightnessF() < 0.5) {
+            text.replace(bodyRe, QStringLiteral("<body bgcolor=\"%1\" data-dearline-dark=\"1\">")
+                                    .arg(color.name()));
+        } else {
+            text.replace(bodyRe, QStringLiteral("<body>"));
+        }
+    }
+    // 图片：远程/内嵌图片不加载（Qt 富文本里会变成破图），但保留 alt 占位，
+    // 避免图片型邮件看起来只剩空白。
+    static const QRegularExpression imgRe(QStringLiteral("<\\s*img\\b[^>]*>"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression altRe(
+        QStringLiteral("alt\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    {
+        QString replaced;
+        int cursor = 0;
+        auto imgIt = imgRe.globalMatch(text);
+        while (imgIt.hasNext()) {
+            const auto match = imgIt.next();
+            replaced += text.mid(cursor, match.capturedStart() - cursor);
+            const QRegularExpressionMatch altMatch = altRe.match(match.captured(0));
+            QString alt;
+            if (altMatch.hasMatch()) {
+                alt = altMatch.captured(1);
+                if ((alt.startsWith(QLatin1Char('"')) && alt.endsWith(QLatin1Char('"')))
+                    || (alt.startsWith(QLatin1Char('\'')) && alt.endsWith(QLatin1Char('\''))))
+                    alt = alt.mid(1, alt.size() - 2);
+            }
+            alt = alt.trimmed().toHtmlEscaped();
+            replaced += alt.isEmpty()
+                ? QStringLiteral("<span style=\"color:#98A2B3\">[图片]</span>")
+                : QStringLiteral("<span style=\"color:#98A2B3\">[图片：%1]</span>").arg(alt);
+            cursor = match.capturedEnd();
+        }
+        replaced += text.mid(cursor);
+        text = replaced;
+    }
+    // Qt 富文本不会把 pre/code 默认映射到等宽字体，显式补一个 span。
+    const QString monoStyle =
+        QStringLiteral("<span style=\"font-family:Menlo,Consolas,'DejaVu Sans Mono',monospace\">");
+    text.replace(QRegularExpression(QStringLiteral("<\\s*pre\\b[^>]*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("<pre>") + monoStyle);
+    text.replace(QRegularExpression(QStringLiteral("</\\s*pre\\s*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("</span></pre>"));
+    text.replace(QRegularExpression(QStringLiteral("<\\s*code\\b[^>]*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("<code>") + monoStyle);
+    text.replace(QRegularExpression(QStringLiteral("</\\s*code\\s*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("</span></code>"));
+    // 常见语义标签补基础样式（Qt 不认 mark/ins 的默认样式）。
+    text.replace(QRegularExpression(QStringLiteral("<\\s*mark\\b[^>]*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("<span style=\"background-color:#FFF3CD;color:#664D03\">"));
+    text.replace(QRegularExpression(QStringLiteral("</\\s*mark\\s*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("</span>"));
+    text.replace(QRegularExpression(QStringLiteral("<\\s*ins\\b[^>]*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("<u>"));
+    text.replace(QRegularExpression(QStringLiteral("</\\s*ins\\s*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("</u>"));
     // 只保留 http/https/mailto 链接，其它 href 去掉
     static const QRegularExpression hrefRe(
         QStringLiteral("href\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),

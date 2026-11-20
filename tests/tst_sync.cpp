@@ -5,6 +5,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 using namespace Dearline;
@@ -18,6 +19,7 @@ public:
     QList<QByteArray> bodies;
     QList<QByteArray> auths;
     bool fail = false;
+    int putDelayMs = 0;
 
 protected:
     void incomingConnection(qintptr socketDescriptor) override
@@ -88,6 +90,13 @@ protected:
             } else {
                 response = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n"
                            "Connection: close\r\n\r\n";
+            }
+            if (method == "PUT" && putDelayMs > 0) {
+                QTimer::singleShot(putDelayMs, socket, [socket, response]() {
+                    socket->write(response);
+                    socket->disconnectFromHost();
+                });
+                return;
             }
             socket->write(response);
             socket->disconnectFromHost();
@@ -215,6 +224,64 @@ private slots:
         QCOMPARE(finished.first().at(3).toInt(), 1);
         QCOMPARE(m_store->task(localId).value(QStringLiteral("title")).toString(),
                  QStringLiteral("本地任务改"));
+    }
+
+    void foreignHrefDoesNotLeakCredentials()
+    {
+        // 旧 href 指向另一台主机时，不能把当前账户的 Authorization 发过去。
+        MockCalDav evil;
+        QVERIFY(evil.listen(QHostAddress::LocalHost, 0));
+
+        Task task;
+        task.accountId = m_accountId;
+        task.uid = QStringLiteral("foreign-1");
+        task.title = QStringLiteral("外来任务");
+        task.href = QStringLiteral("http://127.0.0.1:%1/steal.ics").arg(evil.serverPort());
+        task.updated = QDateTime::currentDateTime();
+        task.created = task.updated;
+        task.dirty = false;
+        QVERIFY(m_store->applyRemoteTask(task));
+        QString taskId;
+        for (const QVariant &v : m_store->taskList(m_accountId)) {
+            if (v.toMap().value(QStringLiteral("uid")).toString() == QStringLiteral("foreign-1"))
+                taskId = v.toMap().value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!taskId.isEmpty());
+        QVERIFY(m_store->updateTask(taskId, QVariantMap{{QStringLiteral("notes"),
+                                                          QStringLiteral("重新上传")}}));
+
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+
+        QVERIFY2(evil.methods.isEmpty(), "不能向旧主机的 href 发送请求");
+        QVERIFY(evil.auths.isEmpty());
+        // 应该按当前集合重新关联资源
+        QVERIFY(m_server->paths.contains(QStringLiteral("/cal/foreign-1.ics")));
+        QVERIFY(m_store->task(taskId).value(QStringLiteral("href")).toString().startsWith(
+            QStringLiteral("http://127.0.0.1:")));
+    }
+
+    void stalePutDoesNotClearNewerEdit()
+    {
+        m_server->putDelayMs = 300;
+        const QString taskId = m_store->createTask(QStringLiteral("上传期间会改"),
+                                                    QDateTime::currentDateTime().addDays(2),
+                                                    QString(), QString(), 1, m_accountId);
+        QVERIFY(!taskId.isEmpty());
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(m_server->methods.contains(QStringLiteral("PUT")), 5000);
+        // PUT 还没返回时再编辑一次：旧响应不能把新版本标成已同步。
+        QVERIFY(m_store->updateTask(taskId, QVariantMap{{QStringLiteral("notes"),
+                                                          QStringLiteral("上传期间的新编辑")}}));
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(m_store->task(taskId).value(QStringLiteral("dirty")).toBool());
+        QCOMPARE(m_store->task(taskId).value(QStringLiteral("notes")).toString(),
+                 QStringLiteral("上传期间的新编辑"));
     }
 };
 

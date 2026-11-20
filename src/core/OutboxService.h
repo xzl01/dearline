@@ -41,6 +41,8 @@ private:
         QString error;
     };
     void applyResults(const QVector<Result> &results);
+    // 每封 SMTP 结果立即写回数据库（在工作线程里同步调用到主线程执行）。
+    void recordMailResult(const QString &id, bool ok, const QString &error);
     void setBusy(bool busy);
 
     MailStore *m_store = nullptr;

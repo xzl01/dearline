@@ -196,6 +196,7 @@ Item {
                     font.family: root.theme.fontFamily
                     font.pixelSize: 15
                     verticalAlignment: TextInput.AlignVCenter
+                    onTextChanged: app.updateComposeField("to", text)
                 }
             }
 
@@ -229,6 +230,7 @@ Item {
                     font.family: root.theme.fontFamily
                     font.pixelSize: 15
                     verticalAlignment: TextInput.AlignVCenter
+                    onTextChanged: app.updateComposeField("cc", text)
                 }
             }
 
@@ -262,6 +264,7 @@ Item {
                     font.family: root.theme.fontFamily
                     font.pixelSize: 15
                     verticalAlignment: TextInput.AlignVCenter
+                    onTextChanged: app.updateComposeField("subject", text)
                 }
             }
 
@@ -286,6 +289,7 @@ Item {
                     font.pixelSize: 15
                     wrapMode: TextEdit.Wrap
                     background: null
+                    onTextChanged: app.updateComposeField("body", text)
                 }
             }
         }

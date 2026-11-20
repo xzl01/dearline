@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLocalSocket>
 #include <QTimer>
 #include <QDebug>
 #include <QQuickWindow>
@@ -119,6 +120,17 @@ AgentServer::AgentServer(MailStore *store, AppController *app, QObject *parent)
 bool AgentServer::listen(const QString &socketPath, QString *error)
 {
     m_socketPath = socketPath;
+    // 先探测端点是否仍在服务：另一个实例（哪怕是不同数据目录）占用的
+    // socket 不能直接删掉，否则 CLI/MCP 会连到错误的邮箱。
+    QLocalSocket probe;
+    probe.connectToServer(socketPath);
+    if (probe.waitForConnected(300)) {
+        probe.disconnectFromServer();
+        if (error)
+            *error = QStringLiteral("另一个 Dearline 实例正在使用 agent socket: %1").arg(socketPath);
+        m_socketPath.clear();
+        return false;
+    }
     QFile::remove(socketPath);
     QLocalServer::removeServer(socketPath);
 

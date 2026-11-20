@@ -253,7 +253,24 @@ bool ImapClient::selectFolder(const QString &folder, QString *error)
 {
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
-    return command(tag, "SELECT " + quote(encodeMailbox(folder)), &response, error);
+    m_uidValidity = 0;
+    if (!command(tag, "SELECT " + quote(encodeMailbox(folder)), &response, error))
+        return false;
+    // RFC 9051 §2.3.1.1：UID 只在同一 UIDVALIDITY 的邮箱实例内有效。
+    const int at = response.indexOf("UIDVALIDITY");
+    if (at >= 0) {
+        QByteArray tail = response.mid(at + int(qstrlen("UIDVALIDITY")));
+        int end = 0;
+        while (end < tail.size() && (tail.at(end) == ' '
+                                     || (tail.at(end) >= '0' && tail.at(end) <= '9'))) {
+            ++end;
+        }
+        bool ok = false;
+        const int value = tail.left(end).trimmed().toInt(&ok);
+        if (ok)
+            m_uidValidity = value;
+    }
+    return true;
 }
 
 bool ImapClient::searchAll(QList<int> *uids, QString *error)
@@ -335,6 +352,7 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
         return false;
 
     Mail parsed = MimeParser::parse(raw, account.id, QStringLiteral("inbox"), error);
+    parsed.rawMime = raw;
     parsed.remoteUid = QString::number(uid);
     parsed.remoteFolder = account.imapFolder;
     static const QRegularExpression flagsRe(QStringLiteral("FLAGS \\(([^)]*)\\)"));
@@ -441,6 +459,7 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
             continue;
         const QString remoteUid = uidMatch.captured(1);
         Mail parsed = MimeParser::parse(raw, account.id, QStringLiteral("inbox"), nullptr);
+        parsed.rawMime = raw;
         parsed.remoteUid = remoteUid;
         parsed.remoteFolder = account.imapFolder;
         static const QRegularExpression flagsRe(QStringLiteral("FLAGS \\(([^)]*)\\)"));
@@ -525,13 +544,38 @@ bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QSt
         folder = QStringLiteral("Sent");
 
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
-    QByteArray payload = tag + " APPEND " + quote(encodeMailbox(folder)) + " {"
+    // RFC 9051 §4.3：花括号里的大数字是同步 literal，必须等服务器回 "+" 后再发正文；
+    // 一次写出完整命令会让服务器把正文当成新命令解析。
+    const QByteArray header = tag + " APPEND " + quote(encodeMailbox(folder)) + " {"
         + QByteArray::number(raw.size()) + "}\r\n";
-    payload += raw;
-    payload += "\r\n";
-    if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(20000)) {
+    if (m_socket.write(header) != header.size() || !m_socket.waitForBytesWritten(20000)) {
         if (error)
             *error = QStringLiteral("IMAP APPEND 写入失败");
+        m_socket.close();
+        return false;
+    }
+    bool continuation = false;
+    while (!continuation) {
+        QByteArray line;
+        if (!readLine(&line, error)) {
+            m_socket.close();
+            return false;
+        }
+        const QString status = taggedStatus(line, tag);
+        if (!status.isEmpty()) {
+            // 服务器在 continuation 之前就拒绝了 APPEND。
+            if (error)
+                *error = QString::fromUtf8(line).trimmed();
+            logout();
+            return false;
+        }
+        if (line.startsWith('+'))
+            continuation = true;
+    }
+    const QByteArray body = raw + "\r\n";
+    if (m_socket.write(body) != body.size() || !m_socket.waitForBytesWritten(20000)) {
+        if (error)
+            *error = QStringLiteral("IMAP APPEND 正文写入失败");
         m_socket.close();
         return false;
     }
@@ -591,7 +635,9 @@ void ImapClient::logout()
 }
 
 bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString *error,
-                            int maxMessages, const QSet<QString> &skipUids)
+                            int maxMessages, const QSet<QString> &skipUids,
+                            int expectedUidValidity, int *serverUidValidity,
+                            bool *uidValidityChanged)
 {
     if (!connectToServer(account, error))
         return false;
@@ -604,6 +650,16 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
         logout();
         return false;
     }
+    const int validity = m_uidValidity;
+    if (serverUidValidity)
+        *serverUidValidity = validity;
+    // UIDVALIDITY 变化后旧 UID 全部作废：必须忽略 skipUids 重新下载整批，
+    // 否则新邮件会被当成“已下载”而漏收。
+    const bool validityChanged =
+        expectedUidValidity > 0 && validity > 0 && expectedUidValidity != validity;
+    if (uidValidityChanged)
+        *uidValidityChanged = validityChanged;
+    const QSet<QString> effectiveSkip = validityChanged ? QSet<QString>() : skipUids;
     QList<int> uids;
     if (!searchAll(&uids, error)) {
         logout();
@@ -614,7 +670,7 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
 
     QList<int> pending;
     for (const int uid : uids) {
-        if (!skipUids.contains(QString::number(uid)))
+        if (!effectiveSkip.contains(QString::number(uid)))
             pending << uid;
     }
     if (pending.isEmpty()) {

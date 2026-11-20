@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QJsonObject>
 #include <QList>
@@ -48,6 +49,7 @@ struct Mail
     bool unread = false;
     bool starred = false;
     QList<Attachment> attachments;
+    QByteArray rawMime; // 收到的原始 MIME（不写进 JSON，单独存 raw_mime 表）
     QString avatar;
 
     QString avatarText() const;

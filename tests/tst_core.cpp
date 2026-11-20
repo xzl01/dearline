@@ -674,10 +674,17 @@ void composeCloseSavesDraft()
 
     void sendWithAttachmentAndSource()
     {
+        const QString attachmentPath = m_dir.path() + QStringLiteral("/agenda.txt");
+        {
+            QFile file(attachmentPath);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("hello agenda");
+        }
         Attachment a;
         a.name = QStringLiteral("agenda.txt");
         a.mime = QStringLiteral("text/plain");
         a.size = 12;
+        a.localPath = attachmentPath;
         const QString id = m_store->send({QStringLiteral("client@example.com")},
                                          QStringLiteral("附件测试"), QStringLiteral("见附件"),
                                          {a}, QStringLiteral("agent"));
@@ -696,7 +703,14 @@ void composeCloseSavesDraft()
         QVERIFY2(m_store->exportEml(id, path, &error), qPrintable(error));
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QVERIFY(file.readAll().contains("附件测试"));
+        const QByteArray exported = file.readAll();
+        QVERIFY(!exported.isEmpty());
+        // 导出的是完整 MIME（主题可能被编码），解析后再断言。
+        const Mail reparsed = MimeParser::parse(exported, QStringLiteral("test"),
+                                                QStringLiteral("sent"));
+        QCOMPARE(reparsed.subject, QStringLiteral("附件测试"));
+        QCOMPARE(reparsed.attachments.size(), 1);
+        QCOMPARE(reparsed.attachments.first().name, QStringLiteral("agenda.txt"));
     }
 
     void replyTargetsListAndCc()
@@ -796,6 +810,176 @@ void composeCloseSavesDraft()
                  QStringLiteral("html"));
         m_app->closeCompose();
         QVERIFY(!m_app->composeVisible());
+    }
+
+    void deleteConfirmBindsOriginalMail()
+    {
+        m_app->selectMail(QStringLiteral("m-1001"));
+        m_app->trashSelected();
+        m_app->selectMail(QStringLiteral("m-1001"));
+        QCOMPARE(m_store->mail(QStringLiteral("m-1001")).value(QStringLiteral("folder")).toString(),
+                 QStringLiteral("trash"));
+        m_app->trashSelected(); // 打开永久删除确认
+        QVERIFY(m_app->confirmVisible());
+        // 弹窗期间选择被改到另一封邮件（模拟 Agent 操作）。
+        m_app->selectMail(QStringLiteral("m-1002"));
+        m_app->acceptConfirm();
+        QVERIFY(!m_store->contains(QStringLiteral("m-1001")));
+        QVERIFY(m_store->contains(QStringLiteral("m-1002")));
+    }
+
+    void deletedRemoteUidKeepsTombstone()
+    {
+        Mail mail;
+        mail.id = QStringLiteral("m-tomb");
+        mail.accountId = m_store->currentAccountId();
+        mail.fromName = QStringLiteral("Alice");
+        mail.fromEmail = QStringLiteral("alice@example.com");
+        mail.to = {m_store->currentAccountEmail()};
+        mail.subject = QStringLiteral("会被删除的服务器邮件");
+        mail.body = QStringLiteral("body");
+        mail.date = QDateTime::currentDateTime();
+        mail.remoteUid = QStringLiteral("77");
+        mail.remoteFolder = QStringLiteral("INBOX");
+        QVERIFY(m_store->upsertRemoteMail(mail));
+        QVERIFY(m_store->knownRemoteUids(mail.accountId, QStringLiteral("INBOX"))
+                    .contains(QStringLiteral("77")));
+
+        QVERIFY(m_store->deleteForever({QStringLiteral("m-tomb")}));
+        QVERIFY(!m_store->contains(QStringLiteral("m-tomb")));
+        // 服务器上还留着这封邮件；同步时必须跳过它，不能重新下载。
+        QVERIFY(m_store->knownRemoteUids(mail.accountId, QStringLiteral("INBOX"))
+                    .contains(QStringLiteral("77")));
+
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        QVERIFY(m_store->contains(QStringLiteral("m-tomb")));
+        QVERIFY(m_store->knownRemoteUids(mail.accountId, QStringLiteral("INBOX"))
+                    .contains(QStringLiteral("77")));
+    }
+
+    void retryFailedSendsIsAccountScoped()
+    {
+        const QString accountA = m_store->currentAccountId();
+        const QString accountB = m_store->createAccount(QStringLiteral("B 邮箱"),
+                                                         QStringLiteral("b@example.com"), QString());
+        QVERIFY(!accountB.isEmpty());
+
+        QVERIFY(m_store->setCurrentAccount(accountB));
+        const QString mailB = m_store->send({QStringLiteral("x@example.com")},
+                                             QStringLiteral("B 的失败邮件"), QStringLiteral("b"));
+        QVERIFY(!mailB.isEmpty());
+        m_store->setSmtpResult(mailB, QStringLiteral("failed"), QStringLiteral("B fail"));
+
+        QVERIFY(m_store->setCurrentAccount(accountA));
+        const QString mailA = m_store->send({QStringLiteral("x@example.com")},
+                                             QStringLiteral("A 的失败邮件"), QStringLiteral("a"));
+        QVERIFY(!mailA.isEmpty());
+        m_store->setSmtpResult(mailA, QStringLiteral("failed"), QStringLiteral("A fail"));
+
+        QCOMPARE(m_store->retryOutboxForAccount(accountA), 1);
+        QCOMPARE(m_store->mail(mailA).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("pending"));
+        QCOMPARE(m_store->mail(mailB).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("failed"));
+    }
+
+    void remoteRawMimeExportAndForward()
+    {
+        const QByteArray raw =
+            "From: Alice <alice@example.com>\r\n"
+            "To: me@example.com\r\n"
+            "Subject: raw mime\r\n"
+            "Message-ID: <orig-99@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"RB1\"\r\n\r\n"
+            "--RB1\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "原始正文\r\n"
+            "--RB1\r\n"
+            "Content-Type: text/plain; name=\"note.txt\"\r\n"
+            "Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "aGVsbG8gYXR0YWNobWVudA==\r\n"
+            "--RB1--\r\n";
+        Mail parsed = MimeParser::parse(raw, m_store->currentAccountId(),
+                                        QStringLiteral("inbox"));
+        parsed.id = QStringLiteral("m-raw");
+        parsed.remoteUid = QStringLiteral("99");
+        parsed.remoteFolder = QStringLiteral("INBOX");
+        parsed.rawMime = raw;
+        QVERIFY(m_store->upsertRemoteMail(parsed));
+        QCOMPARE(m_store->rawMime(QStringLiteral("m-raw")), raw);
+
+        const QString emlPath = m_dir.path() + QStringLiteral("/raw.eml");
+        QString error;
+        QVERIFY2(m_store->exportEml(QStringLiteral("m-raw"), emlPath, &error), qPrintable(error));
+        QFile eml(emlPath);
+        QVERIFY(eml.open(QIODevice::ReadOnly));
+        const QByteArray exported = eml.readAll();
+        QVERIFY(exported.contains("orig-99@example.com"));
+        QVERIFY(exported.contains("aGVsbG8gYXR0YWNobWVudA=="));
+
+        const QString fwdId = m_store->forward(QStringLiteral("m-raw"),
+                                               {QStringLiteral("bob@example.com")},
+                                               QStringLiteral("FYI"));
+        QVERIFY2(!fwdId.isEmpty(), qPrintable(error));
+        const QVariantList attachments =
+            m_store->mail(fwdId).value(QStringLiteral("attachments")).toList();
+        QCOMPARE(attachments.size(), 1);
+        const QString localPath = attachments.first().toMap()
+                                      .value(QStringLiteral("path")).toString();
+        QVERIFY2(!localPath.isEmpty(), "转发附件必须从原始 MIME 取到内容");
+        QFile content(localPath);
+        QVERIFY(content.open(QIODevice::ReadOnly));
+        QCOMPARE(content.readAll(), QByteArray("hello attachment"));
+    }
+
+    void composeFormatKeepsTypedContent()
+    {
+        m_app->openComposeWith(QStringLiteral("orig@example.com"), QStringLiteral("原主题"),
+                               QStringLiteral("原正文"));
+        const int revision = m_app->composeRevision();
+        m_app->updateComposeField(QStringLiteral("to"), QStringLiteral("typed@example.com"));
+        m_app->updateComposeField(QStringLiteral("cc"), QStringLiteral("cc@example.com"));
+        m_app->updateComposeField(QStringLiteral("subject"), QStringLiteral("打字后的主题"));
+        m_app->updateComposeField(QStringLiteral("body"), QStringLiteral("打字后的正文"));
+
+        m_app->setComposeFormat(QStringLiteral("html"));
+        // 切格式不能递增 revision，否则 QML 会从旧快照重载输入框。
+        QCOMPARE(m_app->composeRevision(), revision);
+        QCOMPARE(m_app->composeData().value(QStringLiteral("to")).toString(),
+                 QStringLiteral("typed@example.com"));
+        QCOMPARE(m_app->composeData().value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("打字后的主题"));
+        QVERIFY(m_app->sendCompose(QStringLiteral("typed@example.com"),
+                                   QStringLiteral("cc@example.com"),
+                                   QStringLiteral("打字后的主题"), QStringLiteral("打字后的正文")));
+        const QString sentId = m_store->list(QStringLiteral("sent"), false, QString(), 20, 0)
+                                   .first().toMap().value(QStringLiteral("id")).toString();
+        const QVariantMap sent = m_store->mail(sentId);
+        QCOMPARE(sent.value(QStringLiteral("subject")).toString(), QStringLiteral("打字后的主题"));
+        QCOMPARE(sent.value(QStringLiteral("body")).toString(), QStringLiteral("打字后的正文"));
+        QVERIFY(!sent.value(QStringLiteral("bodyHtml")).toString().isEmpty());
+    }
+
+    void composeReplyKeepsThread()
+    {
+        const QString originalId = addListMail();
+        const QVariantMap original = m_store->mail(originalId);
+        m_app->openCompose(QStringLiteral("reply"), originalId);
+        m_app->updateComposeField(QStringLiteral("body"), QStringLiteral("我的回复正文"));
+        QVERIFY(m_app->sendOpenCompose(QStringLiteral("ui")));
+        const QString sentId = m_store->list(QStringLiteral("sent"), false, QString(), 20, 0)
+                                   .first().toMap().value(QStringLiteral("id")).toString();
+        const QVariantMap sent = m_store->mail(sentId);
+        QCOMPARE(sent.value(QStringLiteral("threadId")).toString(),
+                 original.value(QStringLiteral("threadId")).toString());
+        QCOMPARE(sent.value(QStringLiteral("inReplyTo")).toString(),
+                 QStringLiteral("list-1@example.com"));
+        QVERIFY(sent.value(QStringLiteral("references")).toList().contains(
+            QStringLiteral("list-1@example.com")));
+        QCOMPARE(sent.value(QStringLiteral("body")).toString(), QStringLiteral("我的回复正文"));
     }
 
     void draftSend()
@@ -1060,10 +1244,17 @@ void composeCloseSavesDraft()
                  QStringLiteral("草稿二"));
         QCOMPARE(m_store->list(QStringLiteral("drafts"), false, QString(), 100, 0).size(), before + 1);
 
+        const QString attachmentPath = m_dir.path() + QStringLiteral("/draft.txt");
+        {
+            QFile file(attachmentPath);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("hello");
+        }
         Attachment a;
         a.name = QStringLiteral("draft.txt");
         a.mime = QStringLiteral("text/plain");
         a.size = 5;
+        a.localPath = attachmentPath;
         QString error;
         const QString sentId = m_store->sendDraft(draftId, {QStringLiteral("a@b.com")},
                                                   QStringLiteral("草稿二"), QStringLiteral("正文二"),
@@ -1743,15 +1934,19 @@ void composeCloseSavesDraft()
     {
         int code = 0;
         QString message;
+        const QString agentAttachmentPath = m_dir.path() + QStringLiteral("/a.txt");
+        {
+            QFile file(agentAttachmentPath);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("agent");
+        }
         const QJsonObject sent = m_agent->dispatch(
             QStringLiteral("mail.send"),
             QJsonObject{{QStringLiteral("to"), QJsonArray{QStringLiteral("x@example.com")}},
                         {QStringLiteral("subject"), QStringLiteral("Agent 附件")},
                         {QStringLiteral("body"), QStringLiteral("见附件")},
                         {QStringLiteral("attachments"),
-                         QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("a.txt")},
-                                                {QStringLiteral("mime"), QStringLiteral("text/plain")},
-                                                {QStringLiteral("size"), 5}}}}},
+                         QJsonArray{agentAttachmentPath}}},
             &code, &message);
         QCOMPARE(code, 0);
         const QString sentId = sent.value(QStringLiteral("id")).toString();

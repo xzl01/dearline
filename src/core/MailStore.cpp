@@ -1,7 +1,9 @@
 #include "core/MailStore.h"
+#include "core/MimeParser.h"
 #include "core/SeedData.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -9,6 +11,7 @@
 #include <QJsonDocument>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStandardPaths>
 #include <QUuid>
 #include <algorithm>
 
@@ -169,6 +172,7 @@ bool MailStore::open(const QString &dataDir, QString *error)
     schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort INTEGER DEFAULT 0)"));
     schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, data TEXT NOT NULL)"));
     schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL)"));
+    schema.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS raw_mime (mail_id TEXT PRIMARY KEY, data BLOB NOT NULL)"));
 
     loadLabels();
     loadAccounts();
@@ -625,6 +629,7 @@ bool MailStore::setCurrentAccount(const QString &id)
 QVariantMap MailStore::taskMap(const Task &t) const
 {
     QVariantMap map = t.toJson().toVariantMap();
+    map.insert(QStringLiteral("updatedMs"), t.updated.toMSecsSinceEpoch());
     map.insert(QStringLiteral("dueLabel"), t.dueLabel());
     map.insert(QStringLiteral("priorityLabel"), t.priorityLabel());
     map.insert(QStringLiteral("overdue"), t.isOverdue());
@@ -970,6 +975,27 @@ int MailStore::failedOutboxCount(const QString &accountId) const
     return count;
 }
 
+int MailStore::retryOutboxForAccount(const QString &accountId)
+{
+    const QString target = accountId.isEmpty() ? m_currentAccountId : accountId;
+    int requeued = 0;
+    for (Mail &m : m_mails) {
+        if (m.accountId != target || m.smtpStatus != QStringLiteral("failed"))
+            continue;
+        m.smtpStatus = QStringLiteral("pending");
+        m.smtpError.clear();
+        saveMail(m);
+        emit mailUpdated(m.id);
+        ++requeued;
+    }
+    if (requeued == 0)
+        return 0;
+    rebuild();
+    notifyCounts();
+    emit outboxQueued();
+    return requeued;
+}
+
 int MailStore::retryOutbox(const QString &id)
 {
     int requeued = 0;
@@ -1067,9 +1093,22 @@ bool MailStore::markTaskSynced(const QString &id, const QString &etag, const QSt
     t->etag = etag;
     t->href = href;
     t->dirty = false;
-    saveTask(*t);
+    if (!saveTask(*t))
+        return false;
     emit tasksChanged();
     return true;
+}
+
+bool MailStore::markTaskSyncedIfVersion(const QString &id, qint64 expectedUpdatedMs,
+                                        const QString &etag, const QString &href)
+{
+    Task *t = findTask(id);
+    if (!t)
+        return false;
+    // 用毫秒时间戳比较：ISO 字符串只到秒，同一秒内的新编辑会漏判。
+    if (expectedUpdatedMs > 0 && t->updated.toMSecsSinceEpoch() != expectedUpdatedMs)
+        return false; // 上传期间又被编辑过：保留 dirty，下一轮再传新版本
+    return markTaskSynced(id, etag, href);
 }
 
 void MailStore::checkReminders(const QDateTime &now)
@@ -1086,26 +1125,45 @@ void MailStore::checkReminders(const QDateTime &now)
     }
 }
 
-void MailStore::saveMail(const Mail &mail)
+bool MailStore::saveMail(const Mail &mail)
 {
-    if (!m_db.isOpen())
-        return;
+    if (!m_db.isOpen()) {
+        qWarning() << "保存邮件失败：数据库未打开" << mail.id;
+        return false;
+    }
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral("INSERT OR REPLACE INTO mails (id, data) VALUES (?, ?)"));
     query.addBindValue(mail.id);
     query.addBindValue(QString::fromUtf8(QJsonDocument(mail.toJson()).toJson(QJsonDocument::Compact)));
-    query.exec();
+    if (!query.exec()) {
+        qWarning().noquote() << "保存邮件失败:" << mail.id << query.lastError().text();
+        return false;
+    }
+    if (!mail.rawMime.isEmpty()) {
+        QSqlQuery raw(m_db);
+        raw.prepare(QStringLiteral("INSERT OR REPLACE INTO raw_mime (mail_id, data) VALUES (?, ?)"));
+        raw.addBindValue(mail.id);
+        raw.addBindValue(mail.rawMime);
+        raw.exec();
+    }
+    return true;
 }
 
-void MailStore::saveTask(const Task &task)
+bool MailStore::saveTask(const Task &task)
 {
-    if (!m_db.isOpen())
-        return;
+    if (!m_db.isOpen()) {
+        qWarning() << "保存待办失败：数据库未打开" << task.id;
+        return false;
+    }
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral("INSERT OR REPLACE INTO tasks (id, data) VALUES (?, ?)"));
     query.addBindValue(task.id);
     query.addBindValue(QString::fromUtf8(QJsonDocument(task.toJson()).toJson(QJsonDocument::Compact)));
-    query.exec();
+    if (!query.exec()) {
+        qWarning().noquote() << "保存待办失败:" << task.id << query.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 void MailStore::removeTaskRow(const QString &id)
@@ -1120,6 +1178,10 @@ void MailStore::removeTaskRow(const QString &id)
 
 void MailStore::removeMailRow(const QString &id)
 {
+    QSqlQuery raw(m_db);
+    raw.prepare(QStringLiteral("DELETE FROM raw_mime WHERE mail_id = ?"));
+    raw.addBindValue(id);
+    raw.exec();
     if (!m_db.isOpen())
         return;
     QSqlQuery query(m_db);
@@ -1552,7 +1614,89 @@ QSet<QString> MailStore::knownRemoteUids(const QString &accountId, const QString
         if (m.accountId == accountId && m.remoteFolder == folder && !m.remoteUid.isEmpty())
             uids.insert(m.remoteUid);
     }
+    // 已永久删除的服务器 UID 保留墓碑：服务器还在（未同步删除），
+    // 不记住的话下次同步会把它当新邮件重新下载。
+    for (const QString &uid : deletedRemoteUidsFor(accountId, folder))
+        uids.insert(uid);
     return uids;
+}
+
+QStringList MailStore::deletedRemoteUidsFor(const QString &accountId, const QString &folder) const
+{
+    const QString key = QStringLiteral("deleteduids:") + accountId + QLatin1Char(':') + folder;
+    const QString raw = meta(key);
+    QStringList out;
+    if (raw.isEmpty())
+        return out;
+    const QJsonArray array = QJsonDocument::fromJson(raw.toUtf8()).array();
+    for (const QJsonValue &value : array)
+        out << value.toString();
+    return out;
+}
+
+void MailStore::addDeletedRemoteUid(const QString &accountId, const QString &folder,
+                                    const QString &uid)
+{
+    if (uid.isEmpty())
+        return;
+    QStringList uids = deletedRemoteUidsFor(accountId, folder);
+    if (uids.contains(uid))
+        return;
+    uids << uid;
+    const QString key = QStringLiteral("deleteduids:") + accountId + QLatin1Char(':') + folder;
+    setMeta(key, QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(uids))
+                                      .toJson(QJsonDocument::Compact)));
+}
+
+void MailStore::removeDeletedRemoteUid(const QString &accountId, const QString &folder,
+                                       const QString &uid)
+{
+    QStringList uids = deletedRemoteUidsFor(accountId, folder);
+    if (!uids.removeOne(uid))
+        return;
+    const QString key = QStringLiteral("deleteduids:") + accountId + QLatin1Char(':') + folder;
+    setMeta(key, QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(uids))
+                                      .toJson(QJsonDocument::Compact)));
+}
+
+void MailStore::clearDeletedRemoteUids(const QString &accountId, const QString &folder)
+{
+    const QString key = QStringLiteral("deleteduids:") + accountId + QLatin1Char(':') + folder;
+    setMeta(key, QString());
+}
+
+int MailStore::remoteUidValidity(const QString &accountId, const QString &folder) const
+{
+    return meta(QStringLiteral("uidvalidity:") + accountId + QLatin1Char(':') + folder).toInt();
+}
+
+void MailStore::setRemoteUidValidity(const QString &accountId, const QString &folder, int validity)
+{
+    if (validity <= 0)
+        return;
+    setMeta(QStringLiteral("uidvalidity:") + accountId + QLatin1Char(':') + folder,
+            QString::number(validity));
+}
+
+int MailStore::invalidateRemoteMappings(const QString &accountId, const QString &folder)
+{
+    int changed = 0;
+    for (Mail &m : m_mails) {
+        if (m.accountId != accountId || m.remoteFolder != folder)
+            continue;
+        if (m.remoteUid.isEmpty())
+            continue;
+        m.remoteUid.clear();
+        m.remoteFolder.clear();
+        saveMail(m);
+        ++changed;
+    }
+    clearDeletedRemoteUids(accountId, folder);
+    if (changed > 0) {
+        rebuild();
+        notifyCounts();
+    }
+    return changed;
 }
 
 namespace {
@@ -1588,6 +1732,7 @@ void mergeRemote(Mail &existing, const Mail &incoming, bool *changed)
         || existing.unread != incoming.unread
         || existing.starred != incoming.starred
         || existing.attachments.size() != incoming.attachments.size()
+        || (existing.rawMime.isEmpty() && !incoming.rawMime.isEmpty())
         || !created.isValid();
     if (!differs)
         return;
@@ -1624,6 +1769,7 @@ int MailStore::upsertRemoteMails(const QList<Mail> &mails, QString *error)
 
     QList<int> touched;
     QList<Mail> inserted;
+    QHash<int, Mail> originals; // 写入失败时回滚内存，避免界面显示未落库的邮件
     bool changed = false;
 
     if (mails.size() == 1) {
@@ -1645,9 +1791,12 @@ int MailStore::upsertRemoteMails(const QList<Mail> &mails, QString *error)
             }
         }
         if (index >= 0) {
+            originals.insert(index, m_mails[index]);
             mergeRemote(m_mails[index], incoming, &changed);
-            if (!changed)
+            if (!changed) {
+                originals.remove(index);
                 return 0;
+            }
             touched << index;
         } else {
             Mail m = incoming;
@@ -1680,9 +1829,12 @@ int MailStore::upsertRemoteMails(const QList<Mail> &mails, QString *error)
                 index = byMessageId.value(messageKey(incoming), -1);
             if (index >= 0) {
                 bool rowChanged = false;
+                const Mail before = m_mails[index];
                 mergeRemote(m_mails[index], incoming, &rowChanged);
-                if (rowChanged)
+                if (rowChanged) {
+                    originals.insert(index, before);
                     touched << index;
+                }
             } else {
                 Mail m = incoming;
                 if (m.id.isEmpty())
@@ -1702,24 +1854,38 @@ int MailStore::upsertRemoteMails(const QList<Mail> &mails, QString *error)
     if (!changed)
         return 0;
 
-    if (touched.size() + inserted.size() > 1 && m_db.isOpen()) {
-        if (m_db.transaction()) {
-            for (const int index : touched)
-                saveMail(m_mails.at(index));
-            for (const Mail &mail : inserted)
-                saveMail(mail);
-            m_db.commit();
-        } else {
-            for (const int index : touched)
-                saveMail(m_mails.at(index));
-            for (const Mail &mail : inserted)
-                saveMail(mail);
-        }
+    bool saveOk = true;
+    if (touched.size() + inserted.size() > 1 && m_db.isOpen() && m_db.transaction()) {
+        for (const int index : touched)
+            saveOk = saveMail(m_mails.at(index)) && saveOk;
+        for (const Mail &mail : inserted)
+            saveOk = saveMail(mail) && saveOk;
+        if (saveOk)
+            saveOk = m_db.commit();
+        else
+            m_db.rollback();
     } else {
         for (const int index : touched)
-            saveMail(m_mails.at(index));
+            saveOk = saveMail(m_mails.at(index)) && saveOk;
         for (const Mail &mail : inserted)
-            saveMail(mail);
+            saveOk = saveMail(mail) && saveOk;
+    }
+    if (!saveOk) {
+        // 恢复内存里的旧状态，并把返回错误交给调用方（MailSyncService 会显示失败）。
+        for (auto it = originals.constBegin(); it != originals.constEnd(); ++it)
+            m_mails[it.key()] = it.value();
+        QStringList insertedIds;
+        for (const Mail &mail : inserted)
+            insertedIds << mail.id;
+        for (int i = m_mails.size() - 1; i >= 0; --i) {
+            if (insertedIds.contains(m_mails.at(i).id))
+                m_mails.removeAt(i);
+        }
+        rebuild();
+        notifyCounts();
+        if (error)
+            *error = QStringLiteral("邮件写入本地数据库失败");
+        return -1;
     }
 
     for (const int index : touched)
@@ -1784,9 +1950,42 @@ bool MailStore::undoLast(const QString &actor, QString *summary)
         removeMailRow(id);
     }
     for (const Mail &m : record.before) {
-        upsertInMemory(m);
-        saveMail(m);
-        emit mailUpdated(m.id);
+        // 撤销只恢复这次操作实际改过的字段；整封旧快照覆盖会把后台投递状态
+        // （smtpStatus/Message-ID/IMAP UID 等）一起回滚，可能导致重复发送。
+        Mail restored = m;
+        if (const Mail *current = findMail(m.id)) {
+            const QString action = record.action;
+            if (action == QStringLiteral("archive") || action == QStringLiteral("trash")
+                || action == QStringLiteral("move")) {
+                restored = *current;
+                restored.folder = m.folder;
+            } else if (action == QStringLiteral("star")) {
+                restored = *current;
+                restored.starred = m.starred;
+            } else if (action == QStringLiteral("mark_read")) {
+                restored = *current;
+                restored.unread = m.unread;
+            } else if (action == QStringLiteral("label")) {
+                restored = *current;
+                restored.labels = m.labels;
+            } else if (action == QStringLiteral("reply")) {
+                restored = *current;
+                restored.unread = m.unread;
+            } else {
+                // draft 等整封编辑操作：正文恢复旧值，但投递/远端身份字段保留当前值。
+                restored.smtpStatus = current->smtpStatus;
+                restored.smtpError = current->smtpError;
+                restored.messageId = current->messageId;
+                restored.remoteUid = current->remoteUid;
+                restored.remoteFolder = current->remoteFolder;
+                restored.threadId = current->threadId;
+            }
+        }
+        if (record.action == QStringLiteral("delete") && !restored.remoteUid.isEmpty())
+            removeDeletedRemoteUid(restored.accountId, restored.remoteFolder, restored.remoteUid);
+        upsertInMemory(restored);
+        saveMail(restored);
+        emit mailUpdated(restored.id);
     }
     bool tasksTouched = false;
     for (const QString &id : record.tasksCreated) {
@@ -2073,11 +2272,12 @@ bool MailStore::deleteLabel(const QString &id, const QString &actor)
     return true;
 }
 
-int MailStore::emptyTrash(const QString &actor)
+int MailStore::emptyTrash(const QString &actor, const QString &accountId)
 {
+    const QString targetAccount = accountId.isEmpty() ? m_currentAccountId : accountId;
     QStringList ids;
     for (const Mail &m : std::as_const(m_mails)) {
-        if (m.accountId == m_currentAccountId && m.folder == QStringLiteral("trash"))
+        if (m.accountId == targetAccount && m.folder == QStringLiteral("trash"))
             ids << m.id;
     }
     if (ids.isEmpty())
@@ -2098,6 +2298,9 @@ bool MailStore::deleteForever(const QStringList &ids, const QString &actor)
     if (before.isEmpty())
         return false;
     for (const Mail &m : before) {
+        // 服务器副本未删除时，记住 UID，避免下一次同步又把它下载回来。
+        if (!m.remoteUid.isEmpty())
+            addDeletedRemoteUid(m.accountId, m.remoteFolder, m.remoteUid);
         for (int i = m_mails.size() - 1; i >= 0; --i) {
             if (m_mails.at(i).id == m.id) {
                 m_mails.removeAt(i);
@@ -2150,6 +2353,50 @@ QString MailStore::source(const QString &id) const
     return m ? buildSource(*m) : QString();
 }
 
+QList<Attachment> MailStore::materializeAttachments(const QString &mailId) const
+{
+    const Mail *mail = findMail(mailId);
+    if (!mail)
+        return {};
+    QList<Attachment> out = mail->attachments;
+    const QByteArray raw = rawMime(mailId);
+    if (raw.isEmpty())
+        return out;
+    const QString baseDir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                                .filePath(QStringLiteral("dearline-attachments/%1")
+                                              .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    for (Attachment &attachment : out) {
+        QByteArray data;
+        if (!MimeParser::extractAttachment(raw, attachment.name, &data))
+            continue;
+        if (!QDir().mkpath(baseDir))
+            continue;
+        QString safeName = attachment.name;
+        safeName.replace(QLatin1Char('/'), QLatin1Char('_'));
+        safeName.replace(QLatin1Char('\\'), QLatin1Char('_'));
+        const QString target = QDir(baseDir).filePath(safeName);
+        QFile file(target);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            file.write(data);
+            file.close();
+            attachment.localPath = target;
+        }
+    }
+    return out;
+}
+
+QByteArray MailStore::rawMime(const QString &id) const
+{
+    if (!m_db.isOpen())
+        return {};
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT data FROM raw_mime WHERE mail_id = ?"));
+    query.addBindValue(id);
+    if (!query.exec() || !query.next())
+        return {};
+    return query.value(0).toByteArray();
+}
+
 bool MailStore::exportEml(const QString &id, const QString &path, QString *error) const
 {
     const Mail *m = findMail(id);
@@ -2158,27 +2405,35 @@ bool MailStore::exportEml(const QString &id, const QString &path, QString *error
             *error = QStringLiteral("找不到邮件: %1").arg(id);
         return false;
     }
+    QByteArray payload = rawMime(id);
+    if (payload.isEmpty()) {
+        const QVariantMap sender = account(m->accountId);
+        payload = MimeParser::build(*m, sender.value(QStringLiteral("name")).toString(),
+                                    sender.value(QStringLiteral("email")).toString());
+    }
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         if (error)
             *error = QStringLiteral("无法写入: %1").arg(path);
         return false;
     }
-    file.write(buildSource(*m).toUtf8());
+    file.write(payload);
     file.close();
     return true;
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
                         const QString &actor, QString *error, const QString &htmlBody,
-                        const QStringList &cc)
+                        const QStringList &cc, const QString &inReplyTo,
+                        const QStringList &references, const QString &threadId)
 {
-    return send(to, subject, body, {}, actor, error, htmlBody, cc);
+    return send(to, subject, body, {}, actor, error, htmlBody, cc, inReplyTo, references, threadId);
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
                         const QList<Attachment> &attachments, const QString &actor, QString *error,
-                        const QString &htmlBody, const QStringList &cc)
+                        const QString &htmlBody, const QStringList &cc, const QString &inReplyTo,
+                        const QStringList &references, const QString &threadId)
 {
     QStringList recipients;
     for (const QString &r : to) {
@@ -2196,11 +2451,23 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
             *error = QStringLiteral("请先添加邮箱账户");
         return {};
     }
+    for (const Attachment &attachment : cleanAttachments(attachments)) {
+        const QFileInfo info(attachment.localPath);
+        if (attachment.localPath.isEmpty() || !info.exists() || !info.isFile()
+            || !info.isReadable()) {
+            if (error)
+                *error = QStringLiteral("附件「%1」未下载或无法读取，邮件未发送")
+                             .arg(attachment.name);
+            return {};
+        }
+    }
 
     Mail m;
     m.id = newId(QStringLiteral("m"));
     m.accountId = m_currentAccountId;
-    m.threadId = m.id;
+    m.threadId = threadId.isEmpty() ? m.id : threadId;
+    m.inReplyTo = inReplyTo;
+    m.references = references;
     m.fromName = QStringLiteral("我");
     const QVariantMap senderAccount = account(m_currentAccountId);
     m.fromEmail = senderAccount.value(QStringLiteral("email")).toString();
@@ -2220,8 +2487,13 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     }
     m.smtpStatus = accountUsesSmtp(m.accountId) ? QStringLiteral("pending") : QStringLiteral("local");
 
+    // 先落库，失败就不要把“已发送”留在内存里误导界面。
+    if (!saveMail(m)) {
+        if (error)
+            *error = QStringLiteral("保存邮件失败：数据库写入失败");
+        return {};
+    }
     upsertInMemory(m);
-    saveMail(m);
     if (m.smtpStatus == QStringLiteral("pending"))
         emit outboxQueued();
     UndoRecord rec;
@@ -2240,7 +2512,8 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
 QString MailStore::sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
                              const QString &actor, QString *error, const QString &htmlBody,
-                             const QStringList &cc)
+                             const QStringList &cc, const QString &inReplyTo,
+                             const QStringList &references, const QString &threadId)
 {
     Mail *draft = findMail(draftId);
     if (!draft) {
@@ -2259,6 +2532,16 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
             *error = QStringLiteral("收件人不能为空");
         return {};
     }
+    for (const Attachment &attachment : cleanAttachments(attachments)) {
+        const QFileInfo info(attachment.localPath);
+        if (attachment.localPath.isEmpty() || !info.exists() || !info.isFile()
+            || !info.isReadable()) {
+            if (error)
+                *error = QStringLiteral("附件「%1」未下载或无法读取，邮件未发送")
+                             .arg(attachment.name);
+            return {};
+        }
+    }
 
     const Mail before = *draft;
     draft->to = recipients;
@@ -2266,6 +2549,12 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
     draft->body = body;
     draft->bodyHtml = htmlBody;
     draft->date = QDateTime::currentDateTime();
+    if (!threadId.isEmpty())
+        draft->threadId = threadId;
+    if (!inReplyTo.isEmpty())
+        draft->inReplyTo = inReplyTo;
+    if (!references.isEmpty())
+        draft->references = references;
     draft->folder = QStringLiteral("sent");
     draft->attachments = cleanAttachments(attachments);
     draft->cc.clear();
@@ -2275,7 +2564,12 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
     }
     draft->smtpStatus = accountUsesSmtp(draft->accountId) ? QStringLiteral("pending")
                                                           : QStringLiteral("local");
-    saveMail(*draft);
+    if (!saveMail(*draft)) {
+        *draft = before;
+        if (error)
+            *error = QStringLiteral("保存邮件失败：数据库写入失败");
+        return {};
+    }
     if (draft->smtpStatus == QStringLiteral("pending"))
         emit outboxQueued();
 
@@ -2438,7 +2732,7 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
     fwd.date = QDateTime::currentDateTime();
     fwd.folder = QStringLiteral("sent");
     fwd.avatar = QStringLiteral("我");
-    fwd.attachments = original.attachments;
+    fwd.attachments = materializeAttachments(original.id);
     fwd.smtpStatus = accountUsesSmtp(fwd.accountId) ? QStringLiteral("pending") : QStringLiteral("local");
 
     upsertInMemory(fwd);
@@ -2460,14 +2754,18 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QString &actor, const QString &htmlBody,
-                             const QStringList &cc)
+                             const QStringList &cc, const QString &inReplyTo,
+                             const QStringList &references, const QString &threadId)
 {
-    return saveDraft(draftId, to, subject, body, {}, actor, htmlBody, cc);
+    return saveDraft(draftId, to, subject, body, {}, actor, htmlBody, cc, inReplyTo, references,
+                     threadId);
 }
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
-                             const QString &actor, const QString &htmlBody, const QStringList &cc)
+                             const QString &actor, const QString &htmlBody, const QStringList &cc,
+                             const QString &inReplyTo, const QStringList &references,
+                             const QString &threadId)
 {
     Mail *existing = draftId.isEmpty() ? nullptr : findMail(draftId);
     if (existing && existing->folder == QStringLiteral("drafts")) {
@@ -2477,13 +2775,22 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
         existing->body = body;
         existing->bodyHtml = htmlBody;
         existing->date = QDateTime::currentDateTime();
+        if (!threadId.isEmpty())
+            existing->threadId = threadId;
+        if (!inReplyTo.isEmpty())
+            existing->inReplyTo = inReplyTo;
+        if (!references.isEmpty())
+            existing->references = references;
         existing->attachments = cleanAttachments(attachments);
         existing->cc.clear();
         for (const QString &r : cc) {
             if (!r.trimmed().isEmpty())
                 existing->cc << r.trimmed();
         }
-        saveMail(*existing);
+        if (!saveMail(*existing)) {
+            *existing = before;
+            return {};
+        }
         UndoRecord rec;
         rec.label = QStringLiteral("保存草稿");
         rec.actor = actor;
@@ -2500,7 +2807,9 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
     Mail m;
     m.id = newId(QStringLiteral("m"));
     m.accountId = m_currentAccountId;
-    m.threadId = m.id;
+    m.threadId = threadId.isEmpty() ? m.id : threadId;
+    m.inReplyTo = inReplyTo;
+    m.references = references;
     m.fromName = QStringLiteral("我");
     m.fromEmail = account(m_currentAccountId).value(QStringLiteral("email")).toString();
     if (m.fromEmail.isEmpty())
@@ -2517,8 +2826,9 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
         if (!r.trimmed().isEmpty())
             m.cc << r.trimmed();
     }
+    if (!saveMail(m))
+        return {};
     upsertInMemory(m);
-    saveMail(m);
     UndoRecord rec;
     rec.label = QStringLiteral("保存草稿");
     rec.actor = actor;

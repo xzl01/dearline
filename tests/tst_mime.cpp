@@ -317,6 +317,34 @@ private slots:
         QVERIFY(mail.body.contains(QStringLiteral("Hello"))); // 纯文本回退仍然可用
     }
 
+    void htmlRenderingFixes()
+    {
+        const QByteArray raw =
+            "Subject: render fixes\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<html><body bgcolor=\"#1B1B1B\" text=\"#FFFFFF\">"
+            "<pre>int main() {\n  return 0;\n}</pre>"
+            "<p><code>inline_code()</code></p>"
+            "<p><mark>highlight</mark> <ins>inserted</ins></p>"
+            "<img src=\"https://tracker.example/x.png\" alt=\"架构图\">"
+            "</body></html>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        // 深色 body：保留背景并打标记，阅读器据此使用白色文字。
+        QVERIFY2(mail.bodyHtml.contains(QStringLiteral("data-dearline-dark=\"1\"")),
+                 qPrintable(mail.bodyHtml));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("bgcolor=\"#1b1b1b\"")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("text=\"#FFFFFF\"")));
+        // pre/code 显式等宽
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("font-family:Menlo")));
+        // 图片有 alt 占位
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("架构图")));
+        // mark/ins 的基础样式
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("background-color:#FFF3CD")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<u>")));
+    }
+
     void multipartAlternativeKeepsHtmlBody()
     {
         const QByteArray raw =

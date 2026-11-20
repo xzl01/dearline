@@ -5,6 +5,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
+# 交付下限以 Qt 6.12 官方 macOS 包为准（arm64 框架 minos 14.4）。
+# 不设置时 CMake 会跟随构建机 SDK（当前机器是 macOS 27），导致分发包在旧系统上直接拒启。
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.4" CACHE STRING "Minimum macOS version" FORCE)
+endif()
+
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Network Test)
 qt_standard_project_setup(REQUIRES 6.5)
 

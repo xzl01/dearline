@@ -424,17 +424,48 @@ Rectangle {
                 // HTML 邮件可以在「HTML 排版 / 纯文本」之间切换；纯文本邮件始终按纯文本显示。
                 readonly property bool showRich: app.mailRichText
                                                  && (root.mail.bodyHtml || "").length > 0
-                text: showRich ? root.mail.bodyHtml : (root.mail.body || "")
+
+                // 老数据/未经过清洗脚本的 HTML 里 pre/code 没有等宽字体，
+                // 渲染前补一层 span；新清洗的数据已经有标记，直接跳过。
+                function withMonoFont(html) {
+                    if (!html || html.indexOf("font-family:Menlo") >= 0)
+                        return html
+                    const mono = '<span style="font-family:Menlo,Consolas,monospace">'
+                    return html
+                        .replace(/<\s*pre\b[^>]*>/gi, "<pre>" + mono)
+                        .replace(/<\s*\/\s*pre\s*>/gi, "</span></pre>")
+                        .replace(/<\s*code\b[^>]*>/gi, "<code>" + mono)
+                        .replace(/<\s*\/\s*code\s*>/gi, "</span></code>")
+                }
+
+                // 深色背景邮件：MimeParser 会保留 body bgcolor 并打标记，
+                // 这里把默认文字色切成白色，避免“深底深字”。
+                readonly property bool darkHtml: showRich
+                    && /data-dearline-dark="1"/.test(root.mail.bodyHtml || "")
+
+                // 超长不可断行 token（URL / 代码）在 Wrap 模式下会被裁掉；
+                // 只对这类内容切到 WrapAnywhere，普通邮件保持按词换行。
+                readonly property bool hasLongToken: {
+                    const source = showRich ? (root.mail.bodyHtml || "") : (root.mail.body || "")
+                    if (source.length === 0)
+                        return false
+                    const stripped = showRich ? source.replace(/<[^>]*>/g, " ") : source
+                    return /[^\s]{80,}/.test(stripped)
+                           || /(^|\n)[ \t]*[^\n]{120,}/.test(source)
+                }
+
+                text: showRich ? withMonoFont(root.mail.bodyHtml) : (root.mail.body || "")
                 textFormat: showRich ? TextEdit.RichText : TextEdit.PlainText
                 readOnly: true
                 selectByMouse: true
                 selectionColor: root.theme.brand
                 selectedTextColor: "white"
-                color: "#14181F"
+                color: bodyText.darkHtml ? "#FFFFFF" : "#14181F"
                 font.family: app.mailMonospace ? root.theme.monoFontFamily : root.theme.fontFamily
                 font.pixelSize: app.mailMonospace ? 16 : 20
                 font.weight: app.mailMonospace ? Font.Normal : Font.Medium
-                wrapMode: app.mailNoWrap ? TextEdit.NoWrap : TextEdit.Wrap
+                wrapMode: app.mailNoWrap ? TextEdit.NoWrap
+                          : (bodyText.hasLongToken ? TextEdit.WrapAnywhere : TextEdit.Wrap)
                 height: contentHeight
                 width: showRich ? Math.min(parent.width, 900)
                                 : (app.mailNoWrap ? Math.max(parent.width, contentWidth)

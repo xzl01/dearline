@@ -100,6 +100,10 @@ public:
     bool upsertRemoteMail(const Mail &mail, QString *error = nullptr);
     int upsertRemoteMails(const QList<Mail> &mails, QString *error = nullptr);
     QSet<QString> knownRemoteUids(const QString &accountId, const QString &folder) const;
+    // 邮箱 UIDVALIDITY：变化时旧 UID 映射全部作废，并清掉该文件夹的删除墓碑。
+    int remoteUidValidity(const QString &accountId, const QString &folder) const;
+    void setRemoteUidValidity(const QString &accountId, const QString &folder, int validity);
+    int invalidateRemoteMappings(const QString &accountId, const QString &folder);
     QVariantList activities() const { return m_activities; }
 
     bool archive(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
@@ -110,7 +114,8 @@ public:
     bool hasLabel(const QString &id) const;
     bool setLabel(const QString &id, const QString &label, bool add, const QString &actor = QStringLiteral("ui"));
     bool deleteForever(const QStringList &ids, const QString &actor = QStringLiteral("ui"));
-    int emptyTrash(const QString &actor = QStringLiteral("ui"));
+    int emptyTrash(const QString &actor = QStringLiteral("ui"),
+                   const QString &accountId = QString());
 
     QString createLabel(const QString &name, const QString &actor = QStringLiteral("ui"));
     bool deleteLabel(const QString &id, const QString &actor = QStringLiteral("ui"));
@@ -132,27 +137,43 @@ public:
     int failedOutboxCount(const QString &accountId = QString()) const;
     // 把发送失败的邮件重新排进发件箱（id 为空表示全部），返回重新排队的数量。
     int retryOutbox(const QString &id = QString());
+    // 只重试指定账户的失败邮件（列表里的失败数量就是按当前账户统计的）。
+    int retryOutboxForAccount(const QString &accountId);
     bool setSmtpResult(const QString &id, const QString &status, const QString &error = QString());
     bool setMessageId(const QString &id, const QString &messageId);
 
     QVariantList syncTasks(const QString &accountId) const;
     bool applyRemoteTask(const Task &task, QString *error = nullptr);
     bool markTaskSynced(const QString &id, const QString &etag, const QString &href);
+    // 等值上传：只有任务仍停留在上传时的 updated 版本才清 dirty，
+    // 避免 PUT 期间的新编辑被旧响应标成已同步。
+    bool markTaskSyncedIfVersion(const QString &id, qint64 expectedUpdatedMs,
+                                 const QString &etag, const QString &href);
 
     QString source(const QString &id) const;
+    // 收到的原始 MIME（用于导出 EML、转发带附件时取原始内容）。
+    QByteArray rawMime(const QString &id) const;
+    // 转发时把原始 MIME 里的附件内容写入临时文件，返回带 localPath 的附件列表。
+    // 原始 MIME 缺失或抽取失败时保留元数据（localPath 为空，发送前会报错）。
+    QList<Attachment> materializeAttachments(const QString &mailId) const;
     bool exportEml(const QString &id, const QString &path, QString *error = nullptr) const;
 
     QString send(const QStringList &to, const QString &subject, const QString &body,
                  const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
-                 const QString &htmlBody = QString(), const QStringList &cc = {});
+                 const QString &htmlBody = QString(), const QStringList &cc = {},
+                 const QString &inReplyTo = {}, const QStringList &references = {},
+                 const QString &threadId = {});
     QString send(const QStringList &to, const QString &subject, const QString &body,
                  const QList<Attachment> &attachments, const QString &actor = QStringLiteral("ui"),
                  QString *error = nullptr, const QString &htmlBody = QString(),
-                 const QStringList &cc = {});
+                 const QStringList &cc = {}, const QString &inReplyTo = {},
+                 const QStringList &references = {}, const QString &threadId = {});
     QString sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QList<Attachment> &attachments,
                       const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
-                      const QString &htmlBody = QString(), const QStringList &cc = {});
+                      const QString &htmlBody = QString(), const QStringList &cc = {},
+                      const QString &inReplyTo = {}, const QStringList &references = {},
+                      const QString &threadId = {});
     QString reply(const QString &id, const QString &body, bool replyAll,
                   const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
                   bool toList = false);
@@ -160,11 +181,15 @@ public:
                     const QString &actor = QStringLiteral("ui"), QString *error = nullptr);
     QString saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QString &actor = QStringLiteral("ui"),
-                      const QString &htmlBody = QString(), const QStringList &cc = {});
+                      const QString &htmlBody = QString(), const QStringList &cc = {},
+                      const QString &inReplyTo = {}, const QStringList &references = {},
+                      const QString &threadId = {});
     QString saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QList<Attachment> &attachments,
                       const QString &actor = QStringLiteral("ui"),
-                      const QString &htmlBody = QString(), const QStringList &cc = {});
+                      const QString &htmlBody = QString(), const QStringList &cc = {},
+                      const QString &inReplyTo = {}, const QStringList &references = {},
+                      const QString &threadId = {});
 
     bool canUndo() const { return !m_undo.isEmpty(); }
     QString undoLabel() const;
@@ -204,9 +229,13 @@ private:
     void loadSettings();
     void loadAccounts();
     void loadTasks();
-    void saveMail(const Mail &mail);
+    bool saveMail(const Mail &mail);
+    QStringList deletedRemoteUidsFor(const QString &accountId, const QString &folder) const;
+    void addDeletedRemoteUid(const QString &accountId, const QString &folder, const QString &uid);
+    void removeDeletedRemoteUid(const QString &accountId, const QString &folder, const QString &uid);
+    void clearDeletedRemoteUids(const QString &accountId, const QString &folder);
     void saveAccount(const Account &account);
-    void saveTask(const Task &task);
+    bool saveTask(const Task &task);
     void removeTaskRow(const QString &id);
     void removeMailRow(const QString &id);
     bool upsertInMemory(const Mail &mail);

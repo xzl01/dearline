@@ -148,6 +148,9 @@ public slots:
     void openDraft(const QString &id);
     QString composeFormat() const;
     void setComposeFormat(const QString &format);
+    // 编辑器内容实时回写 composeData：Agent 发送/保存草稿、关闭自动存草稿
+    // 都必须看到用户此刻输入的内容，而不是打开窗口时的快照。
+    void updateComposeField(const QString &field, const QString &value);
     bool mailMonospace() const;
     void setMailMonospace(bool enabled);
     void toggleMailMonospace();
@@ -257,6 +260,8 @@ private:
     void handleActivity(const QVariantMap &entry);
     QStringList splitRecipients(const QString &text) const;
     QList<Attachment> composeAttachments() const;
+    void composeThreadingContext(QString *threadId, QString *inReplyTo,
+                                 QStringList *references) const;
 
     MailStore *m_store = nullptr;
     QVariantMap m_selected;
@@ -290,6 +295,8 @@ private:
     OutboxService *m_outbox = nullptr;
     bool m_testingMail = false;
     ConfirmKind m_confirm = ConfirmKind::None;
+    QString m_confirmMailId;      // 永久删除确认绑定的邮件（弹窗期间切换选择不影响它）
+    QString m_confirmAccountId;   // 清空回收站绑定打开弹窗时的账户
     QString m_confirmTitle;
     QString m_confirmMessage;
     QString m_confirmAction;

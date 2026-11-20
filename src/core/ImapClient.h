@@ -19,7 +19,11 @@ public:
     ImapClient();
 
     bool fetchInbox(const Account &account, QList<Mail> *mails, QString *error = nullptr,
-                    int maxMessages = 30, const QSet<QString> &skipUids = {});
+                    int maxMessages = 30, const QSet<QString> &skipUids = {},
+                    int expectedUidValidity = 0, int *serverUidValidity = nullptr,
+                    bool *uidValidityChanged = nullptr);
+    // SELECT 响应里的 UIDVALIDITY；服务器未提供时为 0。
+    int uidValidity() const { return m_uidValidity; }
     bool testConnection(const Account &account, QString *error = nullptr);
     // 按需下载单个附件：重新取整封邮件再按文件名抽取（实现简单、兼容性好）。
     bool fetchAttachment(const Account &account, int uid, const QString &name, QByteArray *data,
@@ -54,6 +58,7 @@ private:
     QSslSocket m_socket;
     int m_tag = 0;
     bool m_preauthenticated = false; // 服务器 greeting 是 * PREAUTH 时跳过 LOGIN
+    int m_uidValidity = 0;           // 当前已 SELECT 邮箱的 UIDVALIDITY
 };
 
 } // namespace Dearline

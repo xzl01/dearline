@@ -161,6 +161,24 @@ class ImapHandler(socketserver.StreamRequestHandler):
                 self.reply("* OK [UIDVALIDITY 1] UIDs valid\r\n")
                 self.reply("* OK [UIDNEXT 3] Predicted next UID\r\n")
                 self.reply(f"{tag} OK [READ-WRITE] SELECT completed\r\n")
+            elif cmd == "LIST":
+                self.reply('* LIST (\\HasNoChildren \\Sent) "/" "Sent"\r\n')
+                self.reply(f"{tag} OK LIST completed\r\n")
+            elif cmd == "APPEND":
+                # RFC 9051 同步 literal：先回 continuation，再收整封 MIME 正文。
+                literal = 0
+                if "{" in rest:
+                    try:
+                        literal = int(rest.rsplit("{", 1)[1].split("}", 1)[0])
+                    except ValueError:
+                        literal = 0
+                folder = rest.split(" ", 1)[0].strip('"')
+                self.reply("+ Ready for literal data\r\n")
+                payload = self.rfile.read(literal + 2) if literal > 0 else b""
+                if payload.endswith(b"\r\n"):
+                    payload = payload[:-2]
+                state.setdefault("appends", []).append((folder, payload))
+                self.reply(f"{tag} OK APPEND completed\r\n")
             elif cmd == "UID":
                 sub, _, args = rest.partition(" ")
                 sub = sub.upper()
@@ -533,10 +551,33 @@ def check_happy(agent, imap_state, smtp_state, account_id):
         ok("发件箱已清空")
     else:
         fail("发件箱", f"仍有 {pending} 封待发")
-    if any((" LIST" in cmd or " APPEND" in cmd) for cmd in imap_state["commands"]):
-        ok("已尝试把已发送副本追加到服务器 Sent")
+    def find_sent_copy():
+        for copy_folder, copy_raw in imap_state.get("appends", []):
+            try:
+                copy_subject = str(BytesParser(policy=policy.default)
+                                   .parsebytes(copy_raw)["Subject"] or "")
+            except Exception:  # noqa: BLE001
+                continue
+            if copy_subject == "E2E 发信测试":
+                return copy_folder, copy_raw
+        return None
+
+    appended = wait_until(find_sent_copy, 20)
+    if appended:
+        folder, raw_copy = appended
+        parsed_copy = BytesParser(policy=policy.default).parsebytes(raw_copy)
+        copied_subject = str(parsed_copy["Subject"] or "")
+        if copied_subject == "E2E 发信测试" and raw_copy:
+            ok("Sent 副本 APPEND 成功", f"{folder} / {len(raw_copy)} 字节")
+        else:
+            fail("Sent 副本内容", f"{folder} / subject={copied_subject!r} / {len(raw_copy)} 字节")
+        if any(" LIST" in cmd for cmd in imap_state["commands"]) and \
+           any(" APPEND" in cmd for cmd in imap_state["commands"]):
+            ok("APPEND 使用同步 literal 且服务器确认")
+        else:
+            fail("Sent APPEND", "没有看到 LIST/APPEND 命令")
     else:
-        fail("Sent APPEND", "没有看到 LIST/APPEND 命令")
+        fail("Sent APPEND", "服务器没有收到完整 APPEND 正文")
 
     # HTML 格式发送：multipart/alternative 同时带纯文本与 HTML 两份正文
     smtp_state["messages"].clear()

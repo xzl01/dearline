@@ -41,6 +41,7 @@ void MailSyncService::syncAccount(const QString &accountId)
     }
     const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder;
     const QSet<QString> known = m_store->knownRemoteUids(account.id, folder);
+    const int expectedUidValidity = m_store->remoteUidValidity(account.id, folder);
 
     m_busy = true;
     m_accountId = accountId;
@@ -56,16 +57,22 @@ void MailSyncService::syncAccount(const QString &accountId)
     limit = qBound(10, limit, 500);
 
     QPointer<MailSyncService> guard(this);
-    m_thread = QThread::create([guard, account, known, limit]() {
+    m_thread = QThread::create([guard, account, folder, known, limit, expectedUidValidity]() {
         QList<Mail> mails;
         QString error;
         ImapClient client;
-        const bool ok = client.fetchInbox(account, &mails, &error, limit, known);
+        int serverUidValidity = 0;
+        bool uidValidityChanged = false;
+        const bool ok = client.fetchInbox(account, &mails, &error, limit, known,
+                                          expectedUidValidity, &serverUidValidity,
+                                          &uidValidityChanged);
         if (!guard)
             return;
-        QMetaObject::invokeMethod(guard, [guard, account, ok, mails, error]() {
+        QMetaObject::invokeMethod(guard, [guard, account, folder, ok, mails, error,
+                                          serverUidValidity, uidValidityChanged]() {
             if (guard)
-                guard->applyResult(account, ok, mails, error);
+                guard->applyResult(account, folder, ok, mails, error, serverUidValidity,
+                                   uidValidityChanged);
         }, Qt::QueuedConnection);
     });
     connect(m_thread, &QThread::finished, this, [this]() {
@@ -75,8 +82,9 @@ void MailSyncService::syncAccount(const QString &accountId)
     m_thread->start();
 }
 
-void MailSyncService::applyResult(const Account &account, bool ok, const QList<Mail> &mails,
-                                  const QString &error)
+void MailSyncService::applyResult(const Account &account, const QString &folder, bool ok,
+                                  const QList<Mail> &mails, const QString &error,
+                                  int serverUidValidity, bool uidValidityChanged)
 {
     if (!ok) {
         const QString reason = error.isEmpty() ? QStringLiteral("IMAP 同步失败") : error;
@@ -87,6 +95,16 @@ void MailSyncService::applyResult(const Account &account, bool ok, const QList<M
         finish(account.id, false, reason, 0);
         return;
     }
+    if (uidValidityChanged) {
+        // 服务器重建邮箱并复用了 UID：旧本地映射全部失效，先清掉再重新入库。
+        const int invalidated = m_store->invalidateRemoteMappings(account.id, folder);
+        AppLog::line(QStringLiteral("sync"),
+                     QStringLiteral("UIDVALIDITY %1 → %2，作废 %3 封邮件的 UID 映射")
+                         .arg(m_store->remoteUidValidity(account.id, folder))
+                         .arg(serverUidValidity).arg(invalidated));
+    }
+    if (serverUidValidity > 0)
+        m_store->setRemoteUidValidity(account.id, folder, serverUidValidity);
     const int inserted = mails.isEmpty() ? 0 : m_store->upsertRemoteMails(mails);
     if (inserted < 0) {
         m_store->updateAccount(account.id,

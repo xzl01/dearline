@@ -25,7 +25,11 @@ public:
     bool withAttachment = false;
     bool preauth = false;
     QStringList appends;
+    QList<QByteArray> appendBodies;
     int hugeLiteralSize = 0;
+    int uidValidity = 7;
+    int selectCount = 0;
+    int uidValidityStep = 0; // 第二次 SELECT 报告 uidValidity + step（模拟邮箱重建）
     QStringList seenStoreCommands;
     bool sawPlainAuth = false;
     QSet<QByteArray> failingUids;
@@ -47,6 +51,23 @@ protected:
                 QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, this]() {
                     QByteArray buffer = socket->property("buf").toByteArray();
                     buffer += socket->readAll();
+                    // 同步 literal：APPEND 头之后、正文收满之前，不能按行解析。
+                    const int pendingSize = socket->property("appendSize").toInt();
+                    if (pendingSize > 0) {
+                        QByteArray pending = socket->property("appendRaw").toByteArray() + buffer;
+                        buffer.clear();
+                        if (pending.size() < pendingSize + 2) {
+                            socket->setProperty("appendRaw", pending);
+                            socket->setProperty("buf", buffer);
+                            return;
+                        }
+                        appendBodies << pending.left(pendingSize);
+                        buffer = pending.mid(pendingSize + 2);
+                        socket->setProperty("appendSize", 0);
+                        socket->setProperty("appendRaw", QByteArray());
+                        socket->write(socket->property("appendTag").toByteArray()
+                                      + " OK APPEND completed\r\n");
+                    }
                     int nl = buffer.indexOf('\n');
                     while (nl >= 0) {
                         QByteArray line = buffer.left(nl).trimmed();
@@ -71,7 +92,12 @@ protected:
                             else
                                 socket->write(tag + " OK AUTHENTICATE completed\r\n");
                         } else if (cmd.startsWith("SELECT")) {
-                            socket->write("* 2 EXISTS\r\n" + tag + " OK [READ-WRITE] SELECT completed\r\n");
+                            ++selectCount;
+                            const int reportedValidity =
+                                selectCount > 1 ? uidValidity + uidValidityStep : uidValidity;
+                            socket->write("* 2 EXISTS\r\n* OK [UIDVALIDITY " +
+                                          QByteArray::number(reportedValidity) + "] UIDs valid\r\n" +
+                                          tag + " OK [READ-WRITE] SELECT completed\r\n");
                         } else if (cmd.startsWith("UID STORE")) {
                             seenStoreCommands << QString::fromUtf8(cmd);
                             socket->write(tag + " OK STORE completed\r\n");
@@ -80,7 +106,16 @@ protected:
                                           + tag + " OK LIST completed\r\n");
                         } else if (cmd.startsWith("APPEND")) {
                             appends << QString::fromUtf8(cmd);
-                            socket->write(tag + " OK APPEND completed\r\n");
+                            // 取出 {N} literal 长度，回 continuation，等客户端发正文。
+                            const int brace = cmd.lastIndexOf('{');
+                            const int close = cmd.indexOf('}', brace);
+                            int literalSize = 0;
+                            if (brace >= 0 && close > brace)
+                                literalSize = cmd.mid(brace + 1, close - brace - 1).toInt();
+                            socket->setProperty("appendSize", literalSize);
+                            socket->setProperty("appendRaw", QByteArray());
+                            socket->setProperty("appendTag", tag);
+                            socket->write("+ Ready for literal data\r\n");
                         } else if (cmd.startsWith("UID SEARCH")) {
                             socket->write("* SEARCH 10 11\r\n" + tag + " OK SEARCH completed\r\n");
                         } else if (cmd.startsWith("UID FETCH")) {
@@ -224,6 +259,48 @@ private slots:
         QVERIFY(server.wait(3000));
     }
 
+    void uidValidityChangeInvalidatesKnownUids()
+    {
+        MockImapThread server;
+        server.uidValidity = 7;
+        server.uidValidityStep = 1; // 第二次连接时服务器重建邮箱，UID 复用
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.imapFolder = QStringLiteral("INBOX");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient first;
+        QString error;
+        QList<Mail> firstMails;
+        QVERIFY2(first.fetchInbox(account, &firstMails, &error), qPrintable(error));
+        QCOMPARE(first.uidValidity(), 7);
+        QCOMPARE(firstMails.size(), 2);
+
+        ImapClient second;
+        QList<Mail> secondMails;
+        int serverValidity = 0;
+        bool changed = false;
+        QVERIFY2(second.fetchInbox(account, &secondMails, &error, 30,
+                                   {QStringLiteral("10"), QStringLiteral("11")}, 7,
+                                   &serverValidity, &changed),
+                 qPrintable(error));
+        QCOMPARE(serverValidity, 8);
+        QVERIFY(changed);
+        // UIDVALIDITY 变化后旧 skipUids 不能再生效，否则新邮件会被漏收。
+        QCOMPARE(secondMails.size(), 2);
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
     void plainAuthFallback()
     {
         MockImapThread server;
@@ -338,6 +415,9 @@ private slots:
         QVERIFY(server.appends.first().contains(QStringLiteral("APPEND")));
         QVERIFY(server.appends.first().contains(QStringLiteral("Sent")));
         QVERIFY(server.appends.first().contains(QString::number(raw.size())));
+        // 服务器必须真正收到完整正文（而不是只看到 APPEND 命令头）。
+        QCOMPARE(server.appendBodies.size(), 1);
+        QCOMPARE(server.appendBodies.first(), raw);
 
         server.quit();
         QVERIFY(server.wait(3000));

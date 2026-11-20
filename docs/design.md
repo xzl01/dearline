@@ -86,19 +86,19 @@
 - 弹窗卡片、Toast 与写邮件按钮使用 `SoftShadow`（Canvas 软阴影），在不依赖 GPU 特效的情况下提供层次；设置页底部加白色渐隐，滚动截断不再生硬。
 - 文档截图以 **2x** 渲染后平滑缩小（`--screenshot-scale 2`），同时保留 1x 运行路径。
 
-## DTK Declarative 集成
+## Qt Quick Controls 样式
 
-- 依赖：Arch 上安装 `dtk6declarative`；QML 导入 `org.deepin.dtk 1.0 as Dtk`，并在启动时设置 `QQuickStyle::setStyle("Chameleon")`。
-- 使用范围：列表标题旁的**视图与排序菜单**、阅读器**更多/移动菜单**（`Dtk.Menu` / `Dtk.MenuItem` / `Dtk.MenuSeparator`）、设置里的**按会话分组开关**（`Dtk.Switch`）；弹窗与 Toast 使用自绘 `SoftShadow` 柔和阴影。
-- 有意**不**替换主界面按钮、文本域和卡片：DTK 默认的浅蓝/灰填充与现有深蓝、留白的设计语言冲突；主界面仍使用自有 `SmoothRect` / `Icon` 组件，DTK 只用于其质感明显更好的菜单与开关。
-- 截图：`docs/screenshots/view-menu.png` 展示 DTK 菜单阴影与分组；`settings.png` 展示 DTK 开关。
+- 不再依赖 DTK / Chameleon：所有平台启动时统一 `QQuickStyle::setStyle("Fusion")`，只需要标准 Qt 6 模块即可运行（Linux 标准发行版的 Qt 包即可）。
+- 菜单、开关、阴影等交互控件全部 QML 自绘：`AppMenu` / `AppMenuItem` / `AppMenuSeparator`、`AppSwitch`、`SoftShadow`；Qt Quick Controls 只用于 TextField/TextArea/ScrollBar 等基础输入与滚动。
+- 这样 macOS 与 Linux 的组件样式、配色和间距保持一致，也不会因为缺少某个发行版私有样式模块而启动失败。
+- 截图：`docs/screenshots/view-menu.png` 展示菜单分组；`settings.png` 展示开关。
 
 ## 待办与多账户
 
 - 侧栏「写邮件」下方新增「待办」入口，未完成数显示为 badge；点击进入 `TodoPane`，邮件列表与阅读区隐藏，侧栏保留。
 - `TodoPane` 使用与邮件列表一致的白卡片、13–17px 文字和品牌蓝勾选框；截止时间过期显示红色。
 - 待办对话框沿用写邮件的卡片语言（圆角 16、软阴影、底部操作区），优先级用低/中/高三段控件，账户用下拉框。
-- 账户菜单使用 DTK Menu（勾选当前账户 + 添加账户 + 邮件同步设置/立即收信），设置里的账户列表可编辑/删除/触发 CalDAV 同步；账户对话框承载 CalDAV 配置，邮件账户对话框承载 IMAP/SMTP 服务器、端口、加密方式与凭据。
+- 账户菜单使用 `AppMenu`（勾选当前账户 + 添加账户 + 邮件同步设置/立即收信），设置里的账户列表可编辑/删除/触发 CalDAV 同步；账户对话框承载 CalDAV 配置，邮件账户对话框承载 IMAP/SMTP 服务器、端口、加密方式与凭据。
 
 ## 本轮新增控件
 

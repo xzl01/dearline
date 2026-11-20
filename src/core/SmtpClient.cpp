@@ -69,9 +69,13 @@ bool SmtpClient::command(const QByteArray &line, int expected, QString *error)
 }
 
 bool SmtpClient::commandAny(const QByteArray &line, const QList<int> &expected, QString *error,
-                            QString *responseText)
+                            QString *responseText, bool sensitive)
 {
-    AppLog::line(QStringLiteral("smtp"), QStringLiteral("C: %1").arg(QString::fromUtf8(line)));
+    // AUTH LOGIN 的用户名/密码是两条独立的 base64 命令，通用脱敏器认不出来，
+    // 因此认证帧必须在写入日志前整体打码。
+    AppLog::line(QStringLiteral("smtp"),
+                 sensitive ? QStringLiteral("C: <认证凭据已隐藏>")
+                           : QStringLiteral("C: %1").arg(QString::fromUtf8(line)));
     const QByteArray payload = line + "\r\n";
     if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(10000)) {
         if (error)
@@ -177,7 +181,7 @@ bool SmtpClient::login(const Account &account, QString *error)
     const bool loginSupported = m_capabilities.contains(QStringLiteral("LOGIN"), Qt::CaseInsensitive);
     auto tryPlain = [&]() {
         const QByteArray payload = '\0' + account.username.toUtf8() + '\0' + account.password.toUtf8();
-        return command("AUTH PLAIN " + payload.toBase64(), 235, &stepError);
+        return commandAny("AUTH PLAIN " + payload.toBase64(), {235}, &stepError, nullptr, true);
     };
 
     // 服务器只提供 PLAIN 时直接用 AUTH PLAIN，不要去试 LOGIN。
@@ -191,9 +195,9 @@ bool SmtpClient::login(const Account &account, QString *error)
             return true;
         return authFailed();
     }
-    if (!command(base64Line(account.username).trimmed(), 334, &stepError))
+    if (!commandAny(base64Line(account.username).trimmed(), {334}, &stepError, nullptr, true))
         return authFailed();
-    if (!command(base64Line(account.password).trimmed(), 235, &stepError))
+    if (!commandAny(base64Line(account.password).trimmed(), {235}, &stepError, nullptr, true))
         return authFailed();
     return true;
 }

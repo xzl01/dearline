@@ -1,3 +1,4 @@
+#include "core/AppLog.h"
 #include "core/MailStore.h"
 #include "core/MimeParser.h"
 #include "core/OutboxService.h"
@@ -249,6 +250,47 @@ void authFailureMessageIsFriendly()
         outbox.sendPending();
         QTRY_VERIFY_WITH_TIMEOUT(resent.count() > 0, 5000);
         QCOMPARE(store.mail(id).value(QStringLiteral("messageId")).toString(), messageId);
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void authCredentialsAreRedactedFromLog()
+    {
+        // AUTH LOGIN 的用户名/密码是独立的 base64 行，通用脱敏器认不出来；
+        // 日志里必须只剩占位符，不能出现可还原的凭据。
+        MockSmtpThread server;
+        QSignalSpy ready(&server, &MockSmtpThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.email = QStringLiteral("me@example.com");
+        account.smtpHost = QStringLiteral("127.0.0.1");
+        account.smtpPort = server.port;
+        account.smtpSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("redact-user@example.com");
+        account.password = QStringLiteral("s3cret-pass-value");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString logPath = dir.filePath(QStringLiteral("smtp.log"));
+        AppLog::shutdown();
+        AppLog::init(logPath);
+        QVERIFY(AppLog::enabled());
+
+        SmtpClient client;
+        QString error;
+        QVERIFY2(client.testConnection(account, &error), qPrintable(error));
+        AppLog::shutdown();
+
+        QFile logFile(logPath);
+        QVERIFY(logFile.open(QIODevice::ReadOnly));
+        const QString log = QString::fromUtf8(logFile.readAll());
+        QVERIFY2(log.contains(QStringLiteral("认证凭据已隐藏")), qPrintable(log));
+        QVERIFY(!log.contains(account.username.toUtf8().toBase64()));
+        QVERIFY(!log.contains(account.password.toUtf8().toBase64()));
+        QVERIFY(!log.contains(account.password));
 
         server.quit();
         QVERIFY(server.wait(3000));

@@ -11,7 +11,7 @@
 | `Dearline-0.1.0-macOS-arm64.zip` / `.pkg` | 同上，稳定文件名，总是指向最近一次构建 |
 | `Dearline.app` | 未压缩的应用本体，便于直接运行/调试 |
 
-- 架构：Apple Silicon（arm64），最低 macOS 12。
+- 架构：Apple Silicon（arm64），最低 macOS 14.4（与 Qt 6.12 官方 macOS 框架的最低版本一致）。打包脚本会校验主程序 Mach-O 的 minos，并要求分发包在清空环境变量后通过界面自检与 TLS 后端检查。
 - 签名：ad-hoc 签名、未公证。首次打开若提示“无法验证开发者”，在 Finder 里 **右键 → 打开**，或执行 `xattr -cr Dearline.app`。
 - 包内 `Contents/Resources/build-info.txt` 记录构建哈希与时间，与文件名里的哈希一致。
 
@@ -59,6 +59,8 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 | 验收项 | 状态 | 说明 |
 | --- | --- | --- |
 | 冷启动 | ✅ 自动化 | `ui_check`：顶栏 70 / 侧栏 270 / 列表 460 / 关键组件齐全 |
+| macOS 分发包启动 | ✅ 自动验收 | 打包脚本在清空环境变量后直接运行包内 app：界面自检通过、`--ssl-check` 报告 TLS 后端可用、主程序 minos=14.4 |
+| Linux 标准 Qt 启动 | ✅ 自动验收 | 只暴露 Qt 官方 QML 模块（不含 DTK）时 `--self-check` 通过；不再依赖 Chameleon |
 | 18 个界面状态 | ✅ 自动化 | `ui_states`：全部状态渲染无 QML 警告、无 TypeError |
 | 空邮箱引导 | ✅ 截图 | 主界面空状态给 3 步引导与「添加邮箱账户」 |
 | 添加账户 / 测试连接 | ✅ 自动化 | E2E 走 Agent API 建账户；「测试连接」有单元测试 |
@@ -109,12 +111,12 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 ## 6. 已知限制
 
 - IMAP 只同步 INBOX 最近 30 封；不含 IDLE 实时推送、POP3、OAuth2（只支持密码/应用专用密码）。
-- 本地删除/归档/移动/星标中，已读与星标会回写服务器；**删除与移动不会传播到服务器**（服务器上仍保留原邮件）。
+- 本地删除/归档/移动/星标中，已读与星标会回写服务器；**删除与移动不会传播到服务器**（服务器上仍保留原邮件，本地会记录删除墓碑避免重新下载）。
 - SMTP 失败不会自动重试，UI 提供「重试发送」（Message-ID 固定，重试不会产生重复邮件）。
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
-- HTML 正文按 Qt 富文本子集渲染；复杂 CSS、表格、内嵌图片不保证还原，脚本/远程图片不加载。
+- HTML 正文按 Qt 富文本子集渲染：pre/code 已强制等宽、超长 URL/代码行会折行、深色 body 自动切白字、图片以文字占位；但复杂 CSS（line-height/padding/border/相对字号）、class 样式、复杂表格仍不保证还原，脚本与远程图片始终不加载。
 - HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
 - Linux kernel 列表：已支持 inline 纯文本、Cc、回复列表、正文复制/等宽不折行、收信数量可调/加载更早邮件、Sent 目录追加、账户域名 Message-ID、英文引用模板；仍缺 IDLE 实时推送、列表过滤规则/归档，见 [docs/lkml.md](lkml.md)。

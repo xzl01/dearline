@@ -183,6 +183,35 @@ private slots:
                      .value(QStringLiteral("action")).toString(), QStringLiteral("archive"));
     }
 
+    void secondInstanceDoesNotStealSocket()
+    {
+        const QString socketPath = m_dir.path() + QStringLiteral("/agent-second.sock");
+        AgentServer first(m_store, m_app, this);
+        QString error;
+        QVERIFY2(first.listen(socketPath, &error), qPrintable(error));
+
+        AgentServer second(m_store, m_app, this);
+        error.clear();
+        QVERIFY(!second.listen(socketPath, &error));
+        QVERIFY2(error.contains(QStringLiteral("另一个")), qPrintable(error));
+
+        // 原实例的 socket 必须仍然可用。
+        QLocalSocket client;
+        client.connectToServer(socketPath);
+        QVERIFY(client.waitForConnected(1000));
+        QJsonObject req;
+        req.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+        req.insert(QStringLiteral("id"), 1);
+        req.insert(QStringLiteral("method"), QStringLiteral("system.ping"));
+        req.insert(QStringLiteral("params"), QJsonObject());
+        client.write(QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n');
+        client.flush();
+        // 服务端和测试在同一个线程，必须让事件循环运行才能处理连接与响应。
+        QTRY_VERIFY_WITH_TIMEOUT(client.canReadLine(), 3000);
+        const QByteArray line = client.readLine();
+        QVERIFY(line.contains("pong"));
+    }
+
     void clientCountTracksConnection()
     {
         QTRY_COMPARE(m_server->clientCount(), 1);

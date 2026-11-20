@@ -23,7 +23,7 @@ private:
     bool connectToServer(const Account &account, QString *error);
     bool command(const QByteArray &line, int expected, QString *error);
     bool commandAny(const QByteArray &line, const QList<int> &expected, QString *error,
-                    QString *responseText = nullptr);
+                    QString *responseText = nullptr, bool sensitive = false);
     bool readResponse(int *code, QString *text, QString *error);
     bool greet(QString *error);
     bool login(const Account &account, QString *error);
