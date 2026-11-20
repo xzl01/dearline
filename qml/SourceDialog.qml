@@ -50,6 +50,9 @@ Item {
             Icon {
                 anchors.centerIn: parent
                 name: "x"
+                Accessible.role: Accessible.Button
+                Accessible.name: "关闭"
+                Accessible.onPressAction: app.closeSource()
                 size: 17
                 color: "#6B7383"
                 strokeWidth: 1.8
@@ -150,6 +153,9 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: "关闭"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "关闭"
+                    Accessible.onPressAction: app.closeSource()
                     color: "white"
                     font.family: root.theme.fontFamily
                     font.pixelSize: 14

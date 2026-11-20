@@ -52,6 +52,9 @@ Rectangle {
         Icon {
             anchors.centerIn: parent
             name: "x"
+            Accessible.role: Accessible.Button
+            Accessible.name: "关闭"
+            Accessible.onPressAction: app.setAgentPanelVisible(false)
             size: 17
             color: "#6B7383"
             strokeWidth: 1.8

@@ -169,6 +169,9 @@ Item {
             anchors.top: parent.top
             anchors.topMargin: 24
             name: "x"
+            Accessible.role: Accessible.Button
+            Accessible.name: "关闭"
+            Accessible.onPressAction: root.close()
             size: 18
             color: closeMouse.containsMouse ? root.theme.text : root.theme.textMuted
             strokeWidth: 1.8
@@ -586,6 +589,9 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: "取消"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "取消"
+                    Accessible.onPressAction: root.close()
                     color: root.theme.textSecondary
                     font.family: root.theme.fontFamily
                     font.pixelSize: 14
@@ -609,6 +615,9 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: "保存"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "保存"
+                    Accessible.onPressAction: root.save()
                     color: "white"
                     font.family: root.theme.fontFamily
                     font.pixelSize: 14

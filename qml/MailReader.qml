@@ -224,6 +224,7 @@ Rectangle {
 
                 Text {
                     id: subjectText
+                    objectName: "readerSubject"
                     text: root.mail.subject || ""
                     color: root.theme.text
                     font.family: root.theme.fontFamily
@@ -423,6 +424,7 @@ Rectangle {
                 Repeater {
                     model: root.mail.attachments !== undefined ? root.mail.attachments : []
                     delegate: AttachmentCard {
+                        objectName: "attachmentCard"
                         required property var modelData
                         required property int index
                         theme: root.theme
@@ -447,6 +449,7 @@ Rectangle {
                     borderWidth: 1
                     borderColor: "#E5E8EF"
 
+                    objectName: "replyButton"
                     Accessible.role: Accessible.Button
                     Accessible.name: "回复"
                     Accessible.onPressAction: app.replySelected()
@@ -488,6 +491,7 @@ Rectangle {
                     borderWidth: 1
                     borderColor: "#E5E8EF"
 
+                    objectName: "forwardButton"
                     Accessible.role: Accessible.Button
                     Accessible.name: "转发"
                     Accessible.onPressAction: app.forwardSelected()

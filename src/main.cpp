@@ -383,6 +383,29 @@ int main(int argc, char *argv[])
                 }
             }
 
+            // 阅读区关键元素（设计稿不变量：正文首行/附件卡/按钮的相对位置）。
+            QQuickItem *readerItem = findItemByName(window->contentItem(), QStringLiteral("reader"));
+            const auto checkPlacement = [&](QQuickItem *item, const char *name, double offsetY, double tolerance) {
+                if (!item || !readerItem)
+                    return;
+                const QPointF p = item->mapToItem(window->contentItem(), QPointF(0, 0));
+                const QPointF origin = readerItem->mapToItem(window->contentItem(), QPointF(0, 0));
+                const double expected = origin.y() + offsetY;
+                if (near(p.x(), origin.x() + 30, 2) && near(p.y(), expected, tolerance)) {
+                    std::fprintf(stderr, "[self-check] OK %-16s y=%.0f\n", name, p.y());
+                    return;
+                }
+                std::fprintf(stderr, "[self-check] 位置不符 %s: (%.0f, %.0f)，期望 x≈%.0f y≈%.0f\n",
+                             name, p.x(), p.y(), origin.x() + 30, expected);
+                ++failures;
+            };
+            checkPlacement(findItemByName(window->contentItem(), QStringLiteral("readerSubject")),
+                           "readerSubject", 91, 8);
+            checkPlacement(findItemByName(window->contentItem(), QStringLiteral("attachmentCard")),
+                           "attachmentCard", 495, 8);
+            checkPlacement(findItemByName(window->contentItem(), QStringLiteral("replyButton")),
+                           "replyButton", 625, 8);
+
             QVector<QQuickItem *> actions;
             collectItemsByName(window->contentItem(), QStringLiteral("actionButton"), &actions);
             if (actions.size() < 3) {

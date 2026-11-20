@@ -66,6 +66,9 @@ Item {
             Icon {
                 anchors.centerIn: parent
                 name: "x"
+                Accessible.role: Accessible.Button
+                Accessible.name: "关闭"
+                Accessible.onPressAction: app.setSettingsVisible(false)
                 size: 17
                 color: "#6B7383"
                 strokeWidth: 1.8
@@ -477,6 +480,13 @@ Item {
                         height: 34
                         radius: 8
                         color: saveSigMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "保存签名"
+                        Accessible.onPressAction: {
+                            app.setSignature(signatureArea.text)
+                            app.showToast("签名已保存", false)
+                        }
 
                         Text {
                             anchors.centerIn: parent

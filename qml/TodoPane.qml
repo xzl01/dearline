@@ -76,6 +76,9 @@ Rectangle {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "新建待办"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "新建待办"
+                    Accessible.onPressAction: root.createRequested()
                     color: "white"
                     font.family: theme.fontFamily
                     font.pixelSize: 15
@@ -107,6 +110,10 @@ Rectangle {
                 required property string modelData
                 width: tabText.implicitWidth
                 height: 40
+
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData
+                Accessible.onPressAction: root.filterMode = index
 
                 Text {
                     id: tabText
