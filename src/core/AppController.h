@@ -57,6 +57,7 @@ public:
     Q_PROPERTY(int failedSends READ failedSends NOTIFY smtpChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY viewStateChanged)
     Q_PROPERTY(bool mailAutoSync READ mailAutoSync NOTIFY mailAutoSyncChanged)
+    Q_PROPERTY(bool mailRichText READ mailRichText NOTIFY mailRichTextChanged)
     Q_PROPERTY(bool confirmVisible READ confirmVisible NOTIFY confirmChanged)
     Q_PROPERTY(QString confirmTitle READ confirmTitle NOTIFY confirmChanged)
     Q_PROPERTY(QString confirmMessage READ confirmMessage NOTIFY confirmChanged)
@@ -107,6 +108,10 @@ public:
     bool canUndo() const { return m_store->canUndo(); }
     bool mailAutoSync() const;
     Q_INVOKABLE void setMailAutoSync(bool enabled);
+    bool mailRichText() const;
+    Q_INVOKABLE void setMailRichText(bool enabled);
+    Q_INVOKABLE void toggleMailRichText();
+    Q_INVOKABLE void openLink(const QString &url);
     bool confirmVisible() const { return m_confirm != ConfirmKind::None; }
     QString confirmTitle() const;
     QString confirmMessage() const;
@@ -218,6 +223,7 @@ signals:
     void addAccountRequested();
     void mailSettingsRequested(const QVariantMap &account);
     void mailAutoSyncChanged();
+    void mailRichTextChanged();
     void smtpChanged();
     void confirmChanged();
 

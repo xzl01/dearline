@@ -10,6 +10,8 @@
 #include <QClipboard>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QUrl>
+#include <QDesktopServices>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -233,6 +235,36 @@ void AppController::pushReadStates(const QStringList &mailIds)
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
+}
+
+bool AppController::mailRichText() const
+{
+    return m_store->meta(QStringLiteral("mailRichText")) == QStringLiteral("1");
+}
+
+void AppController::setMailRichText(bool enabled)
+{
+    if (mailRichText() == enabled)
+        return;
+    m_store->setMeta(QStringLiteral("mailRichText"), enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    emit mailRichTextChanged();
+}
+
+void AppController::toggleMailRichText()
+{
+    setMailRichText(!mailRichText());
+}
+
+void AppController::openLink(const QString &url)
+{
+    const QString trimmed = url.trimmed();
+    const QString lower = trimmed.toLower();
+    // 只放行 http/https/mailto，避免富文本里的奇怪协议。
+    if (!lower.startsWith(QStringLiteral("http://")) && !lower.startsWith(QStringLiteral("https://"))
+        && !lower.startsWith(QStringLiteral("mailto:"))) {
+        return;
+    }
+    QDesktopServices::openUrl(QUrl(trimmed));
 }
 
 bool AppController::mailAutoSync() const

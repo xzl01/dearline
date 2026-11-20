@@ -405,6 +405,14 @@ int main(int argc, char *argv[])
                            "attachmentCard", 495, 8);
             checkPlacement(findItemByName(window->contentItem(), QStringLiteral("replyButton")),
                            "replyButton", 625, 8);
+            QQuickItem *readerBody = findItemByName(window->contentItem(), QStringLiteral("readerBody"));
+            if (!readerBody || readerBody->width() <= 0) {
+                std::fprintf(stderr, "[self-check] 阅读区正文缺失\n");
+                ++failures;
+            } else {
+                std::fprintf(stderr, "[self-check] OK %-16s w=%.0f\n", "readerBody",
+                             readerBody->width());
+            }
 
             QVector<QQuickItem *> actions;
             collectItemsByName(window->contentItem(), QStringLiteral("actionButton"), &actions);

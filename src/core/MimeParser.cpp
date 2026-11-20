@@ -321,6 +321,61 @@ QString decodedParamValue(const QString &header, const QString &name)
     return decodeHeader(raw);
 }
 
+
+// 阅读区用 Qt 富文本渲染 HTML，这里做最小限度清洗：脚本/样式/框架/事件属性/危险协议全部去掉，
+// 远程图片不加载（QML Text 也取不到），避免“破图”和潜在隐私问题。
+QString sanitizeHtml(const QString &html)
+{
+    QString text = html;
+    static const QRegularExpression dangerous(
+        QStringLiteral("<\\s*(script|style|head|meta|link|title|iframe|object|embed|form|input|base)\\b[^>]*>.*?</\\s*\\1\\s*>"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    text.replace(dangerous, QString());
+    text.replace(QRegularExpression(QStringLiteral("<\\s*(script|style|head|meta|link|title|iframe|object|embed|form|input|base)\\b[^>]*/?>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    // 事件属性（onclick= 等）
+    text.replace(QRegularExpression(QStringLiteral("\\s+on\\w+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    // 危险协议
+    text.replace(QRegularExpression(QStringLiteral("javascript\\s*:"), QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    text.replace(QRegularExpression(QStringLiteral("vbscript\\s*:"), QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    // 远程/内嵌图片不显示：Qt 富文本里会变成破图
+    text.replace(QRegularExpression(QStringLiteral("<\\s*img\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    // 只保留 http/https/mailto 链接，其它 href 去掉
+    static const QRegularExpression hrefRe(
+        QStringLiteral("href\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString out;
+    int last = 0;
+    auto it = hrefRe.globalMatch(text);
+    while (it.hasNext()) {
+        const auto match = it.next();
+        out += text.mid(last, match.capturedStart() - last);
+        QString value = match.captured(1);
+        QString plain = value;
+        if (plain.startsWith(QLatin1Char('"')) || plain.startsWith(QLatin1Char('\'')))
+            plain = plain.mid(1, plain.size() - 2);
+        const QString lower = plain.trimmed().toLower();
+        const bool safe = lower.startsWith(QStringLiteral("http://"))
+            || lower.startsWith(QStringLiteral("https://"))
+            || lower.startsWith(QStringLiteral("mailto:"));
+        if (safe)
+            out += match.captured(0);
+        last = match.capturedEnd();
+    }
+    out += text.mid(last);
+    // 内存里不保留超大 HTML（正常邮件远小于 256 KB）
+    constexpr int kMaxHtml = 256 * 1024;
+    if (out.size() > kMaxHtml)
+        out.truncate(kMaxHtml);
+    return out;
+}
+
 QString contentTypeOf(const QHash<QString, QString> &headers)
 {
     const QString type = headers.value(QStringLiteral("content-type")).toLower();
@@ -643,6 +698,8 @@ Mail MimeParser::parse(const QByteArray &raw, const QString &accountId,
     bool hasHtml = false;
     QString html;
     parsePart(root, 0, mail, &hasText, &hasHtml, &html);
+    if (hasHtml && !html.trimmed().isEmpty())
+        mail.bodyHtml = sanitizeHtml(html);
     if (!hasText && hasHtml)
         mail.body = htmlToText(html);
     if (mail.body.trimmed().isEmpty() && hasHtml)

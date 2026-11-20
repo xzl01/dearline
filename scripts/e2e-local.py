@@ -73,6 +73,41 @@ MAILS = [
 ]
 
 
+def build_html_raw(subject, html_body):
+    body_b64 = base64.b64encode(html_body.encode("utf-8")).decode("ascii")
+    wrapped = "\r\n".join(body_b64[i:i + 76] for i in range(0, len(body_b64), 76))
+    headers = [
+        "From: =?UTF-8?B?" + base64.b64encode("HTML 发件人".encode()).decode() + "?= <html@example.com>",
+        "To: test@example.com",
+        f"Subject: =?UTF-8?B?{base64.b64encode(subject.encode()).decode()}?=",
+        "Date: Thu, 20 Nov 2026 06:00:00 +0000",
+        "Message-ID: <html-1@example.com>",
+        "MIME-Version: 1.0",
+        'Content-Type: text/html; charset="UTF-8"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        wrapped,
+        "",
+    ]
+    return "\r\n".join(headers).encode("utf-8")
+
+
+HTML_MAILS = [
+    {
+        "uid": 1,
+        "flags": [r"\Seen"],
+        "raw": build_html_raw(
+            "HTML 格式邮件",
+            "<html><body><h2>评审安排</h2>"
+            "<p>本周五 <b>14:30</b> 进行设计评审，请提前看附件材料。</p>"
+            "<ul><li>议程一：视觉稿</li><li>议程二：交互走查</li></ul>"
+            "<script>alert('x')</script>"
+            "<p><a href=\"https://example.com/agenda\">议程链接</a></p>"
+            "</body></html>"),
+    },
+]
+
+
 # ---------------------------------------------------------------- IMAP 假服务器
 class ImapHandler(socketserver.StreamRequestHandler):
     def reply(self, data):
@@ -290,6 +325,48 @@ def wait_until(fn, timeout, interval=0.3):
 
 
 # ---------------------------------------------------------------- 主流程
+def check_html_mail(agent, imap_state, account_id):
+    """HTML 邮件：bodyHtml 要能入库且已清洗；settings.set richText 可切换显示方式。"""
+    agent.rpc("account.mailSync", {"id": account_id})
+    wait_until(lambda: agent.rpc("ui.state").get("mailSyncing") is False, 30)
+
+    listed = agent.rpc("mail.list", {"folder": "inbox"})
+    mails = listed.get("mails") or []
+    if len(mails) == 1:
+        ok("收到 HTML 邮件", mails[0].get("subject", ""))
+    else:
+        fail("HTML 邮件数量", f"期望 1，实际 {len(mails)}")
+        return
+
+    detail = agent.rpc("mail.get", {"id": mails[0]["id"]})
+    mail = detail.get("mail") or detail
+    html = mail.get("bodyHtml") or ""
+    body = mail.get("body") or ""
+    if html:
+        ok("bodyHtml 已入库", f"{len(html)} 字节")
+    else:
+        fail("bodyHtml 为空", json.dumps(detail, ensure_ascii=False)[:200])
+    if "评审安排" in html and "<b>" in html:
+        ok("HTML 排版标签保留")
+    else:
+        fail("HTML 内容", html[:200])
+    if "script" not in html.lower() and "onclick" not in html.lower():
+        ok("HTML 已清洗（无脚本）")
+    else:
+        fail("HTML 未清洗", html[:200])
+    if "评审安排" in body and "<p>" not in body:
+        ok("纯文本回退正文可用")
+    else:
+        fail("纯文本回退", body[:200])
+
+    toggled = agent.rpc("settings.set", {"richText": True})
+    if toggled.get("richText") is True and agent.rpc("ui.state").get("mailRichText") is True:
+        ok("Agent 可切换 HTML 排版显示")
+    else:
+        fail("richText 设置", json.dumps(toggled, ensure_ascii=False)[:200])
+    agent.rpc("settings.set", {"richText": False})
+
+
 def check_happy(agent, imap_state, smtp_state, account_id):
     """配置 → 收信 → 解析 → 已读回写 → 发信 → 已发送 全链路。"""
     agent.rpc("account.mailSync", {"id": account_id})
@@ -548,7 +625,7 @@ def main():
     parser.add_argument("--app", default=None)
     parser.add_argument("--cli", default=None)
     parser.add_argument("--keep", action="store_true", help="保留临时数据目录，便于排查")
-    parser.add_argument("--scenario", choices=["happy", "smtp-auth-fail", "multi-account-auto", "manual-sync-all"], default="happy",
+    parser.add_argument("--scenario", choices=["happy", "smtp-auth-fail", "multi-account-auto", "manual-sync-all", "html-mail"], default="happy",
                         help="happy=收信+发信全链路；smtp-auth-fail=认证失败后修复并重试")
     args = parser.parse_args()
 
@@ -567,7 +644,8 @@ def main():
             print(f"[e2e] 找不到{label}：{path}")
             return 2
 
-    imap_state = {"mailboxes": MAILS, "commands": [], "store": []}
+    mailboxes = HTML_MAILS if args.scenario == "html-mail" else MAILS
+    imap_state = {"mailboxes": mailboxes, "commands": [], "store": []}
     smtp_state = {"commands": [], "rcpt": [], "messages": [], "reject_auth": False}
     imap_server = start_server(ImapHandler, imap_state)
     smtp_server = start_server(SmtpHandler, smtp_state)
@@ -618,6 +696,8 @@ def main():
             check_multi_auto(agent, imap_state, imap_port, account_id)
         elif args.scenario == "manual-sync-all":
             check_manual_all(agent, imap_state, imap_port, account_id)
+        elif args.scenario == "html-mail":
+            check_html_mail(agent, imap_state, account_id)
         else:
             check_happy(agent, imap_state, smtp_state, account_id)
         print("[e2e] SMTP 命令序列：")

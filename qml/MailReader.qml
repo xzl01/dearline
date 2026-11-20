@@ -405,15 +405,21 @@ Rectangle {
             Item { width: 1; height: 24 }
 
             Text {
+                id: bodyText
+                objectName: "readerBody"
                 width: Math.min(parent.width, 900)
-                text: root.mail.body || ""
-                textFormat: Text.PlainText
+                // HTML 邮件可以在「HTML 排版 / 纯文本」之间切换，纯文本邮件始终按纯文本显示。
+                readonly property bool showRich: app.mailRichText
+                                                 && (root.mail.bodyHtml || "").length > 0
+                text: showRich ? root.mail.bodyHtml : (root.mail.body || "")
+                textFormat: showRich ? Text.RichText : Text.PlainText
                 color: "#14181F"
                 font.family: root.theme.fontFamily
                 font.pixelSize: 20
                 font.weight: Font.Medium
-                lineHeight: 0.95
+                lineHeight: showRich ? 1.05 : 0.95
                 wrapMode: Text.WordWrap
+                onLinkActivated: function(link) { app.openLink(link) }
             }
 
             Item { width: 1; height: 33 }
@@ -560,6 +566,14 @@ Rectangle {
         theme: root.theme
         preferredWidth: 200
 
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: app.mailRichText ? "以纯文本显示正文" : "以 HTML 排版显示正文"
+            enabled: (root.mail.bodyHtml || "").length > 0
+            onTriggered: app.toggleMailRichText()
+        }
+        AppMenuSeparator { theme: root.theme }
         AppMenuItem {
             theme: root.theme
             menu: moreMenu

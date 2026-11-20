@@ -66,7 +66,7 @@ ssh dev233 'cd ~/projects/dearline && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND
    - 内存/未定义行为：`-fsanitize=address,undefined` 构建后跑 `ctest`；
    - 性能：`-DDEARLINE_BUILD_BENCH=ON` 构建 `dearline-bench`（存储）与 `dearline-netcheck`（真实 IMAP/SMTP TLS 握手，不需要凭据）；
    - 无障碍：macOS 上可以用 AX/CUA 工具读取窗口的辅助功能树，主要控件应带名称且能被 `AXPress` 触发。
-7. 端到端（不需要真实账号）：`python3 scripts/e2e-local.py --build-dir build` —— 本地假 IMAP/SMTP 服务器，覆盖「配置账户 → 收信 → 主题/正文/未读解析 → 已读回写 → 发信 → 已发送」全链路；另有场景 `--scenario smtp-auth-fail`（发信失败后修复重试）、`--scenario multi-account-auto`（多账户一轮按顺序收完、不并发）、`--scenario manual-sync-all`（手动全部收信按顺序收完）。
+7. 端到端（不需要真实账号）：`python3 scripts/e2e-local.py --build-dir build` —— 本地假 IMAP/SMTP 服务器，覆盖「配置账户 → 收信 → 主题/正文/未读解析 → 已读回写 → 发信 → 已发送」全链路；另有场景 `--scenario smtp-auth-fail`（发信失败后修复重试）、`--scenario multi-account-auto`（多账户一轮按顺序收完、不并发）、`--scenario manual-sync-all`（手动全部收信按顺序收完）、`--scenario html-mail`（HTML 邮件入库/清洗与阅读格式切换）。
 
 ## 视觉回归
 

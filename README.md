@@ -9,6 +9,7 @@
 ## 特性
 
 - **三栏邮件界面**：侧边栏（文件夹 / 标签 / 写邮件）、邮件列表（全部 / 未读）、阅读器（归档、标为未读、移动、删除、星标、回复 / 回复全部、转发、附件）。
+- **HTML / 纯文本切换**：HTML 邮件默认按纯文本显示（干净、稳定）；在阅读区「…」菜单可切换为 HTML 排版（标题、加粗、列表、链接），再点一次切回纯文本。脚本、事件属性、远程图片会自动清洗；Agent 可用 `settings.set {"richText": true}` 切换。
 - **真实交互**：文件夹切换、未读筛选、全局搜索、写邮件 / 草稿续写、归档 / 删除 / 移动、撤销、通知提示、键盘快捷键。删除是两段式：先移入**回收站**（侧边栏可查看），在回收站里再删才永久删除，也可一键「清空回收站」；永久删除与清空都会先弹确认框，确认后仍可撤销。回收站与垃圾邮件里工具栏会换成「恢复 / 不是垃圾邮件」（快捷键 u），一键移回收件箱。
 - **会话聚合**：按 `threadId` 分组，列表显示「N 封」，阅读器内可在会话成员间切换；支持日期 / 发件人 / 主题排序。
 - **标签体系**：自定义标签的新建、删除、勾选，侧栏动态出现；支持 `label:` 搜索。
@@ -100,7 +101,7 @@ ctest --test-dir build --output-on-failure
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
-当前共 12 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查、`ui_states` 的全部界面状态渲染检查）、139 个用例。
+当前共 12 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查、`ui_states` 的全部界面状态渲染检查）、143 个用例。
 
 界面状态检查会把 18 个界面状态（主界面、待办、写信、账户、设置、Agent 等）逐个离屏渲染，任何运行时警告 / TypeError / 非零退出都算失败。
 
@@ -108,7 +109,7 @@ ctest --test-dir build --output-on-failure
 
 界面组件冒烟检查会校验关键控件是否存在、尺寸/位置是否符合设计稿（顶栏 70、侧栏 270、列表 460、写邮件按钮 234×62 位于 y=85、列表行 112 等），缺失或跑偏会以非零退出：`./build/dearline --self-check --demo --size 1750x899 --qml-dir qml --no-agent`。
 
-应用级端到端测试会起本地假 IMAP/SMTP 服务器，通过 Agent API 让真实的应用跑完整链路，不需要真实邮箱账号。三个场景：
+应用级端到端测试会起本地假 IMAP/SMTP 服务器，通过 Agent API 让真实的应用跑完整链路，不需要真实邮箱账号。五个场景：
 
 ```bash
 # 收信 + 已读回写 + 发信 + 已发送
@@ -119,6 +120,8 @@ python3 scripts/e2e-local.py --build-dir build --scenario smtp-auth-fail
 python3 scripts/e2e-local.py --build-dir build --scenario multi-account-auto
 # 关闭自动收信后，手动「全部收信」同样按顺序收完两个账户
 python3 scripts/e2e-local.py --build-dir build --scenario manual-sync-all
+# HTML 邮件：bodyHtml 入库、清洗脚本；settings.set richText 切换 HTML/纯文本
+python3 scripts/e2e-local.py --build-dir build --scenario html-mail
 ```
 
 Linux（dev233）用 `--build-dir build`，macOS 用 `--build-dir build-mac12`。
@@ -280,5 +283,6 @@ QT_PREFIX=/path/to/Qt/6.12.0/macos scripts/package-macos.sh
 - CalDAV 待办同步为手动触发（账户设置里的「同步」或 `account.sync`），需要填写完整日历集合地址；暂不传播远端删除，密码/令牌以明文保存在本地 SQLite（数据目录已限制为当前用户可读写）。
 - 待办到期提醒目前是应用内 Toast；应用关闭时不会触发系统通知。
 - 附件可添加、移除并随信保存元数据；已有本地文件可打开，但没有拖放、预览与图片压缩。
+- HTML 正文按 Qt 富文本子集渲染（常见标题/加粗/列表/链接可以，复杂 CSS、表格、内嵌图片不保证还原）；远程图片与脚本一律不加载。
 - 签名为全局单份；过滤规则、地址簿、打印、系统级通知尚未实现（见 [docs/kmail-gap.md](docs/kmail-gap.md)）。
 - Agent 活动日志在应用会话内保存（撤销栈同样），重启后清空。

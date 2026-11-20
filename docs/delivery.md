@@ -66,6 +66,8 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 | 已读 / 星标回写 | ✅ 自动化 | E2E 断言服务器收到 `+FLAGS (\Seen)` / `+FLAGS (\Flagged)` |
 | 中文编码邮件 | ✅ 自动化 | GBK 正文/标题、ISO-8859-1、HTML 实体与分段均有单元测试（Qt 无 ICU 时用 iconv） |
 | 中文附件名 | ✅ 自动化 | RFC 2231 与 RFC 2047 两种写法的解析 + 构建往返测试 |
+| HTML / 纯文本切换 | ✅ 自动化 | E2E `html-mail`：bodyHtml 入库、脚本清洗、`settings.set richText` 切换；阅读区「…」菜单同一开关 |
+| HTML / 纯文本切换 | ✅ 自动化 | E2E `html-mail`：bodyHtml 入库、脚本清洗、`settings.set richText` 切换；阅读区「…」菜单同一开关 |
 | SMTP 认证方式 | ✅ 自动化 | AUTH LOGIN 与 AUTH PLAIN 自动选择（mock 服务器只给 PLAIN 时通过） |
 | SMTP 发信 | ✅ 自动化 | E2E 假服务器收到 MIME，主题/正文/收件人/发件人正确 |
 | 发送失败与重试 | ✅ 自动化 | `smtp-auth-fail` 场景：失败可见 → 修凭据 → 重试成功 |
@@ -105,6 +107,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
+- HTML 正文按 Qt 富文本子集渲染；复杂 CSS、表格、内嵌图片不保证还原，脚本/远程图片不加载。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
 
 ## 7. 故障排查

@@ -38,6 +38,7 @@ struct Mail
     QStringList cc;
     QString subject;
     QString body;
+    QString bodyHtml; // 原始 HTML 正文（已清洗），阅读区可切换 HTML/纯文本显示
     QDateTime date;
     QString folder = QStringLiteral("inbox");
     QStringList labels;

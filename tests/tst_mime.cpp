@@ -115,6 +115,65 @@ private slots:
         QCOMPARE(QString::fromUtf8(data), QStringLiteral("hello attachment"));
     }
 
+    void htmlBodyIsStoredAndSanitized()
+    {
+        const QByteArray raw =
+            "Subject: html\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<html><head><title>x</title><style>p{color:red}</style></head><body>"
+            "<p onclick=\"evil()\">Hello <b>bold</b></p>"
+            "<script>alert(1)</script>"
+            "<a href=\"javascript:evil()\">bad</a>"
+            "<a href=\"https://example.com/doc\">good</a>"
+            "<img src=\"https://tracker.example/x.png\">"
+            "<iframe src=\"https://evil\"></iframe>"
+            "</body></html>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY(!mail.bodyHtml.isEmpty());
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("script"), Qt::CaseInsensitive));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("onclick"), Qt::CaseInsensitive));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("javascript"), Qt::CaseInsensitive));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("iframe"), Qt::CaseInsensitive));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("Hello")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("https://example.com/doc")));
+        QVERIFY(mail.body.contains(QStringLiteral("Hello"))); // 纯文本回退仍然可用
+    }
+
+    void multipartAlternativeKeepsHtmlBody()
+    {
+        const QByteArray raw =
+            "Subject: both\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/alternative; boundary=\"ALT2\"\r\n\r\n"
+            "--ALT2\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "纯文本正文\r\n"
+            "--ALT2\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n\r\n"
+            "<p><b>HTML 正文</b></p>\r\n"
+            "--ALT2--\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.body.trimmed(), QStringLiteral("纯文本正文"));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("HTML 正文")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<b>")));
+    }
+
+    void gbkHtmlBodyDecoded()
+    {
+        // charset=GBK 的 HTML：中文段落（GBK 字节 d6d0 cec4 b6ce c2e4）
+        QByteArray raw =
+            "Subject: gbk html\r\n"
+            "Content-Type: text/html; charset=GBK\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<p>";
+        raw += QByteArray::fromHex("d6d0cec4b6cec2e4");
+        raw += "</p>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY2(mail.bodyHtml.contains(QStringLiteral("中文段落")), qPrintable(mail.bodyHtml));
+    }
+
     void gbkCharsetBodyAndSubject()
     {
         // 163/QQ 等中文邮件的常见编码：GBK（Qt 官方包没有 ICU，需要 iconv 兜底）

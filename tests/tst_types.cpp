@@ -111,6 +111,7 @@ private slots:
         m.cc = {QStringLiteral("cc@example.com")};
         m.subject = QStringLiteral("主题");
         m.body = QStringLiteral("正文\n第二行");
+        m.bodyHtml = QStringLiteral("<p><b>正文</b></p>");
         m.date = QDateTime(QDate(2026, 11, 19), QTime(10, 42));
         m.folder = QStringLiteral("sent");
         m.labels = {QStringLiteral("project")};
@@ -136,6 +137,7 @@ private slots:
         QCOMPARE(copy.to, m.to);
         QCOMPARE(copy.cc, m.cc);
         QCOMPARE(copy.subject, m.subject);
+        QCOMPARE(copy.bodyHtml, m.bodyHtml);
         QCOMPARE(copy.folder, m.folder);
         QCOMPARE(copy.labels, m.labels);
         QCOMPARE(copy.unread, m.unread);
