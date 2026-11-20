@@ -828,6 +828,36 @@ void composeCloseSavesDraft()
         QVERIFY(m_store->contains(QStringLiteral("m-1002")));
     }
 
+    void undoStarKeepsDeliveryStatus()
+    {
+        const QString id = m_store->send({QStringLiteral("a@example.com")},
+                                         QStringLiteral("投递中的邮件"), QStringLiteral("body"));
+        QVERIFY(!id.isEmpty());
+        m_store->setSmtpResult(id, QStringLiteral("pending"), QString());
+        QVERIFY(m_store->star({id}, true));
+        m_store->setSmtpResult(id, QStringLiteral("sent"), QString());
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        const QVariantMap mail = m_store->mail(id);
+        QVERIFY(!mail.value(QStringLiteral("starred")).toBool());
+        // 撤销星标不能把后台投递状态回滚成 pending，否则会重复发送。
+        QCOMPARE(mail.value(QStringLiteral("smtpStatus")).toString(), QStringLiteral("sent"));
+    }
+
+    void closedDatabaseRejectsWrites()
+    {
+        m_store->close();
+        QString error;
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("a@example.com")},
+                                                  QStringLiteral("不会保存"), QStringLiteral("body"));
+        QVERIFY(draftId.isEmpty());
+        const QString sentId = m_store->send({QStringLiteral("a@example.com")},
+                                             QStringLiteral("不会发送"), QStringLiteral("body"),
+                                             QStringLiteral("ui"), &error);
+        QVERIFY(sentId.isEmpty());
+        QVERIFY2(error.contains(QStringLiteral("保存")), qPrintable(error));
+    }
+
     void deletedRemoteUidKeepsTombstone()
     {
         Mail mail;

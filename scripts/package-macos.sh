@@ -90,6 +90,11 @@ printf '见信 Dearline %s\n构建: %s\n架构: arm64\n' "$VERSION" "$STAMP" \
 
 xattr -cr "$APP" 2>/dev/null || true
 codesign --force --deep --sign - "$APP"
+if ! codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then
+    echo "分发包签名校验失败（codesign --verify --deep --strict）" >&2
+    exit 1
+fi
+echo "分发包签名: codesign --verify --deep --strict 通过"
 
 # 分发包验收：完全清空环境（不带 Qt 开发变量），直接运行安装包内的 app。
 # 1) QML 能从包内找到并渲染；2) TLS 后端可用。
