@@ -116,7 +116,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
-- HTML 正文优先用 Qt WebEngine（Chromium）渲染，完整支持邮件 CSS/class/表格/远程图片/链接；构建时没有同版本 WebEngine 模块则退回 Qt 富文本。远程图片默认加载（会加载跟踪像素）；脚本、事件属性、CSS `@import` 会在入库前清洗；页面没有邮件脚本，WebEngine 的 JS 仅用于测量正文高度。AI 助手通过外部 `pi` / `hermes` / `claude` 命令生成回信草稿与译文；默认不带工具（Pi 用 `--no-tools`，Hermes 用 `--safe-mode`），结果只预览，用户确认后才写入回信或复制。没有安装 Agent 时可在启动环境设置 `DEARLINE_ASSISTANT_CMD`。
+- HTML 正文优先用 Qt WebEngine（Chromium）渲染，完整支持邮件 CSS/class/表格/远程图片/链接；构建时没有同版本 WebEngine 模块则退回 Qt 富文本。远程图片默认加载（会加载跟踪像素）；脚本、事件属性、CSS `@import` 会在入库前清洗；页面没有邮件脚本，WebEngine 的 JS 仅用于测量正文高度。AI 助手通过外部 `pi` / `hermes` / `claude` 命令生成回信草稿与译文；Pi 默认不带工具（`--no-tools`），Hermes 保留用户模型配置，结果只预览，用户确认后才写入回信或复制。没有安装 Agent 时可在启动环境设置 `DEARLINE_ASSISTANT_CMD`。
 
 ad-hoc 分发的 Chromium helper 无法启用 macOS sandbox，因此 WebEngine 以 `QTWEBENGINE_DISABLE_SANDBOX=1` 运行（这是无 Developer ID 签名下的限制，内容仍经过清洗）。长回复/多层引用的 HTML 会保留到 16MB（Qt 富文本回退仍限制 256KB），超过 1.5MB 时写入临时 HTML 文件交给 `file://` 加载，避免 WebEngine `loadHtml` 的约 2MB 限制；多层 `blockquote` 的缩进和边框会拍平，WebEngine 正文高度超过可视区时改为内部滚动，避免 Chromium 的 16k 表面高度限制。
 - HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。

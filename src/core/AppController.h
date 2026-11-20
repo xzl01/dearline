@@ -88,6 +88,7 @@ public:
     Q_PROPERTY(QString aiResult READ aiResult NOTIFY aiChanged)
     Q_PROPERTY(QString aiAction READ aiAction NOTIFY aiChanged)
     Q_PROPERTY(QString aiCommand READ aiCommand NOTIFY aiChanged)
+    Q_PROPERTY(QString assistantCommand READ assistantCommand NOTIFY aiChanged)
 
 public:
     explicit AppController(MailStore *store, QObject *parent = nullptr);
@@ -154,6 +155,8 @@ public:
     QString aiResult() const { return m_aiResult; }
     QString aiAction() const { return m_aiAction; }
     QString aiCommand() const;
+    QString assistantCommand() const;
+    Q_INVOKABLE void setAssistantCommand(const QString &command);
 
     void setAgentClients(int count);
     Q_INVOKABLE void setAgentPanelVisible(bool visible);

@@ -22,6 +22,8 @@ public:
 
     void run(const QString &prompt);
     void cancel();
+    void setCommandOverride(const QString &command);
+    QString commandOverride() const { return m_commandOverride; }
 
 signals:
     void busyChanged();
@@ -34,6 +36,7 @@ private:
 
     QProcess *m_process = nullptr;
     QTimer m_timeout;
+    QString m_commandOverride;
 };
 
 } // namespace Dearline

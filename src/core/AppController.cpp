@@ -47,6 +47,7 @@ AppController::AppController(MailStore *store, QObject *parent)
 {
     m_imageNam = new QNetworkAccessManager(this);
     m_assistant = new AssistantService(this);
+    m_assistant->setCommandOverride(m_store->meta(QStringLiteral("assistantCommand")));
     connect(m_assistant, &AssistantService::resultReady, this, [this](const QString &text) {
         m_aiBusy = false;
         m_aiResult = text;
@@ -327,6 +328,22 @@ void AppController::toggleMailRichText()
 QString AppController::aiCommand() const
 {
     return m_assistant ? m_assistant->resolvedCommand() : QString();
+}
+
+QString AppController::assistantCommand() const
+{
+    return m_store->meta(QStringLiteral("assistantCommand"));
+}
+
+void AppController::setAssistantCommand(const QString &command)
+{
+    const QString trimmed = command.trimmed();
+    if (assistantCommand() == trimmed)
+        return;
+    m_store->setMeta(QStringLiteral("assistantCommand"), trimmed);
+    if (m_assistant)
+        m_assistant->setCommandOverride(trimmed);
+    emit aiChanged();
 }
 
 QString AppController::buildAiPrompt(const QString &action) const

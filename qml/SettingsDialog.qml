@@ -580,6 +580,94 @@ Item {
                 Item { width: 1; height: 22 }
 
                 Text {
+                    text: "AI 助手"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+
+                Item { width: 1; height: 8 }
+
+                Text {
+                    width: parent.width
+                    text: "用本机 pi / hermes / claude 起草回信或翻译来信。留空自动探测；也可以填命令模板，用 {prompt} 占位。"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
+
+                Item { width: 1; height: 8 }
+
+                Rectangle {
+                    width: parent.width
+                    height: 38
+                    radius: 8
+                    color: "#F7F9FD"
+                    border.width: 1
+                    border.color: assistantCommandField.activeFocus ? root.theme.brand : "#E8EDF6"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        visible: assistantCommandField.text.length === 0
+                        text: "留空自动探测，例如：pi --print --no-tools {prompt}"
+                        color: "#A6AEBC"
+                        elide: Text.ElideRight
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                    }
+
+                    TextInput {
+                        id: assistantCommandField
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: app.assistantCommand
+                        color: root.theme.text
+                        selectionColor: root.theme.brand
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                        clip: true
+                    }
+                }
+
+                Item { width: 1; height: 8 }
+
+                Rectangle {
+                    width: 128
+                    height: 32
+                    radius: 8
+                    color: saveAiMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "保存 AI 命令"
+                        color: "white"
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        id: saveAiMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            app.setAssistantCommand(assistantCommandField.text)
+                            app.showToast("AI Agent 命令已保存", false)
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 22 }
+
+                Text {
                     text: "Agent 接入"
                     color: root.theme.textSecondary
                     font.family: root.theme.fontFamily

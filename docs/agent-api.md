@@ -129,7 +129,7 @@
 | `activity.subscribe` | — | 订阅事件通知 |
 | `undo` | — | 撤销最近一次修改 |
 
-`assistant.*` 通过本机外部 Agent 完成生成：默认自动探测 `pi`（`--print --no-tools`）、`hermes`（`-z --safe-mode`）或 `claude`；也可用 `DEARLINE_ASSISTANT_CMD` 指定命令模板，例如 `DEARLINE_ASSISTANT_CMD='pi --print --no-tools {prompt}'`。Agent 只在临时目录运行，生成结果先进入预览窗口，不会自动发送。
+`assistant.*` 通过本机外部 Agent 完成生成：默认自动探测 `pi`（`--print --no-tools`）、`hermes`（`-z --ignore-rules`）或 `claude`；也可用 `DEARLINE_ASSISTANT_CMD` 指定命令模板，例如 `DEARLINE_ASSISTANT_CMD='pi --print --no-tools {prompt}'`。Agent 只在临时目录运行，生成结果先进入预览窗口，不会自动发送。
 
 `to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。标签 CRUD 不进入撤销栈（活动记录 `undoable=false`），给邮件加/删标签仍可撤销。
 

@@ -421,7 +421,8 @@ QJsonObject AgentServer::capabilities() const
                                        {QStringLiteral("richText"), arg(QStringLiteral("bool"), QStringLiteral("阅读区用 HTML 排版显示"))},
                                        {QStringLiteral("monospace"), arg(QStringLiteral("bool"), QStringLiteral("阅读区用等宽字体"))},
                                        {QStringLiteral("noWrap"), arg(QStringLiteral("bool"), QStringLiteral("阅读区不自动换行"))},
-                                       {QStringLiteral("syncLimit"), arg(QStringLiteral("int"), QStringLiteral("每次收信拉取数量（10–500，默认 30）"))}}));
+                                       {QStringLiteral("syncLimit"), arg(QStringLiteral("int"), QStringLiteral("每次收信拉取数量（10–500，默认 30）"))},
+                                       {QStringLiteral("assistantCommand"), arg(QStringLiteral("string"), QStringLiteral("AI 助手外部 Agent 命令模板，{prompt} 占位；空串恢复自动探测"))}}));
     methods.append(method(QStringLiteral("ui.state"), QStringLiteral("读取当前界面状态（文件夹、选中邮件、打开的面板）")));
     methods.append(method(QStringLiteral("ui.select"), QStringLiteral("在界面中选中并展示某封邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)}}));
@@ -924,6 +925,7 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
                               {QStringLiteral("monospace"), m_app->mailMonospace()},
                               {QStringLiteral("noWrap"), m_app->mailNoWrap()},
                               {QStringLiteral("syncLimit"), m_app->syncLimit()},
+                              {QStringLiteral("assistantCommand"), m_app->assistantCommand()},
                               {QStringLiteral("labels"), labels}});
     }
     if (methodName == QStringLiteral("settings.set")) {
@@ -947,6 +949,8 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             m_app->setSyncLimit(params.value(QStringLiteral("syncLimit")).toInt());
         if (params.contains(QStringLiteral("autoSync")))
             m_app->setMailAutoSync(params.value(QStringLiteral("autoSync")).toBool());
+        if (params.contains(QStringLiteral("assistantCommand")))
+            m_app->setAssistantCommand(params.value(QStringLiteral("assistantCommand")).toString());
         return ok(QJsonObject{{QStringLiteral("signature"), m_store->signature()},
                               {QStringLiteral("threaded"), m_store->threaded()},
                               {QStringLiteral("sort"), m_store->sortMode()},
@@ -954,7 +958,8 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
                               {QStringLiteral("richText"), m_app->mailRichText()},
                               {QStringLiteral("monospace"), m_app->mailMonospace()},
                               {QStringLiteral("noWrap"), m_app->mailNoWrap()},
-                              {QStringLiteral("syncLimit"), m_app->syncLimit()}});
+                              {QStringLiteral("syncLimit"), m_app->syncLimit()},
+                              {QStringLiteral("assistantCommand"), m_app->assistantCommand()}});
     }
     if (methodName == QStringLiteral("ui.state")) {
         QJsonObject selected;

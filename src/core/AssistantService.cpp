@@ -105,9 +105,9 @@ QString AssistantService::detectCommand()
         return QStringLiteral("\"%1\" --print --no-tools {prompt}").arg(pi);
     const QString hermes = findAgentExecutable(QStringLiteral("hermes"));
     if (!hermes.isEmpty())
-        // 不传空的 -t 参数：QProcess::splitCommand 会丢掉空参数，
-        // Hermes 会报 argparse 用法错误。--safe-mode 已禁用插件/MCP。
-        return QStringLiteral("\"%1\" -z {prompt} --safe-mode").arg(hermes);
+        // 使用用户的模型/Provider 配置，只跳过项目规则注入；--safe-mode
+        // 会连用户配置一起禁用，导致 "No LLM provider configured"。
+        return QStringLiteral("\"%1\" -z {prompt} --ignore-rules").arg(hermes);
     const QString claude = findAgentExecutable(QStringLiteral("claude"));
     if (!claude.isEmpty())
         return QStringLiteral("\"%1\" -p {prompt}").arg(claude);
@@ -116,7 +116,12 @@ QString AssistantService::detectCommand()
 
 QString AssistantService::resolvedCommand() const
 {
-    return detectCommand();
+    return m_commandOverride.isEmpty() ? detectCommand() : m_commandOverride;
+}
+
+void AssistantService::setCommandOverride(const QString &command)
+{
+    m_commandOverride = command.trimmed();
 }
 
 void AssistantService::run(const QString &prompt)
@@ -125,7 +130,7 @@ void AssistantService::run(const QString &prompt)
         emit failed(QStringLiteral("Agent 正在处理上一条请求"));
         return;
     }
-    const QString command = detectCommand();
+    const QString command = m_commandOverride.isEmpty() ? detectCommand() : m_commandOverride;
     if (command.isEmpty()) {
         emit failed(QStringLiteral("未找到可用的 Agent：可安装 pi/hermes/claude，"
                                    "或设置 DEARLINE_ASSISTANT_CMD（用 {prompt} 占位）"));
