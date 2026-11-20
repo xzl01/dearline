@@ -9,11 +9,15 @@ Item {
     property string label: ""
     property int badge: 0
     property bool selected: false
+    // 悬停由 Sidebar 统一管理，避免 MouseArea 的 enter/exit 丢掉时两行同时保留高亮。
+    property bool hovered: false
     property bool hasChevron: false
     property bool trailingChevron: false
     // 有异常需要提醒时（比如已发送里有发送失败的邮件）在右侧显示一个红点。
     property bool alert: false
     signal clicked()
+    signal hoverEntered()
+    signal hoverExited()
 
     // 无障碍：侧栏行读作按钮，带上名称与未读数。
     Accessible.role: Accessible.Button
@@ -27,9 +31,17 @@ Item {
         anchors.leftMargin: 18
         anchors.rightMargin: 18
         radius: 10
-        color: root.selected ? root.theme.sidebarSelected
-                             : (mouse.containsMouse ? "#E3ECFB" : "transparent")
+        color: root.selected ? root.theme.sidebarSelected : "transparent"
         Behavior on color { ColorAnimation { duration: 110 } }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.leftMargin: 18
+        anchors.rightMargin: 18
+        radius: 10
+        color: "#E3ECFB"
+        visible: root.hovered && !root.selected
     }
 
     Icon {
@@ -92,5 +104,7 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
+        onEntered: root.hoverEntered()
+        onExited: root.hoverExited()
     }
 }

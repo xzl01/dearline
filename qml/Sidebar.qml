@@ -32,6 +32,9 @@ Rectangle {
     width: 270
     color: theme.sidebarBg
 
+    // 同一时刻只允许一行 hover；不依赖每个 MouseArea 是否恰好收到 exit。
+    property string hoveredKey: ""
+
     gradient: Gradient {
         GradientStop { position: 0.0; color: "#EDF3FE" }
         GradientStop { position: 0.55; color: "#EAF1FB" }
@@ -243,6 +246,12 @@ Rectangle {
                 label: "待办"
                 badge: app.openTaskCount
                 selected: app.todoVisible
+                hovered: root.hoveredKey === "todo"
+                onHoverEntered: root.hoveredKey = "todo"
+                onHoverExited: {
+                    if (root.hoveredKey === "todo")
+                        root.hoveredKey = ""
+                }
                 onClicked: app.openTodo()
             }
 
@@ -261,6 +270,7 @@ Rectangle {
 
                 delegate: SidebarRow {
                     required property var modelData
+                    readonly property string navKey: "folder/" + modelData.id
                     width: root.width
                     theme: root.theme
                     icon: modelData.icon
@@ -269,6 +279,12 @@ Rectangle {
                     alert: modelData.id === "sent" && app.failedSends > 0
                     // 待办面板打开时侧栏只高亮「待办」，文件夹不再保持第二个高亮。
                     selected: !app.todoVisible && store.folder === modelData.id
+                    hovered: root.hoveredKey === navKey
+                    onHoverEntered: root.hoveredKey = navKey
+                    onHoverExited: {
+                        if (root.hoveredKey === navKey)
+                            root.hoveredKey = ""
+                    }
                     onClicked: app.setFolder(modelData.id)
                 }
             }
@@ -307,11 +323,18 @@ Rectangle {
 
                 delegate: SidebarRow {
                     required property var modelData
+                    readonly property string navKey: "label/" + modelData.id
                     width: root.width
                     theme: root.theme
                     icon: modelData.icon
                     label: modelData.name
                     selected: !app.todoVisible && store.folder === modelData.id
+                    hovered: root.hoveredKey === navKey
+                    onHoverEntered: root.hoveredKey = navKey
+                    onHoverExited: {
+                        if (root.hoveredKey === navKey)
+                            root.hoveredKey = ""
+                    }
                     trailingChevron: true
                     onClicked: app.setFolder(modelData.id)
                 }
