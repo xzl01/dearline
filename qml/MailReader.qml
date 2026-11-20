@@ -730,6 +730,23 @@ Rectangle {
         AppMenuItem {
             theme: root.theme
             menu: moreMenu
+            text: "AI 起草回信"
+            enabled: app.hasSelection
+            onTriggered: app.startAiDraftReply()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "AI 翻译来信"
+            enabled: app.hasSelection
+            onTriggered: app.startAiTranslation()
+        }
+
+        AppMenuSeparator { theme: root.theme }
+
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
             text: "移至垃圾邮件"
             onTriggered: app.moveSelected("trash")
         }

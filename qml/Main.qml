@@ -79,6 +79,12 @@ Window {
         theme: theme
     }
 
+    AssistantDialog {
+        id: assistantDialog
+        anchors.fill: parent
+        theme: theme
+    }
+
     ComposeDialog {
         id: composeDialog
         objectName: "composeDialog"

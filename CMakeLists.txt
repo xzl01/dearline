@@ -97,6 +97,8 @@ add_library(dearline_core STATIC
     src/core/SeedData.cpp
     src/core/AppController.h
     src/core/AppController.cpp
+    src/core/AssistantService.h
+    src/core/AssistantService.cpp
     src/agent/RuntimeInfo.h
     src/agent/RuntimeInfo.cpp
     src/agent/AgentServer.h
@@ -192,6 +194,10 @@ add_test(NAME imap COMMAND tst_imap)
 qt_add_executable(tst_mime tests/tst_mime.cpp)
 target_link_libraries(tst_mime PRIVATE dearline_core Qt6::Test)
 add_test(NAME mime COMMAND tst_mime)
+
+qt_add_executable(tst_assistant tests/tst_assistant.cpp)
+target_link_libraries(tst_assistant PRIVATE dearline_core Qt6::Test)
+add_test(NAME assistant COMMAND tst_assistant)
 
 # QML 冒烟测试：用离屏后端加载一遍 QML 并出图，语法/绑定错误会让应用以 2 退出。
 add_test(NAME qml_load COMMAND ${CMAKE_COMMAND} -E env

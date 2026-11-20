@@ -32,6 +32,7 @@
   - `dearline-mcp` MCP stdio server；
   - `ui.*` 方法可以把界面切到某封邮件、执行搜索、打开写邮件窗口、截图，甚至直接发信；
   - Agent 的操作实时出现在界面，附带「撤销」，并写入 Agent 活动面板。
+- **AI 助手**：阅读器「…」菜单提供「AI 起草回信」「AI 翻译来信」；自动探测本机的 `pi` / `hermes` / `claude` 命令行，结果先预览，确认后再写入回信或复制译文。可用 `DEARLINE_ASSISTANT_CMD` 指定其他 Agent 命令（`{prompt}` 占位；未带占位时 prompt 作为最后一个参数）。
 - **可测试**：Qt Test 覆盖存储层与 Agent API；离屏渲染脚本可重复产出截图做视觉回归。
 
 ## 构建与运行（dev233）
@@ -100,7 +101,7 @@ ctest --test-dir build --output-on-failure
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
-当前共 12 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查、`ui_states` 的全部界面状态渲染检查）、160 个用例。
+当前共 13 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查、`ui_states` 的全部界面状态渲染检查）、165 个用例。
 
 界面状态检查会把 18 个界面状态（主界面、待办、写信、账户、设置、Agent 等）逐个离屏渲染，任何运行时警告 / TypeError / 非零退出都算失败。
 

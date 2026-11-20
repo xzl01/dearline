@@ -120,9 +120,16 @@
 | `ui.convertToTodo` | — | 把当前选中邮件转为待办 |
 | `ui.toast` | `text` | 界面提示 |
 | `ui.screenshot` | `path?` | 把当前窗口写成 PNG，返回路径/尺寸 |
+| `assistant.draftReply` | `id?` | 调用本机 Agent 为当前/指定邮件起草回信（异步，返回 accepted） |
+| `assistant.translate` | `id?` | 调用本机 Agent 翻译当前/指定邮件（异步） |
+| `assistant.result` | — | 读取 AI 助手状态：visible/busy/title/status/result/action/command |
+| `assistant.apply` | — | 把 AI 草稿写入回复编辑器，或复制译文 |
+| `assistant.close` | — | 关闭 AI 结果窗口 |
 | `activity.list` | `limit` | 最近操作（含 actor） |
 | `activity.subscribe` | — | 订阅事件通知 |
 | `undo` | — | 撤销最近一次修改 |
+
+`assistant.*` 通过本机外部 Agent 完成生成：默认自动探测 `pi`（`--print --no-tools`）、`hermes`（`-z --safe-mode`）或 `claude`；也可用 `DEARLINE_ASSISTANT_CMD` 指定命令模板，例如 `DEARLINE_ASSISTANT_CMD='pi --print --no-tools {prompt}'`。Agent 只在临时目录运行，生成结果先进入预览窗口，不会自动发送。
 
 `to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。标签 CRUD 不进入撤销栈（活动记录 `undoable=false`），给邮件加/删标签仍可撤销。
 

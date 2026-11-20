@@ -455,6 +455,13 @@ QJsonObject AgentServer::capabilities() const
     methods.append(method(QStringLiteral("ui.todo"), QStringLiteral("打开或关闭待办视图"),
                           QJsonObject{{QStringLiteral("open"), arg(QStringLiteral("bool"), QStringLiteral("true 打开"), false, true)}}));
     methods.append(method(QStringLiteral("ui.convertToTodo"), QStringLiteral("把当前选中邮件转为待办")));
+    methods.append(method(QStringLiteral("assistant.draftReply"), QStringLiteral("调用本机 Agent 为当前邮件起草回信（异步）"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id，省略则用当前选中"))}}));
+    methods.append(method(QStringLiteral("assistant.translate"), QStringLiteral("调用本机 Agent 翻译当前邮件（异步）"),
+                          QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id，省略则用当前选中"))}}));
+    methods.append(method(QStringLiteral("assistant.result"), QStringLiteral("读取 AI 助手当前状态与结果")));
+    methods.append(method(QStringLiteral("assistant.apply"), QStringLiteral("把当前 AI 草稿写入回信 / 复制译文")));
+    methods.append(method(QStringLiteral("assistant.close"), QStringLiteral("关闭 AI 助手结果窗口")));
     methods.append(method(QStringLiteral("activity.list"), QStringLiteral("读取操作历史（含 agent 与用户操作）"),
                           QJsonObject{{QStringLiteral("limit"), arg(QStringLiteral("int"), QStringLiteral("返回上限"), false, 50)}}));
     methods.append(method(QStringLiteral("activity.subscribe"), QStringLiteral("订阅操作事件（JSON-RPC 通知）")));
@@ -1079,6 +1086,39 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             return fail(409, QStringLiteral("没有选中邮件"));
         return ok(QJsonObject{{QStringLiteral("id"), id},
                               {QStringLiteral("task"), QJsonObject::fromVariantMap(m_store->task(id))}});
+    }
+    if (methodName == QStringLiteral("assistant.draftReply")
+        || methodName == QStringLiteral("assistant.translate")) {
+        const QString id = params.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty() && !m_app->selectMailByAgent(id))
+            return fail(404, QStringLiteral("邮件不存在"));
+        if (!m_app->hasSelection())
+            return fail(409, QStringLiteral("没有选中邮件"));
+        if (methodName == QStringLiteral("assistant.draftReply"))
+            m_app->startAiDraftReply();
+        else
+            m_app->startAiTranslation();
+        return ok(QJsonObject{{QStringLiteral("accepted"), true},
+                              {QStringLiteral("action"),
+                               methodName == QStringLiteral("assistant.draftReply")
+                                   ? QStringLiteral("draft") : QStringLiteral("translation")}});
+    }
+    if (methodName == QStringLiteral("assistant.result")) {
+        return ok(QJsonObject{{QStringLiteral("visible"), m_app->aiVisible()},
+                              {QStringLiteral("busy"), m_app->aiBusy()},
+                              {QStringLiteral("title"), m_app->aiTitle()},
+                              {QStringLiteral("status"), m_app->aiStatus()},
+                              {QStringLiteral("result"), m_app->aiResult()},
+                              {QStringLiteral("action"), m_app->aiAction()},
+                              {QStringLiteral("command"), m_app->aiCommand()}});
+    }
+    if (methodName == QStringLiteral("assistant.apply")) {
+        m_app->applyAiResult();
+        return ok(QJsonObject{{QStringLiteral("applied"), true}});
+    }
+    if (methodName == QStringLiteral("assistant.close")) {
+        m_app->closeAiResult();
+        return ok(QJsonObject{{QStringLiteral("closed"), true}});
     }
     if (methodName == QStringLiteral("ui.screenshot")) {
         if (!m_window)

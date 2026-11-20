@@ -16,6 +16,7 @@ namespace Dearline {
 class TaskSync;
 class MailSyncService;
 class OutboxService;
+class AssistantService;
 
 class AppController : public QObject
 {
@@ -79,6 +80,14 @@ public:
     Q_PROPERTY(QString confirmTitle READ confirmTitle NOTIFY confirmChanged)
     Q_PROPERTY(QString confirmMessage READ confirmMessage NOTIFY confirmChanged)
     Q_PROPERTY(QString confirmAction READ confirmAction NOTIFY confirmChanged)
+    // AI 助手：外部 pi/hermes/claude 等 Agent 的起草回信/翻译结果。
+    Q_PROPERTY(bool aiVisible READ aiVisible NOTIFY aiChanged)
+    Q_PROPERTY(bool aiBusy READ aiBusy NOTIFY aiChanged)
+    Q_PROPERTY(QString aiTitle READ aiTitle NOTIFY aiChanged)
+    Q_PROPERTY(QString aiStatus READ aiStatus NOTIFY aiChanged)
+    Q_PROPERTY(QString aiResult READ aiResult NOTIFY aiChanged)
+    Q_PROPERTY(QString aiAction READ aiAction NOTIFY aiChanged)
+    Q_PROPERTY(QString aiCommand READ aiCommand NOTIFY aiChanged)
 
 public:
     explicit AppController(MailStore *store, QObject *parent = nullptr);
@@ -138,6 +147,13 @@ public:
     QString confirmTitle() const;
     QString confirmMessage() const;
     QString confirmAction() const;
+    bool aiVisible() const { return m_aiVisible; }
+    bool aiBusy() const { return m_aiBusy; }
+    QString aiTitle() const { return m_aiTitle; }
+    QString aiStatus() const { return m_aiStatus; }
+    QString aiResult() const { return m_aiResult; }
+    QString aiAction() const { return m_aiAction; }
+    QString aiCommand() const;
 
     void setAgentClients(int count);
     Q_INVOKABLE void setAgentPanelVisible(bool visible);
@@ -226,6 +242,11 @@ public slots:
     Q_INVOKABLE void restoreSelected();
     Q_INVOKABLE void acceptConfirm();
     Q_INVOKABLE void cancelConfirm();
+    Q_INVOKABLE void startAiDraftReply();
+    Q_INVOKABLE void startAiTranslation();
+    Q_INVOKABLE void applyAiResult();
+    Q_INVOKABLE void copyAiResult();
+    Q_INVOKABLE void closeAiResult();
 
     // Helpers used by the agent bridge
     bool selectMailByAgent(const QString &id);
@@ -270,6 +291,7 @@ signals:
     void syncLimitChanged();
     void smtpChanged();
     void confirmChanged();
+    void aiChanged();
 
 private:
     void setConfirm(ConfirmKind kind, const QString &title, const QString &message,
@@ -286,6 +308,8 @@ private:
     void applyComposeAccount(QVariantMap *data, const QString &accountId) const;
     void prepareReaderHtml();
     void requestReaderImages(const QString &html);
+    void startAiRequest(const QString &action);
+    QString buildAiPrompt(const QString &action) const;
 
     MailStore *m_store = nullptr;
     QVariantMap m_selected;
@@ -333,6 +357,14 @@ private:
     mutable QHash<QString, QString> m_webHtmlCache;
     mutable QString m_webHtmlFileId;
     mutable QString m_webHtmlFileUrl;
+    AssistantService *m_assistant = nullptr;
+    bool m_aiVisible = false;
+    bool m_aiBusy = false;
+    QString m_aiTitle;
+    QString m_aiStatus;
+    QString m_aiResult;
+    QString m_aiAction;
+    QString m_aiMailId;
 };
 
 } // namespace Dearline
