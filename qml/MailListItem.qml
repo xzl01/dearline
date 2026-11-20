@@ -17,6 +17,9 @@ Item {
     property int threadCount: 1
     property bool selected: false
     property bool failed: false
+    // 列表滚动期间统一抑制 hover 高亮，避免滚动时指针下方连续多行
+    // 来回 enter/exit 造成“两个相邻行同时高亮/闪烁”。
+    property bool hoverSuppressed: false
     signal clicked()
 
     // 无障碍：列表行读出未读状态、发件人与主题。
@@ -29,9 +32,11 @@ Item {
 
     Rectangle {
         anchors.fill: parent
+        // 即时切换：列表里 hover/选中都很快，做颜色动画反而会在相邻行之间
+        // 出现“两行同时半高亮”的拖影。
         color: root.selected ? root.theme.listSelected
-                             : (mouse.containsMouse ? root.theme.rowHover : "transparent")
-        Behavior on color { ColorAnimation { duration: 100 } }
+                             : ((mouse.containsMouse && !root.hoverSuppressed)
+                                ? root.theme.rowHover : "transparent")
     }
 
     Rectangle {

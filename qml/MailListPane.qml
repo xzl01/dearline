@@ -305,6 +305,13 @@ Item {
         }
     }
 
+    Timer {
+        id: hoverResumeTimer
+        interval: 140
+        repeat: false
+        onTriggered: listView.hoverSuppressed = false
+    }
+
     ListView {
         id: listView
         anchors.top: sendBar.bottom
@@ -316,6 +323,14 @@ Item {
         model: store.model
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
+
+        // 滚动时先关掉所有行 hover，停下 140ms 后再恢复；否则指针下的行
+        // 会被连续 enter/exit，出现相邻两行同时高亮的闪烁。
+        property bool hoverSuppressed: false
+        onContentYChanged: {
+            hoverSuppressed = true
+            hoverResumeTimer.restart()
+        }
 
         footer: Item {
             width: listView.width
@@ -358,6 +373,7 @@ Item {
 
             width: listView.width
             theme: root.theme
+            hoverSuppressed: listView.hoverSuppressed
             mailId: model.mailId
             avatarText: model.avatar
             sender: model.sender
