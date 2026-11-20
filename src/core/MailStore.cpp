@@ -962,7 +962,7 @@ void MailStore::migrateHtmlLayouts()
 {
     // 旧数据里的企微/QQ 签名卡片仍是多层表格，Qt 富文本会压成竖排。
     // 一次性拍平并落库；版本号避免每次启动重复扫描。
-    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("2"))
+    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("3"))
         return;
     bool changed = false;
     bool saved = true;
@@ -982,9 +982,9 @@ void MailStore::migrateHtmlLayouts()
             saved = false;
     }
     if (changed && saved)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("2"));
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("3"));
     else if (!changed)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("2"));
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("3"));
 }
 
 void MailStore::loadSmtpAccepted()
