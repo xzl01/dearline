@@ -203,10 +203,6 @@ int main(int argc, char *argv[])
     traceAt("控制器与 Agent 就绪");
 
     QQmlApplicationEngine engine;
-#ifdef Q_OS_MACOS
-    // macOS 没有 DTK 运行时，使用轻量兼容模块（DGtk.Menu/Switch 映射到 QtQuick.Controls）。
-    engine.addImportPath(QStringLiteral("qrc:/dtk-fallback"));
-#endif
     engine.rootContext()->setContextProperty(QStringLiteral("store"), &store);
     engine.rootContext()->setContextProperty(QStringLiteral("app"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("agentServer"), &agent);

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import org.deepin.dtk 1.0 as Dtk
 
 Item {
     id: root
@@ -97,7 +96,8 @@ Item {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 48
             anchors.leftMargin: 32
-            anchors.rightMargin: 32
+            // 右侧留 12px 给滚动条，正文宽度再扣 20px，避免开关被滚动条压住。
+            anchors.rightMargin: 12
             clip: true
             contentHeight: body.height + 24
             boundsBehavior: Flickable.StopAtBounds
@@ -114,7 +114,7 @@ Item {
 
             Column {
                 id: body
-                width: parent.width
+                width: parent.width - 20
                 spacing: 0
 
                 Item {
@@ -357,12 +357,12 @@ Item {
                         }
                     }
 
-                    Dtk.Switch {
+                    AppSwitch {
                         id: threadSwitch
+                        theme: root.theme
+                        accessibleName: "按会话分组"
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        palette.highlight: root.theme.brand
-                        palette.highlightedText: "white"
                         checked: app.threaded
                         onCheckedChanged: {
                             if (checked !== app.threaded)
@@ -411,12 +411,12 @@ Item {
                         }
                     }
 
-                    Dtk.Switch {
+                    AppSwitch {
                         id: autoSyncSwitch
+                        theme: root.theme
+                        accessibleName: "自动收信"
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        palette.highlight: root.theme.brand
-                        palette.highlightedText: "white"
                         checked: app.mailAutoSync
                         onCheckedChanged: {
                             if (checked !== app.mailAutoSync)

@@ -116,15 +116,6 @@ if(APPLE)
     set(MAC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/Dearline.icns")
     set_source_files_properties(${MAC_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
     target_sources(dearline PRIVATE ${MAC_ICON})
-    file(GLOB DTK_FALLBACK_SOURCES CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/qml-fallback/org/deepin/dtk/*"
-    )
-    qt_add_resources(dearline "dtk_fallback"
-        PREFIX "/dtk-fallback"
-        BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml-fallback"
-        FILES ${DTK_FALLBACK_SOURCES}
-    )
-
     # 原生标题栏配色（Objective-C++）
     enable_language(OBJCXX)
     target_sources(dearline PRIVATE

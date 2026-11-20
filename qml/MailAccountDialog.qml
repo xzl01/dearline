@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import org.deepin.dtk 1.0 as Dtk
 
 Item {
     id: root
@@ -394,11 +393,12 @@ Item {
                         }
                     }
 
-                    Dtk.Switch {
+                    AppSwitch {
                         id: enabledSwitch
+                        theme: root.theme
+                        accessibleName: "启用收信"
                         anchors.verticalCenter: parent.verticalCenter
                         checked: true
-                        palette.highlight: root.theme.brand
                     }
 
                     Text {

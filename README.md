@@ -25,7 +25,7 @@
 - **原文与导出**：查看原始邮件头 + 正文，导出为 `.eml`。
 - **无障碍 / 可自动化**：顶栏、侧栏、文件夹、列表行、阅读区按钮、待办面板，以及写信 / 设置 / 待办 / 账户 / 原文 / 确认等对话框的主要按钮都暴露辅助功能（AX）名称与 `AXPress` 动作，VoiceOver 或基于辅助功能的自动化可以按名称读取并操作界面。
 - **本地持久化**：SQLite（`mail.db`），设置页显示真实占用大小；窗口大小与位置也会记住，下次启动恢复。首次启动是**空邮箱**，不会塞入演示邮件；需要演示数据时加 `--demo`（与设计稿一致的 6 封主邮件 + 若干其它邮件，含两个会话示例）。
-- **DTK 控件**：引入 `dtk6declarative`，视图/更多/移动菜单与设置开关使用 DTK 控件，整体启用 Chameleon 样式；弹窗与 Toast 增加柔和阴影与滚动渐隐，其余界面保持自有设计语言。
+- **自绘组件**：菜单（`AppMenu`）、开关（`AppSwitch`）、阴影（`SoftShadow`）等全部 QML 自绘，与设计稿保持一致；不再依赖 DTK 控件（macOS / Linux 表现一致）。
 - **Agent 原生支持**：
   - 本地 JSON-RPC 2.0（Unix socket），带能力发现（`system.capabilities`）；
   - `dearline-cli` 命令行；
@@ -38,11 +38,7 @@
 
 源码在本地工作区，构建机为 `dev233`（Arch Linux，Qt 6.12，Ninja，SQLite 驱动齐全）。
 
-依赖：Qt 6（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）+ `dtk6declarative`（DTK 6 控件与 Chameleon 样式）。dev233 上已安装：
-
-```bash
-sudo pacman -S dtk6declarative
-```
+依赖：Qt 6（Core/Gui/Qml/Quick/QuickControls2/Sql/Network/Test）。dev233 上 Qt 6.12 与 Ninja 已就绪。
 
 ```bash
 # 1) 从本工作区同步到 dev233（在工作区根目录执行）
@@ -210,7 +206,7 @@ MCP（stdio）配置示例：
 
 ![标签管理](docs/screenshots/labels.png)
 
-![DTK 视图菜单](docs/screenshots/view-menu.png)
+![视图菜单](docs/screenshots/view-menu.png)
 
 ![待办](docs/screenshots/todo.png)
 
@@ -248,7 +244,7 @@ scripts/     离屏渲染 / Agent 演示脚本
 ![macOS 原生窗口](docs/screenshots/macos-window.png)
 
 macOS 上使用透明标题栏并隐藏标题：窗口背景与顶栏同为 `#F0F4FE`，红绿灯直接叠在应用顶栏上，实测整块顶栏颜色差 ≤1/255，看不到接缝（截图为本机真实窗口，取自 `scripts/package-macos.sh` 产出的 `Dearline.app`）。
-macOS 版使用 Qt 6.12（可用 `aqtinstall` 或 Homebrew），DTK 在 macOS 上由 `qml-fallback/org/deepin/dtk` 映射到 QtQuick.Controls，控件样式固定为 Fusion（macOS 原生样式不允许自定义输入框背景）。
+macOS 版使用 Qt 6.12（可用 `aqtinstall` 或 Homebrew），控件全部为应用自绘，macOS 与 Linux 使用同一套 QML（无平台差异模块）。
 
 ```bash
 QT_PREFIX=/path/to/Qt/6.12.0/macos scripts/package-macos.sh

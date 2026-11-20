@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import org.deepin.dtk 1.0 as Dtk
 
 Item {
     id: root
@@ -482,11 +481,12 @@ Item {
                     width: parent.width
                     spacing: 10
 
-                    Dtk.Switch {
+                    AppSwitch {
                         id: mailEnabled
+                        theme: root.theme
+                        accessibleName: "启用 IMAP 收信与 SMTP 发信"
                         anchors.verticalCenter: parent.verticalCenter
                         checked: true
-                        palette.highlight: root.theme.brand
                     }
 
                     Text {

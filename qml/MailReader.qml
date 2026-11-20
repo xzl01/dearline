@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
-import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
