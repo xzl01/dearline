@@ -84,6 +84,64 @@ private slots:
         QCOMPARE(mail.attachments.first().name, QStringLiteral("中文报告.pdf"));
     }
 
+    void buildProducesMultipartAlternativeForHtml()
+    {
+        Mail mail;
+        mail.to << QStringLiteral("bob@example.com");
+        mail.subject = QStringLiteral("HTML 发送");
+        mail.body = QStringLiteral("纯文本正文");
+        mail.bodyHtml = MimeParser::textToHtml(mail.body);
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("我"),
+                                                   QStringLiteral("me@example.com"));
+        QVERIFY2(built.contains("multipart/alternative"), built.left(500).constData());
+        QVERIFY(built.contains("text/plain"));
+        QVERIFY(built.contains("text/html"));
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(parsed.body.trimmed(), QStringLiteral("纯文本正文"));
+        QVERIFY(parsed.bodyHtml.contains(QStringLiteral("纯文本正文")));
+    }
+
+    void buildHtmlWithAttachmentNestsAlternative()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("note.txt"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("html attachment");
+        }
+        Mail mail;
+        mail.to << QStringLiteral("bob@example.com");
+        mail.subject = QStringLiteral("HTML + 附件");
+        mail.body = QStringLiteral("正文");
+        mail.bodyHtml = MimeParser::textToHtml(mail.body);
+        Attachment a;
+        a.name = QStringLiteral("说明.txt");
+        a.mime = QStringLiteral("text/plain");
+        a.size = 14;
+        a.localPath = path;
+        mail.attachments << a;
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("我"),
+                                                   QStringLiteral("me@example.com"));
+        QVERIFY(built.contains("multipart/mixed"));
+        QVERIFY(built.contains("multipart/alternative"));
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(parsed.attachments.size(), 1);
+        QCOMPARE(parsed.attachments.first().name, QStringLiteral("说明.txt"));
+        QVERIFY(parsed.bodyHtml.contains(QStringLiteral("正文")));
+    }
+
+    void textToHtmlEscapesAndLinks()
+    {
+        const QString html =
+            MimeParser::textToHtml(QStringLiteral("a & b\n\n<x> https://example.com/x"));
+        QVERIFY(html.contains(QStringLiteral("&amp;")));
+        QVERIFY(html.contains(QStringLiteral("&lt;x&gt;")));
+        QVERIFY(html.contains(QStringLiteral("<a href=\"https://example.com/x\">")));
+        QVERIFY(html.contains(QStringLiteral("<p>")));
+    }
+
     void buildRoundTripsChineseAttachmentName()
     {
         QTemporaryDir dir;

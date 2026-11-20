@@ -470,6 +470,29 @@ def check_happy(agent, imap_state, smtp_state, account_id):
     else:
         fail("发件箱", f"仍有 {pending} 封待发")
 
+    # HTML 格式发送：multipart/alternative 同时带纯文本与 HTML 两份正文
+    smtp_state["messages"].clear()
+    agent.rpc("mail.send", {"to": ["dest@example.com"], "subject": "HTML 格式发送测试",
+                            "body": "第一段\n\n第二段", "html": True})
+    captured_html = wait_until(lambda: smtp_state["messages"], 25)
+    if captured_html:
+        raw_html = captured_html[0]
+        parsed_html = BytesParser(policy=policy.default).parsebytes(raw_html)
+        types = [part.get_content_type() for part in parsed_html.walk()]
+        text = raw_html.decode("utf-8", "ignore")
+        if "multipart/alternative" in text and "text/plain" in types and "text/html" in types:
+            ok("HTML 格式发送同时带纯文本与 HTML", str(types))
+        else:
+            fail("HTML 格式发送", str(types))
+        html_part = next((p for p in parsed_html.walk() if p.get_content_type() == "text/html"), None)
+        if html_part is not None and "<p>第一段</p>" in html_part.get_content():
+            ok("HTML 正文段落正确")
+        else:
+            fail("HTML 正文", html_part.get_content()[:120] if html_part else "no html part")
+    else:
+        fail("HTML 格式发送", "25 秒内没有收到")
+    wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 20)
+
     sent_list = agent.rpc("mail.list", {"folder": "sent"})
     sent_mails = sent_list.get("mails") or []
     if any("E2E 发信测试" in m.get("subject", "") for m in sent_mails):

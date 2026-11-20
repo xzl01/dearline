@@ -1,5 +1,7 @@
 #include "core/AppController.h"
 
+#include "core/MimeParser.h"
+
 #include "core/AppLog.h"
 #include "core/ImapClient.h"
 #include "core/MailSyncService.h"
@@ -607,6 +609,7 @@ void AppController::openCompose(const QString &mode, const QString &id)
     data.insert(QStringLiteral("body"), QString());
     data.insert(QStringLiteral("attachments"), QVariantList());
     data.insert(QStringLiteral("draftId"), QString());
+    data.insert(QStringLiteral("format"), QStringLiteral("text"));
 
     const QString signature = m_store->signature();
     if (!signature.trimmed().isEmpty())
@@ -669,6 +672,9 @@ void AppController::openDraft(const QString &id)
     data.insert(QStringLiteral("subject"), draft.value(QStringLiteral("subject")).toString());
     data.insert(QStringLiteral("body"), draft.value(QStringLiteral("body")).toString());
     data.insert(QStringLiteral("attachments"), draft.value(QStringLiteral("attachments")).toList());
+    data.insert(QStringLiteral("format"),
+                draft.value(QStringLiteral("bodyHtml")).toString().isEmpty()
+                    ? QStringLiteral("text") : QStringLiteral("html"));
     m_composeData = data;
     m_composeVisible = true;
     ++m_composeRevision;
@@ -685,6 +691,7 @@ void AppController::openComposeWith(const QString &to, const QString &subject, c
     data.insert(QStringLiteral("body"), body);
     data.insert(QStringLiteral("attachments"), QVariantList());
     data.insert(QStringLiteral("draftId"), QString());
+    data.insert(QStringLiteral("format"), QStringLiteral("text"));
     m_composeData = data;
     m_composeVisible = true;
     ++m_composeRevision;
@@ -707,8 +714,10 @@ void AppController::closeComposeInternal(bool keepDraft)
         const bool hasContent = !to.trimmed().isEmpty() || !subject.trimmed().isEmpty()
             || !body.trimmed().isEmpty() || !composeAttachments().isEmpty();
         if (hasContent) {
+            const QString htmlBody = composeFormat() == QStringLiteral("html")
+                ? MimeParser::textToHtml(body) : QString();
             m_store->saveDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
-                               QStringLiteral("ui"));
+                               QStringLiteral("ui"), htmlBody);
             showToast(QStringLiteral("已保存到草稿箱"), true);
         }
     }
@@ -733,15 +742,44 @@ QList<Attachment> AppController::composeAttachments() const
     return out;
 }
 
+QString AppController::composeFormat() const
+{
+    const QString format = m_composeData.value(QStringLiteral("format")).toString();
+    return format == QStringLiteral("html") ? QStringLiteral("html") : QStringLiteral("text");
+}
+
+void AppController::setComposeFormat(const QString &format)
+{
+    if (!m_composeVisible)
+        return;
+    const QString normalized = format == QStringLiteral("html") ? QStringLiteral("html")
+                                                                 : QStringLiteral("text");
+    if (composeFormat() == normalized)
+        return;
+    m_composeData.insert(QStringLiteral("format"), normalized);
+    ++m_composeRevision;
+    emit composeChanged();
+}
+
+// 当前写信格式对应的 HTML 正文（纯文本格式返回空）。
+QString AppController::composeHtmlBody() const
+{
+    if (composeFormat() != QStringLiteral("html"))
+        return {};
+    return MimeParser::textToHtml(m_composeData.value(QStringLiteral("body")).toString());
+}
+
 bool AppController::sendCompose(const QString &to, const QString &subject, const QString &body)
 {
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
+    const QString htmlBody = composeFormat() == QStringLiteral("html")
+        ? MimeParser::textToHtml(body) : QString();
     QString error;
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(to), subject, body, composeAttachments(),
-                        QStringLiteral("ui"), &error)
+                        QStringLiteral("ui"), &error, htmlBody)
         : m_store->sendDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
-                             QStringLiteral("ui"), &error);
+                             QStringLiteral("ui"), &error, htmlBody);
     if (id.isEmpty()) {
         if (!error.isEmpty())
             showToast(error, false);
@@ -761,17 +799,18 @@ bool AppController::sendOpenCompose(const QString &actor)
     if (!m_composeVisible)
         return false;
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
+    const QString body = m_composeData.value(QStringLiteral("body")).toString();
+    const QString htmlBody = composeFormat() == QStringLiteral("html")
+        ? MimeParser::textToHtml(body) : QString();
     QString error;
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                         m_composeData.value(QStringLiteral("subject")).toString(),
-                        m_composeData.value(QStringLiteral("body")).toString(),
-                        composeAttachments(), actor, &error)
+                        body, composeAttachments(), actor, &error, htmlBody)
         : m_store->sendDraft(draftId,
                              splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                              m_composeData.value(QStringLiteral("subject")).toString(),
-                             m_composeData.value(QStringLiteral("body")).toString(),
-                             composeAttachments(), actor, &error);
+                             body, composeAttachments(), actor, &error, htmlBody);
     if (id.isEmpty()) {
         if (!error.isEmpty())
             showToast(error, false);
@@ -789,8 +828,10 @@ bool AppController::sendOpenCompose(const QString &actor)
 QString AppController::saveDraftCompose(const QString &to, const QString &subject, const QString &body)
 {
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
+    const QString htmlBody = composeFormat() == QStringLiteral("html")
+        ? MimeParser::textToHtml(body) : QString();
     const QString id = m_store->saveDraft(draftId, splitRecipients(to), subject, body,
-                                          composeAttachments(), QStringLiteral("ui"));
+                                          composeAttachments(), QStringLiteral("ui"), htmlBody);
     closeComposeInternal(false);
     showToast(QStringLiteral("草稿已保存"), true);
     return id;

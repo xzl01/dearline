@@ -71,7 +71,7 @@
 | `mail.source` | `id` | 原始邮件（头信息 + 正文） |
 | `mail.export` | `id`, `path` | 导出 `.eml` |
 | `mail.search` | `query`, `limit`, `account` | 全局搜索（支持语法，见下） |
-| `mail.send` | `to`, `subject`, `body`, `attachments` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组；配置 SMTP 时进入后台发件箱 |
+| `mail.send` | `to`, `subject`, `body`, `attachments`, `html?` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组；`html:true` 时用 multipart/alternative 同时发送 HTML 版本；配置 SMTP 时进入后台发件箱 |
 | `mail.retrySend` | `id?` | 重新发送发送失败的邮件（`id` 省略则重试全部），返回 `requeued` 数量 |
 | `mail.reply` | `id`, `body`, `all` | 回复，原邮件会标为已读 |
 | `mail.forward` | `id`, `to`, `body` | 转发 |
@@ -100,7 +100,7 @@
 | `todo.update` | `id`, `title?`, `due?`, `notes?`, `priority?`, `completed?`, `mailId?`, `account?` | 修改待办 |
 | `todo.complete` | `id`, `completed?` | 完成 / 重新打开 |
 | `todo.delete` | `id` | 删除待办 |
-| `draft.save` | `id?`, `to`, `subject`, `body`, `attachments` | 新建或更新草稿 |
+| `draft.save` | `id?`, `to`, `subject`, `body`, `attachments`, `html?` | 新建或更新草稿；`html:true` 保存 HTML 格式草稿 |
 | `settings.get` | — | 签名、会话视图、排序、自动收信、`richText`（阅读区 HTML 排版）、标签 |
 | `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?`, `richText?` | 修改设置（`autoSync` 每 5 分钟自动收信，`richText` 阅读区用 HTML 排版） |
 | `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailRichText`、`mailSyncing`、`mailSyncError`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |

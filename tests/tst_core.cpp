@@ -1,6 +1,7 @@
 #include "agent/AgentServer.h"
 #include "core/AppController.h"
 #include "core/MailStore.h"
+#include "core/MimeParser.h"
 
 #include <QFile>
 #include <QSet>
@@ -640,6 +641,38 @@ void composeCloseSavesDraft()
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(file.readAll().contains("附件测试"));
+    }
+
+    void sendHtmlFormatAndDraft()
+    {
+        const QString html = MimeParser::textToHtml(QStringLiteral("第一段\n\n第二段"));
+        QVERIFY(html.contains(QStringLiteral("第一段")));
+        const QString id = m_store->send({QStringLiteral("a@b.com")}, QStringLiteral("HTML 发送"),
+                                         QStringLiteral("第一段\n\n第二段"),
+                                         QStringLiteral("agent"), nullptr, html);
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(m_store->mail(id).value(QStringLiteral("bodyHtml")).toString(), html);
+        // MIME 构建（multipart/alternative）由 tst_mime 覆盖，这里只校验数据层持久化
+
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("c@d.com")},
+                                                  QStringLiteral("HTML 草稿"),
+                                                  QStringLiteral("草稿正文"),
+                                                  QStringLiteral("agent"), html);
+        QVERIFY(!draftId.isEmpty());
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("bodyHtml")).toString(), html);
+    }
+
+    void composeFormatSwitch()
+    {
+        m_app->openCompose(QStringLiteral("new"));
+        QVERIFY(m_app->composeVisible());
+        QCOMPARE(m_app->composeFormat(), QStringLiteral("text"));
+        m_app->setComposeFormat(QStringLiteral("html"));
+        QCOMPARE(m_app->composeFormat(), QStringLiteral("html"));
+        QCOMPARE(m_app->composeData().value(QStringLiteral("format")).toString(),
+                 QStringLiteral("html"));
+        m_app->closeCompose();
+        QVERIFY(!m_app->composeVisible());
     }
 
     void draftSend()

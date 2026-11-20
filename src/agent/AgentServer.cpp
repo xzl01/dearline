@@ -3,6 +3,7 @@
 #include "agent/RuntimeInfo.h"
 #include "core/AppController.h"
 #include "core/MailStore.h"
+#include "core/MimeParser.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -290,7 +291,8 @@ QJsonObject AgentServer::capabilities() const
                           QJsonObject{{QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"), true)},
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"), true)},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文（纯文本）"), true)},
-                                      {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件：[{name,mime,size,path}] 或文件路径数组"))}}));
+                                      {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件：[{name,mime,size,path}] 或文件路径数组"))},
+                                      {QStringLiteral("html"), arg(QStringLiteral("bool"), QStringLiteral("以 multipart/alternative 同时发送 HTML 版本"), false)}}));
     methods.append(method(QStringLiteral("mail.retrySend"), QStringLiteral("重新发送失败或待发的邮件（id 省略则全部）"),
                            QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id，可省略"))}}));
     methods.append(method(QStringLiteral("mail.reply"), QStringLiteral("回复邮件"),
@@ -393,7 +395,8 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"))},
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"))},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文"))},
-                                      {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件元数据"))}}));
+                                      {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件元数据"))},
+                                      {QStringLiteral("html"), arg(QStringLiteral("bool"), QStringLiteral("草稿按 HTML 格式保存"), false)}}));
     methods.append(method(QStringLiteral("settings.get"), QStringLiteral("读取签名、会话视图、排序与自动收信设置")));
     methods.append(method(QStringLiteral("settings.set"), QStringLiteral("修改签名 / 会话视图 / 排序 / 自动收信"),
                           QJsonObject{{QStringLiteral("signature"), arg(QStringLiteral("string"), QStringLiteral("新签名"))},
@@ -549,10 +552,12 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
         const QString subject = params.value(QStringLiteral("subject")).toString();
         const QString body = params.value(QStringLiteral("body")).toString();
+        const bool html = params.value(QStringLiteral("html")).toBool(false);
+        const QString htmlBody = html ? MimeParser::textToHtml(body) : QString();
         QString error;
         const QString id = m_store->send(to, subject, body,
                                          attachmentsFromJson(params.value(QStringLiteral("attachments"))),
-                                         QStringLiteral("agent"), &error);
+                                         QStringLiteral("agent"), &error, htmlBody);
         if (id.isEmpty())
             return fail(-32602, error);
         return ok(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("mail"), QJsonObject::fromVariantMap(m_store->mail(id))}});
@@ -870,9 +875,11 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QStringList to = stringListFrom(params.value(QStringLiteral("to")));
         const QString subject = params.value(QStringLiteral("subject")).toString();
         const QString body = params.value(QStringLiteral("body")).toString();
+        const bool html = params.value(QStringLiteral("html")).toBool(false);
+        const QString htmlBody = html ? MimeParser::textToHtml(body) : QString();
         const QString id = m_store->saveDraft(draftId, to, subject, body,
                                               attachmentsFromJson(params.value(QStringLiteral("attachments"))),
-                                              QStringLiteral("agent"));
+                                              QStringLiteral("agent"), htmlBody);
         return ok(QJsonObject{{QStringLiteral("id"), id}});
     }
     if (methodName == QStringLiteral("settings.get")) {

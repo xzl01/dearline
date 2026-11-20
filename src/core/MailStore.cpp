@@ -2152,13 +2152,14 @@ bool MailStore::exportEml(const QString &id, const QString &path, QString *error
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
-                        const QString &actor, QString *error)
+                        const QString &actor, QString *error, const QString &htmlBody)
 {
-    return send(to, subject, body, {}, actor, error);
+    return send(to, subject, body, {}, actor, error, htmlBody);
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
-                        const QList<Attachment> &attachments, const QString &actor, QString *error)
+                        const QList<Attachment> &attachments, const QString &actor, QString *error,
+                        const QString &htmlBody)
 {
     QStringList recipients;
     for (const QString &r : to) {
@@ -2189,6 +2190,7 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     m.to = recipients;
     m.subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
     m.body = body;
+    m.bodyHtml = htmlBody; // 选了 HTML 发送格式时同时带 HTML 正文
     m.date = QDateTime::currentDateTime();
     m.folder = QStringLiteral("sent");
     m.avatar = QStringLiteral("我");
@@ -2214,7 +2216,7 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
 
 QString MailStore::sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
-                             const QString &actor, QString *error)
+                             const QString &actor, QString *error, const QString &htmlBody)
 {
     Mail *draft = findMail(draftId);
     if (!draft) {
@@ -2238,6 +2240,7 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
     draft->to = recipients;
     draft->subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
     draft->body = body;
+    draft->bodyHtml = htmlBody;
     draft->date = QDateTime::currentDateTime();
     draft->folder = QStringLiteral("sent");
     draft->attachments = cleanAttachments(attachments);
@@ -2391,14 +2394,14 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
 }
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
-                             const QString &body, const QString &actor)
+                             const QString &body, const QString &actor, const QString &htmlBody)
 {
-    return saveDraft(draftId, to, subject, body, {}, actor);
+    return saveDraft(draftId, to, subject, body, {}, actor, htmlBody);
 }
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
-                             const QString &actor)
+                             const QString &actor, const QString &htmlBody)
 {
     Mail *existing = draftId.isEmpty() ? nullptr : findMail(draftId);
     if (existing && existing->folder == QStringLiteral("drafts")) {
@@ -2406,6 +2409,7 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
         existing->to = to;
         existing->subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
         existing->body = body;
+        existing->bodyHtml = htmlBody;
         existing->date = QDateTime::currentDateTime();
         existing->attachments = cleanAttachments(attachments);
         saveMail(*existing);
@@ -2433,6 +2437,7 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
     m.to = to;
     m.subject = subject.trimmed().isEmpty() ? QStringLiteral("(无主题)") : subject.trimmed();
     m.body = body;
+    m.bodyHtml = htmlBody;
     m.date = QDateTime::currentDateTime();
     m.folder = QStringLiteral("drafts");
     m.avatar = QStringLiteral("我");

@@ -591,6 +591,47 @@ QString encodedParamName(const QString &param, const QString &value)
 
 } // namespace
 
+
+QString escapeHtmlText(const QString &text)
+{
+    QString out = text;
+    out.replace(QLatin1Char('&'), QStringLiteral("&amp;"));
+    out.replace(QLatin1Char('<'), QStringLiteral("&lt;"));
+    out.replace(QLatin1Char('>'), QStringLiteral("&gt;"));
+    out.replace(QLatin1Char('"'), QStringLiteral("&quot;"));
+    return out;
+}
+
+// 纯文本 -> 简单 HTML：空行分段，段内换行变 <br>，URL 自动加链接。
+QString htmlFromPlainText(const QString &text)
+{
+    static const QRegularExpression paragraphBreak(QStringLiteral("\\n[ \\t]*\\n+"));
+    static const QRegularExpression urlRe(QStringLiteral("(https?://[^\\s<&]+)"));
+    QString out;
+    const QStringList paragraphs = text.split(paragraphBreak);
+    for (const QString &raw : paragraphs) {
+        QString p = escapeHtmlText(raw.trimmed());
+        if (p.isEmpty())
+            continue;
+        QString linked;
+        int last = 0;
+        auto it = urlRe.globalMatch(p);
+        while (it.hasNext()) {
+            const auto match = it.next();
+            linked += p.mid(last, match.capturedStart() - last);
+            const QString url = match.captured(1);
+            linked += QStringLiteral("<a href=\"") + url + QStringLiteral("\">") + url + QStringLiteral("</a>");
+            last = match.capturedEnd();
+        }
+        linked += p.mid(last);
+        linked.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+        out += QStringLiteral("<p>") + linked + QStringLiteral("</p>\n");
+    }
+    if (out.isEmpty())
+        out = QStringLiteral("<p></p>\n");
+    return out;
+}
+
 bool collectAttachment(const Part &part, int depth, const QString &name, QByteArray *data,
                          QString *mime)
 {
@@ -754,18 +795,38 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
     }
     out += QStringLiteral("MIME-Version: 1.0\r\n");
 
+    // HTML 正文时用 multipart/alternative 同时带纯文本与 HTML 两份，收件方任选其一。
+    const QString altBoundary = boundary + QStringLiteral("-alt");
+    auto bodySection = [&]() {
+        QString s;
+        if (mail.bodyHtml.isEmpty()) {
+            s += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
+            s += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
+            s += wrappedBase64(mail.body.toUtf8());
+            return s;
+        }
+        s += QStringLiteral("Content-Type: multipart/alternative; boundary=\"")
+            + altBoundary + QStringLiteral("\"\r\n\r\n");
+        s += QStringLiteral("--") + altBoundary + QStringLiteral("\r\n");
+        s += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
+        s += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
+        s += wrappedBase64(mail.body.toUtf8());
+        s += QStringLiteral("--") + altBoundary + QStringLiteral("\r\n");
+        s += QStringLiteral("Content-Type: text/html; charset=UTF-8\r\n");
+        s += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
+        s += wrappedBase64(mail.bodyHtml.toUtf8());
+        s += QStringLiteral("--") + altBoundary + QStringLiteral("--\r\n");
+        return s;
+    };
+
     if (mail.attachments.isEmpty()) {
-        out += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
-        out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
-        out += wrappedBase64(mail.body.toUtf8());
+        out += bodySection();
         return out.toUtf8();
     }
 
     out += QStringLiteral("Content-Type: multipart/mixed; boundary=\"") + boundary + QStringLiteral("\"\r\n\r\n");
     out += QStringLiteral("--") + boundary + QStringLiteral("\r\n");
-    out += QStringLiteral("Content-Type: text/plain; charset=UTF-8\r\n");
-    out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
-    out += wrappedBase64(mail.body.toUtf8());
+    out += bodySection();
     for (const Attachment &a : mail.attachments) {
         QByteArray data;
         if (!a.localPath.isEmpty()) {
@@ -798,6 +859,12 @@ bool MimeParser::extractAttachment(const QByteArray &raw, const QString &name,
     root.headers = parseHeaders(header);
     root.body = body;
     return collectAttachment(root, 0, name, data, mime);
+}
+
+
+QString MimeParser::textToHtml(const QString &text)
+{
+    return htmlFromPlainText(text);
 }
 
 } // namespace Dearline

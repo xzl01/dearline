@@ -108,6 +108,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
 - HTML 正文按 Qt 富文本子集渲染；复杂 CSS、表格、内嵌图片不保证还原，脚本/远程图片不加载。
+- HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
 
 ## 7. 故障排查

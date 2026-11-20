@@ -487,6 +487,39 @@ Item {
             spacing: 12
 
             Rectangle {
+                id: formatButton
+                objectName: "composeFormatButton"
+                width: 132
+                height: 42
+                radius: 9
+                color: formatMouse.containsMouse ? "#F6F8FC" : "#FFFFFF"
+                border.width: 1
+                border.color: "#E4E8EF"
+
+                Accessible.role: Accessible.Button
+                Accessible.name: app.composeFormat === "html"
+                                 ? "当前为 HTML 格式，点击切换为纯文本"
+                                 : "当前为纯文本格式，点击切换为 HTML"
+                Accessible.onPressAction: app.setComposeFormat(app.composeFormat === "html" ? "text" : "html")
+
+                Text {
+                    anchors.centerIn: parent
+                    text: app.composeFormat === "html" ? "格式：HTML" : "格式：纯文本"
+                    color: app.composeFormat === "html" ? root.theme.brand : root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 14
+                }
+
+                MouseArea {
+                    id: formatMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: app.setComposeFormat(app.composeFormat === "html" ? "text" : "html")
+                }
+            }
+
+            Rectangle {
                 width: 108
                 height: 42
                 radius: 9

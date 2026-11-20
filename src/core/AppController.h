@@ -35,6 +35,7 @@ public:
     Q_PROPERTY(bool settingsVisible READ settingsVisible NOTIFY settingsVisibleChanged)
     Q_PROPERTY(QVariantMap composeData READ composeData NOTIFY composeChanged)
     Q_PROPERTY(int composeRevision READ composeRevision NOTIFY composeChanged)
+    Q_PROPERTY(QString composeFormat READ composeFormat NOTIFY composeChanged)
     Q_PROPERTY(QString folder READ folder NOTIFY filterStateChanged)
     Q_PROPERTY(bool unreadOnly READ unreadOnly NOTIFY filterStateChanged)
     Q_PROPERTY(QString query READ query NOTIFY filterStateChanged)
@@ -141,6 +142,8 @@ public slots:
     void openCompose(const QString &mode = QStringLiteral("new"), const QString &id = QString());
     void openComposeWith(const QString &to, const QString &subject, const QString &body);
     void openDraft(const QString &id);
+    QString composeFormat() const;
+    void setComposeFormat(const QString &format);
     void closeCompose();
     void closeComposeInternal(bool keepDraft);
     bool sendCompose(const QString &to, const QString &subject, const QString &body);
@@ -197,6 +200,7 @@ public slots:
     void startNextSyncInQueue();
     void pushReadState(const QString &mailId);
     void pushStarState(const QString &mailId);
+    QString composeHtmlBody() const;
     void pushReadStates(const QStringList &mailIds);
 
 signals:
