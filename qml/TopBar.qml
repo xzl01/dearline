@@ -140,6 +140,68 @@ Rectangle {
         }
     }
 
+    // 收信状态：同步中转圈，失败时给一个可点击的提示（点开当前账户的邮件设置）。
+    Item {
+        id: syncStatus
+        anchors.right: gearButton.left
+        anchors.rightMargin: 26
+        anchors.verticalCenter: parent.verticalCenter
+        width: syncContent.implicitWidth
+        height: 24
+        visible: app.mailSyncing || app.mailSyncError.length > 0
+
+        Row {
+            id: syncContent
+            anchors.centerIn: parent
+            spacing: 8
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: app.mailSyncing
+                name: "spinner"
+                size: 16
+                color: theme.brandText
+                strokeWidth: 2
+                RotationAnimation on rotation {
+                    running: app.mailSyncing
+                    loops: Animation.Infinite
+                    from: 0
+                    to: 360
+                    duration: 900
+                }
+            }
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !app.mailSyncing && app.mailSyncError.length > 0
+                name: "alert"
+                size: 16
+                color: "#D92D20"
+                strokeWidth: 1.8
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: app.mailSyncing ? "正在收信…" : "收信失败"
+                color: app.mailSyncing ? theme.textSecondary : "#B42318"
+                font.family: theme.fontFamily
+                font.pixelSize: 13
+                font.weight: Font.Medium
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: -6
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                if (!app.mailSyncing && app.mailSyncError.length > 0)
+                    app.requestMailSettings()
+            }
+        }
+    }
+
     Item {
         id: gearButton
         anchors.right: avatarItem.left

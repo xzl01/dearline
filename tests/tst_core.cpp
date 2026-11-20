@@ -171,6 +171,30 @@ private slots:
         QCOMPARE(store.retryOutbox(), 0);
     }
 
+    void syncStatusProperties()
+    {
+        const QString id = m_app->createAccount(QStringLiteral("状态测试"),
+                                                QStringLiteral("status@example.com"), QString());
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(m_app->mailSyncError(), QString());
+
+        QVERIFY(m_app->updateAccount(id, QVariantMap{
+            {QStringLiteral("lastMailError"), QStringLiteral("认证失败：请检查用户名与密码")},
+            {QStringLiteral("lastMailSyncLabel"), QStringLiteral("08:00")},
+        }));
+        QCOMPARE(m_app->mailSyncError(), QStringLiteral("认证失败：请检查用户名与密码"));
+
+        // 顶栏「收信失败」点一下应该带着当前账户打开邮件设置。
+        QSignalSpy spy(m_app, &AppController::mailSettingsRequested);
+        m_app->requestMailSettings();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toMap().value(QStringLiteral("id")).toString(), id);
+
+        QVERIFY(m_app->updateAccount(id, QVariantMap{
+            {QStringLiteral("lastMailError"), QString()}}));
+        QCOMPARE(m_app->mailSyncError(), QString());
+    }
+
     void remoteUpsertMergesBatch()
     {
         const QString accountId = m_store->createAccount(QStringLiteral("网络"),

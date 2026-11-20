@@ -286,6 +286,10 @@ def check_happy(agent, imap_state, smtp_state, account_id):
         fail("IMAP 同步结束", "30 秒内仍未结束")
     else:
         ok("IMAP 同步结束")
+    if not state.get("mailSyncError"):
+        ok("同步成功时没有错误信息")
+    else:
+        fail("mailSyncError", str(state.get("mailSyncError")))
 
     listed = agent.rpc("mail.list", {"folder": "inbox"})
     mails = listed.get("mails") or listed.get("items") or []

@@ -136,6 +136,13 @@ Window {
         }
     }
 
+    Connections {
+        target: app
+        function onMailSettingsRequested(account) {
+            mailAccountDialog.openAccount(account)
+        }
+    }
+
     Rectangle {
         id: agentChip
         visible: agentServer.clientCount > 0 && !app.agentPanelVisible

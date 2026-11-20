@@ -917,6 +917,7 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             {QStringLiteral("mailSyncing"), m_app->mailSyncing()},
             {QStringLiteral("mailAutoSync"), m_app->mailAutoSync()},
             {QStringLiteral("failedSends"), m_store->failedOutboxCount()},
+            {QStringLiteral("mailSyncError"), m_app->mailSyncError()},
             {QStringLiteral("smtpSending"), m_app->smtpSending()},
             {QStringLiteral("pendingOutbox"), int(m_store->pendingOutbox().size())},
             {QStringLiteral("folders"), folders},

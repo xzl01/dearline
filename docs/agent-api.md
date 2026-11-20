@@ -102,7 +102,7 @@
 | `draft.save` | `id?`, `to`, `subject`, `body`, `attachments` | 新建或更新草稿 |
 | `settings.get` | — | 签名、会话视图、排序、自动收信、标签 |
 | `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?` | 修改设置（`autoSync` 为每 5 分钟自动收信） |
-| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailSyncing`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |
+| `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailSyncing`、`mailSyncError`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |
 | `ui.select` | `id` | 在界面中展示邮件（不标已读） |
 | `ui.folder` | `folder` | 切换文件夹（会清空搜索） |
 | `ui.search` | `query` | 在界面中搜索 |

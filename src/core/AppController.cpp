@@ -983,6 +983,7 @@ bool AppController::setCurrentAccount(const QString &id)
     }
     clearSelection();
     emit accountsChanged();
+    emit mailSyncChanged(); // 同步状态是跟着当前账户走的
     return true;
 }
 
@@ -1044,6 +1045,22 @@ bool AppController::retrySend(const QString &id)
 bool AppController::mailSyncing() const
 {
     return m_mailSync && m_mailSync->busy();
+}
+
+QString AppController::mailSyncError() const
+{
+    return m_store->account(m_store->currentAccountId())
+        .value(QStringLiteral("lastMailError")).toString();
+}
+
+void AppController::requestMailSettings()
+{
+    const QVariantMap account = m_store->account(m_store->currentAccountId());
+    if (account.isEmpty()) {
+        requestAddAccount();
+        return;
+    }
+    emit mailSettingsRequested(account);
 }
 
 void AppController::syncMailAccount(const QString &id)

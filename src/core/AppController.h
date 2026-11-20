@@ -52,6 +52,7 @@ public:
     Q_PROPERTY(int openTaskCount READ openTaskCount NOTIFY tasksChanged)
     Q_PROPERTY(bool syncing READ syncing NOTIFY syncChanged)
     Q_PROPERTY(bool mailSyncing READ mailSyncing NOTIFY mailSyncChanged)
+    Q_PROPERTY(QString mailSyncError READ mailSyncError NOTIFY mailSyncChanged)
     Q_PROPERTY(bool smtpSending READ smtpSending NOTIFY smtpChanged)
     Q_PROPERTY(int failedSends READ failedSends NOTIFY smtpChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY viewStateChanged)
@@ -96,6 +97,7 @@ public:
     int openTaskCount() const { return m_store->openTaskCount(); }
     bool syncing() const;
     bool mailSyncing() const;
+    QString mailSyncError() const;
     bool smtpSending() const;
     int failedSends() const;
     Q_INVOKABLE void retryFailedSends();
@@ -174,6 +176,7 @@ public slots:
     void syncMailAccount(const QString &id);
     Q_INVOKABLE void testMailSettings(const QVariantMap &fields);
     Q_INVOKABLE void requestAddAccount();
+    Q_INVOKABLE void requestMailSettings();
     Q_INVOKABLE void requestEmptyTrash();
     Q_INVOKABLE void restoreSelected();
     Q_INVOKABLE void acceptConfirm();
@@ -209,6 +212,7 @@ signals:
     void mailSyncChanged();
     void mailTestFinished(bool ok, const QString &message);
     void addAccountRequested();
+    void mailSettingsRequested(const QVariantMap &account);
     void mailAutoSyncChanged();
     void smtpChanged();
     void confirmChanged();
