@@ -13,6 +13,8 @@ Item {
     // surface（Chromium 会在 >16k 时丢内容甚至崩溃）；超过这个高度就让
     // WebEngine 内部滚动，外层只滚动到附件/按钮。
     property int maxViewportHeight: 600
+    property real scrollY: 0
+    readonly property real maxScroll: Math.max(0, contentHeight - height)
     property var outerScroller: null
     property real contentHeight: 140
     property bool loading: false
@@ -46,6 +48,8 @@ Item {
         settings.hyperlinkAuditingEnabled: false
         // 大 HTML 通过 file:// 临时文件加载，允许页面里的远程图片。
         settings.localContentCanAccessRemoteUrls: true
+
+        onScrollPositionChanged: root.scrollY = scrollPosition.y
 
         onLoadingChanged: function(info) {
             root.loading = info.status === WebEngineView.LoadStartedStatus
@@ -107,6 +111,46 @@ Item {
         }
     }
 
+    // WebEngine 内部滚动没有可见滚动条；在正文右侧画一条可拖动的细滚动条。
+    Rectangle {
+        id: scrollTrack
+        visible: root.contentHeight > root.height + 1
+        x: root.width - 8
+        y: 4
+        width: 6
+        height: root.height - 8
+        radius: 3
+        color: "#EEF1F6"
+
+        Rectangle {
+            id: scrollThumb
+            width: 6
+            radius: 3
+            color: "#C9D3E3"
+            height: Math.max(30, scrollTrack.height * Math.min(1, root.height / root.contentHeight))
+            y: Math.max(0, Math.min(scrollTrack.height - height,
+                    root.scrollY / Math.max(1, root.maxScroll) * (scrollTrack.height - height)))
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onPressed: function(mouse) {
+                root.scrollToPosition(mouse.y - scrollThumb.height / 2)
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed)
+                    root.scrollToPosition(mouse.y - scrollThumb.height / 2)
+            }
+        }
+    }
+
+    function scrollToPosition(thumbY) {
+        const range = Math.max(0, scrollTrack.height - scrollThumb.height)
+        const ratio = range > 0 ? Math.max(0, Math.min(1, thumbY / range)) : 0
+        const target = ratio * Math.max(0, contentHeight - height)
+        view.runJavaScript("window.scrollTo(0," + target + ")")
+    }
+
     property int measureTicks: 0
 
     Timer {
@@ -141,6 +185,7 @@ Item {
 
     function reload() {
         contentHeight = 140
+        scrollY = 0
         measureTicks = 0
         if (sourceUrl.length > 0) {
             view.url = sourceUrl

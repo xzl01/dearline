@@ -643,6 +643,7 @@ QString AppController::webBaseCss() const
         // 会把正文推到视口外，并形成满屏黑色竖线。拍平引用缩进，正文保持可读。
         "blockquote{margin:0!important;padding:0!important;border:0!important;}"
         "a{color:#2563EB;}"
+        // 长正文的滚动条由 QML 自绘（见 WebMailView.qml），隐藏 Chromium 自带滚动条。
         "::-webkit-scrollbar{display:none;}");
 }
 
