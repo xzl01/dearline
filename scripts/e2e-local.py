@@ -79,8 +79,17 @@ class ImapHandler(socketserver.StreamRequestHandler):
         self.wfile.write(data if isinstance(data, bytes) else data.encode())
         self.wfile.flush()
 
+    def finish(self):
+        state = self.server.state
+        state["active"] = max(0, int(state.get("active", 1)) - 1)
+        super().finish()
+
     def handle(self):
         state = self.server.state
+        # 记录登录次数与并发连接数，用来验证多账户是按顺序收的。
+        state["logins"] = int(state.get("logins", 0))
+        state["active"] = int(state.get("active", 0)) + 1
+        state["max_active"] = max(int(state.get("max_active", 0)), state["active"])
         self.reply("* OK [CAPABILITY IMAP4rev1] fake imap ready\r\n")
         selected = False
         while True:
@@ -98,6 +107,7 @@ class ImapHandler(socketserver.StreamRequestHandler):
             if cmd == "CAPABILITY":
                 self.reply(f"* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n{tag} OK CAPABILITY completed\r\n")
             elif cmd in ("LOGIN", "AUTHENTICATE"):
+                state["logins"] = int(state.get("logins", 0)) + 1
                 self.reply(f"{tag} OK LOGIN completed\r\n")
             elif cmd in ("SELECT", "EXAMINE"):
                 selected = True
@@ -425,13 +435,58 @@ def check_smtp_retry(agent, smtp_state):
         fail("成功后 failedSends", "没有归零")
 
 
+def check_multi_auto(agent, imap_state, imap_port, first_account_id):
+    """两个 IMAP 账户：一轮自动收信应该按顺序把两个账户都收完，且不并发。"""
+    second = agent.rpc("account.create",
+                       {"name": "第二个账户", "email": "second@example.com", "switch": False})
+    second_id = second["id"]
+    ok("创建第二个账户", second_id)
+    agent.rpc("account.update", {"id": second_id,
+                                 "imapHost": "127.0.0.1", "imapPort": imap_port,
+                                 "imapSecurity": "none", "imapFolder": "INBOX",
+                                 "username": "second@example.com", "password": "secret",
+                                 "mailSyncEnabled": True})
+    ok("第二个账户配置 IMAP")
+
+    deadline = time.time() + 45
+    counts = {}
+    while time.time() < deadline:
+        accounts = agent.rpc("account.list").get("accounts") or []
+        counts = {a.get("id", ""): a.get("mailCount", 0) for a in accounts}
+        if counts.get(first_account_id, 0) == 2 and counts.get(second_id, 0) == 2:
+            break
+        time.sleep(0.5)
+    if counts.get(first_account_id, 0) == 2 and counts.get(second_id, 0) == 2:
+        ok("两个账户都自动收完", f"机器计数 {counts}")
+    else:
+        fail("多账户自动收信", f"邮件数 {counts}")
+
+    if int(imap_state.get("logins", 0)) >= 2:
+        ok("两个账户各登录了一次", f"LOGIN {imap_state.get('logins')} 次")
+    else:
+        fail("账户登录次数", str(imap_state.get("logins")))
+    if int(imap_state.get("max_active", 0)) <= 1:
+        ok("收信按顺序执行，没有并发连接")
+    else:
+        fail("并发连接", f"max_active={imap_state.get('max_active')}")
+
+    for label, account_id in (("第一", first_account_id), ("第二", second_id)):
+        listed = agent.rpc("mail.list", {"folder": "inbox", "account": account_id})
+        mails = listed.get("mails") or []
+        subjects = [m.get("subject", "") for m in mails]
+        if len(mails) == 2 and any("本地 E2E 测试邮件" in s for s in subjects):
+            ok(f"{label}个账户收件箱内容正确")
+        else:
+            fail(f"{label}个账户收件箱", str(subjects))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", default=None)
     parser.add_argument("--app", default=None)
     parser.add_argument("--cli", default=None)
     parser.add_argument("--keep", action="store_true", help="保留临时数据目录，便于排查")
-    parser.add_argument("--scenario", choices=["happy", "smtp-auth-fail"], default="happy",
+    parser.add_argument("--scenario", choices=["happy", "smtp-auth-fail", "multi-account-auto"], default="happy",
                         help="happy=收信+发信全链路；smtp-auth-fail=认证失败后修复并重试")
     args = parser.parse_args()
 
@@ -497,6 +552,8 @@ def main():
 
         if args.scenario == "smtp-auth-fail":
             check_smtp_retry(agent, smtp_state)
+        elif args.scenario == "multi-account-auto":
+            check_multi_auto(agent, imap_state, imap_port, account_id)
         else:
             check_happy(agent, imap_state, smtp_state, account_id)
         print("[e2e] SMTP 命令序列：")

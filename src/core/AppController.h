@@ -187,6 +187,7 @@ public slots:
     void dropHiddenSelection();
     bool blockedInTrash();
     void autoSyncAccounts();
+    void startNextAutoSync();
     void pushReadState(const QString &mailId);
     void pushReadStates(const QStringList &mailIds);
 
@@ -249,6 +250,7 @@ private:
     MailSyncService *m_mailSync = nullptr;
     bool m_autoSyncPending = false;   // 当前这次收信是不是自动触发的
     QString m_lastAutoSyncError;      // 上次自动收信失败的原因，用于去重提示
+    QStringList m_autoSyncQueue;      // 本轮自动收信还没轮到的账户
     OutboxService *m_outbox = nullptr;
     bool m_testingMail = false;
     ConfirmKind m_confirm = ConfirmKind::None;
