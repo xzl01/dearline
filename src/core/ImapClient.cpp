@@ -108,7 +108,9 @@ bool ImapClient::connectToServer(const Account &account, QString *error)
     QByteArray greeting;
     if (!readLine(&greeting, error))
         return false;
-    if (!greeting.startsWith("* OK") && !greeting.startsWith("* PREAUTH")) {
+    // 服务器如果直接给 * PREAUTH，说明连接已经是认证状态，不能再发 LOGIN。
+    m_preauthenticated = greeting.startsWith("* PREAUTH");
+    if (!greeting.startsWith("* OK") && !m_preauthenticated) {
         if (error)
             *error = QStringLiteral("IMAP 服务器未就绪：%1").arg(QString::fromUtf8(greeting).trimmed());
         return false;
@@ -149,6 +151,13 @@ bool ImapClient::readLine(QByteArray *line, QString *error)
 
 bool ImapClient::readLiteral(int size, QByteArray *data, QString *error)
 {
+    // 防止异常/恶意服务器用一个超大 literal 把内存吃满（常见邮件远小于 50 MB）。
+    constexpr int kMaxLiteralBytes = 50 * 1024 * 1024;
+    if (size > kMaxLiteralBytes) {
+        if (error)
+            *error = QStringLiteral("邮件过大（%1 MB），已跳过").arg(size / 1024 / 1024);
+        return false;
+    }
     data->clear();
     data->reserve(size);
     while (data->size() < size) {
@@ -210,6 +219,8 @@ bool ImapClient::command(const QByteArray &tag, const QByteArray &text, QByteArr
 
 bool ImapClient::login(const Account &account, QString *error)
 {
+    if (m_preauthenticated)
+        return true;
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
     bool retryable = false;

@@ -23,6 +23,8 @@ public:
     bool rejectLogin = false;
     bool rejectPlainAuth = false;
     bool withAttachment = false;
+    bool preauth = false;
+    int hugeLiteralSize = 0;
     QStringList seenStoreCommands;
     bool sawPlainAuth = false;
     QSet<QByteArray> failingUids;
@@ -40,7 +42,7 @@ protected:
         emit ready();
         connect(&server, &QTcpServer::newConnection, &server, [&server, this]() {
             while (QTcpSocket *socket = server.nextPendingConnection()) {
-                socket->write("* OK mock IMAP\r\n");
+                socket->write(preauth ? "* PREAUTH mock IMAP\r\n" : "* OK mock IMAP\r\n");
                 QObject::connect(socket, &QTcpSocket::readyRead, socket, [socket, this]() {
                     QByteArray buffer = socket->property("buf").toByteArray();
                     buffer += socket->readAll();
@@ -55,7 +57,9 @@ protected:
                         const QByteArray tag = line.left(sp);
                         const QByteArray cmd = line.mid(sp + 1);
                         if (cmd.startsWith("LOGIN")) {
-                            if (rejectLogin)
+                            if (preauth)
+                                socket->write(tag + " NO already authenticated\r\n");
+                            else if (rejectLogin)
                                 socket->write(tag + " NO [PRIVACYREQUIRED] LOGIN disabled\r\n");
                             else
                                 socket->write(tag + " OK LOGIN completed\r\n");
@@ -73,6 +77,12 @@ protected:
                         } else if (cmd.startsWith("UID SEARCH")) {
                             socket->write("* SEARCH 10 11\r\n" + tag + " OK SEARCH completed\r\n");
                         } else if (cmd.startsWith("UID FETCH")) {
+                            if (hugeLiteralSize > 0) {
+                                // 只声明一个超大 literal，不发送正文：客户端应在读取前就拒绝。
+                                socket->write("* 1 FETCH (UID 10 BODY[] {"
+                                              + QByteArray::number(hugeLiteralSize) + "}\r\n");
+                                continue;
+                            }
                             const QByteArray spec = cmd.split(' ').value(2);
                             const QList<QByteArray> parts = spec.split(',');
                             auto writeFetch = [socket, this](const QByteArray &uid) {
@@ -352,6 +362,58 @@ private slots:
         QCOMPARE(server.seenStoreCommands.size(), 2);
         QVERIFY(server.seenStoreCommands.first().contains(QStringLiteral("+FLAGS (\\Flagged)")));
         QVERIFY(server.seenStoreCommands.last().contains(QStringLiteral("-FLAGS (\\Flagged)")));
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void preauthSkipsLogin()
+    {
+        MockImapThread server;
+        server.preauth = true;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QList<Mail> mails;
+        QString error;
+        QVERIFY2(client.fetchInbox(account, &mails, &error), qPrintable(error));
+        QVERIFY(!mails.isEmpty());
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void hugeLiteralIsRejected()
+    {
+        MockImapThread server;
+        server.hugeLiteralSize = 60 * 1024 * 1024;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QList<Mail> mails;
+        QString error;
+        QVERIFY(!client.fetchInbox(account, &mails, &error));
+        QVERIFY2(error.contains(QStringLiteral("邮件过大")), qPrintable(error));
 
         server.quit();
         QVERIFY(server.wait(3000));

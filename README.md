@@ -2,6 +2,8 @@
 
 一个用 **Qt 6 / QML** 实现的桌面邮件客户端，按设计稿还原三栏邮件界面；同时内置 **本地 Agent 接口**，让 Agent（以及脚本、MCP 客户端）可以读取和管理邮件、驱动界面，并且所有修改都可撤销。
 
+> 安装、首次配置、验收清单与已知限制见 [docs/delivery.md](docs/delivery.md)。
+
 ![主界面](docs/screenshots/main.png)
 
 ## 特性
@@ -98,7 +100,7 @@ ctest --test-dir build --output-on-failure
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
-当前共 12 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查、`ui_states` 的全部界面状态渲染检查）、129 个用例。
+当前共 12 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查、`ui_states` 的全部界面状态渲染检查）、131 个用例。
 
 界面状态检查会把 18 个界面状态（主界面、待办、写信、账户、设置、Agent 等）逐个离屏渲染，任何运行时警告 / TypeError / 非零退出都算失败。
 
@@ -225,7 +227,7 @@ src/
   main.cpp   Qt Quick 应用入口（含离屏截图模式）
 qml/         Theme、三栏界面、写邮件、设置、Agent 面板、图标（QML Shapes）
 tests/       tst_core / tst_search / tst_transport / tst_types / tst_mime / tst_imap / tst_smtp / tst_sync（Qt Test）
-docs/        设计说明、Agent 协议、截图
+docs/        设计说明、Agent 协议、交付说明（delivery.md）、截图
 scripts/     离屏渲染 / Agent 演示脚本
 ```
 

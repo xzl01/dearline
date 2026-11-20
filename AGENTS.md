@@ -8,6 +8,7 @@
 2. `docs/agent-api.md` — 程序对外的 JSON-RPC / CLI / MCP 契约。
 3. `docs/design.md` — 设计 token、布局尺寸、视觉验收流程。
 4. `docs/kmail-gap.md` — 与 KMail 的功能对照与本轮补齐范围。
+5. `docs/delivery.md` — 交付物、安装与首次配置、验收清单、已知限制。
 
 ## 铁律
 

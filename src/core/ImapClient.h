@@ -49,6 +49,7 @@ private:
 
     QSslSocket m_socket;
     int m_tag = 0;
+    bool m_preauthenticated = false; // 服务器 greeting 是 * PREAUTH 时跳过 LOGIN
 };
 
 } // namespace Dearline
