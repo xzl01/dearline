@@ -19,6 +19,7 @@ class MockSmtpThread : public QThread
 public:
     quint16 port = 0;
     bool rejectAuth = false;
+    bool onlyPlainAuth = false;
     QByteArray data;
     QStringList commands;
 
@@ -59,9 +60,19 @@ protected:
                         }
                         commands << QString::fromUtf8(line.left(80));
                         if (line.startsWith("EHLO")) {
-                            socket->write("250-mock\r\n250 AUTH LOGIN\r\n");
+                            if (onlyPlainAuth)
+                                socket->write("250-mock\r\n250 AUTH PLAIN\r\n");
+                            else
+                                socket->write("250-mock\r\n250 AUTH LOGIN PLAIN\r\n");
+                        } else if (line.startsWith("AUTH PLAIN")) {
+                            if (rejectAuth)
+                                socket->write("535 5.7.8 Username and Password not accepted\r\n");
+                            else
+                                socket->write("235 authenticated\r\n");
                         } else if (line == "AUTH LOGIN") {
-                            if (rejectAuth) {
+                            if (onlyPlainAuth) {
+                                socket->write("504 5.5.4 Unrecognized authentication type\r\n");
+                            } else if (rejectAuth) {
                                 socket->write("535 5.7.8 Username and Password not accepted\r\n");
                             } else {
                                 socket->setProperty("auth", 1);
@@ -101,6 +112,37 @@ class SmtpTest : public QObject
     Q_OBJECT
 
 private slots:
+void plainAuthFallback()
+    {
+        // 有的服务器只提供 AUTH PLAIN（不认 LOGIN），要能自动换过去。
+        MockSmtpThread server;
+        server.onlyPlainAuth = true;
+        QSignalSpy ready(&server, &MockSmtpThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.email = QStringLiteral("me@example.com");
+        account.smtpHost = QStringLiteral("127.0.0.1");
+        account.smtpPort = server.port;
+        account.smtpSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        SmtpClient client;
+        QString error;
+        QVERIFY2(client.testConnection(account, &error), qPrintable(error));
+        bool usedPlain = false;
+        for (const QString &command : server.commands) {
+            if (command.startsWith(QStringLiteral("AUTH PLAIN")))
+                usedPlain = true;
+        }
+        QVERIFY2(usedPlain, "只有 PLAIN 的服务器应该走 AUTH PLAIN");
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
 void authFailureMessageIsFriendly()
     {
         // 服务器以 535 拒绝认证时，提示里要说明可能是应用专用密码问题。

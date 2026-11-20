@@ -22,13 +22,15 @@ public:
 private:
     bool connectToServer(const Account &account, QString *error);
     bool command(const QByteArray &line, int expected, QString *error);
-    bool commandAny(const QByteArray &line, const QList<int> &expected, QString *error);
+    bool commandAny(const QByteArray &line, const QList<int> &expected, QString *error,
+                    QString *responseText = nullptr);
     bool readResponse(int *code, QString *text, QString *error);
     bool greet(QString *error);
     bool login(const Account &account, QString *error);
     bool waitFor(int timeout, QString *error);
 
     QSslSocket m_socket;
+    QString m_capabilities; // EHLO 返回的能力列表，用来判断支持 AUTH LOGIN 还是 PLAIN
 };
 
 } // namespace Dearline

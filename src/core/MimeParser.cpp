@@ -263,6 +263,64 @@ QString paramValue(const QString &header, const QString &name)
     return decodeHeader(value);
 }
 
+
+QByteArray percentDecodeBytes(const QByteArray &data)
+{
+    QByteArray out;
+    out.reserve(data.size());
+    for (int i = 0; i < data.size(); ++i) {
+        if (data.at(i) == '%' && i + 2 < data.size()) {
+            bool ok = false;
+            const int v = QString::fromLatin1(data.mid(i + 1, 2)).toInt(&ok, 16);
+            if (ok) {
+                out += char(v);
+                i += 2;
+                continue;
+            }
+        }
+        out += data.at(i);
+    }
+    return out;
+}
+
+// RFC 2231：charset'language'percent-encoded（如 filename*=UTF-8''%E4%B8%AD.pdf）
+QString decodeRfc2231(const QString &value)
+{
+    const QStringList parts = value.split(QLatin1Char('\''));
+    QString charset = QStringLiteral("utf-8");
+    QString encoded = value;
+    if (parts.size() >= 3) {
+        charset = parts.at(0);
+        encoded = value.section(QLatin1Char('\''), 2);
+    }
+    return decodeText(percentDecodeBytes(encoded.toLatin1()), charset);
+}
+
+// 优先读 RFC 2231 的 name*=，其次普通 name=，最后解 RFC 2047 编码字。
+QString decodedParamValue(const QString &header, const QString &name)
+{
+    const QString lower = header.toLower();
+    const QString key = name.toLower() + QStringLiteral("*=");
+    const int pos = lower.indexOf(key);
+    if (pos >= 0) {
+        int start = pos + key.size();
+        int end = header.indexOf(QLatin1Char(';'), start);
+        QString value = end < 0 ? header.mid(start) : header.mid(start, end - start);
+        value = value.trimmed();
+        if (value.startsWith(QLatin1Char('"'))) {
+            value = value.mid(1);
+            const int quote = value.indexOf(QLatin1Char('"'));
+            if (quote >= 0)
+                value = value.left(quote);
+        }
+        return decodeRfc2231(value);
+    }
+    const QString raw = paramValue(header, name);
+    if (raw.isEmpty())
+        return raw;
+    return decodeHeader(raw);
+}
+
 QString contentTypeOf(const QHash<QString, QString> &headers)
 {
     const QString type = headers.value(QStringLiteral("content-type")).toLower();
@@ -311,10 +369,11 @@ void parsePart(const Part &part, int depth, Mail &mail, bool *hasText, bool *has
     }
 
     const QString disposition = part.headers.value(QStringLiteral("content-disposition")).toLower();
-    QString filename = paramValue(part.headers.value(QStringLiteral("content-disposition")),
-                                  QStringLiteral("filename"));
+    QString filename = decodedParamValue(part.headers.value(QStringLiteral("content-disposition")),
+                                        QStringLiteral("filename"));
     if (filename.isEmpty())
-        filename = paramValue(part.headers.value(QStringLiteral("content-type")), QStringLiteral("name"));
+        filename = decodedParamValue(part.headers.value(QStringLiteral("content-type")),
+                                     QStringLiteral("name"));
 
     if (!filename.isEmpty() || disposition.startsWith(QStringLiteral("attachment"))) {
         if (filename.isEmpty())
@@ -439,6 +498,42 @@ QString encodedHeader(const QString &value)
         + QString::fromLatin1(value.toUtf8().toBase64()) + QStringLiteral("?=");
 }
 
+// 文件名参数：ASCII 直接用引号形式；含中文等非 ASCII 时同时写 RFC 2231 的 name*=
+// （部分邮件客户端不认 RFC 2047 编码的参数）。
+QString encodedParamName(const QString &param, const QString &value)
+{
+    bool ascii = true;
+    for (const QChar &c : value) {
+        if (c.unicode() > 127) {
+            ascii = false;
+            break;
+        }
+    }
+    if (ascii) {
+        QString escaped = value;
+        escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        return param + QStringLiteral("=\"") + escaped + QLatin1Char('"');
+    }
+    QString fallback;
+    fallback.reserve(value.size());
+    for (const QChar &c : value)
+        fallback += c.unicode() > 127 ? QLatin1Char('_') : c;
+    QString encoded;
+    const QByteArray bytes = value.toUtf8();
+    for (const char ch : bytes) {
+        const uchar uc = uchar(ch);
+        if ((uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z') || (uc >= '0' && uc <= '9')
+            || uc == '-' || uc == '_' || uc == '.' || uc == '~') {
+            encoded += QLatin1Char(char(uc));
+        } else {
+            encoded += QLatin1Char('%') + QString::fromLatin1(QByteArray::number(uc, 16).rightJustified(2, '0').toUpper());
+        }
+    }
+    return param + QStringLiteral("=\"") + fallback + QStringLiteral("\"; ") + param
+        + QStringLiteral("*=UTF-8''") + encoded;
+}
+
 } // namespace
 
 bool collectAttachment(const Part &part, int depth, const QString &name, QByteArray *data,
@@ -477,10 +572,11 @@ bool collectAttachment(const Part &part, int depth, const QString &name, QByteAr
         return false;
     }
 
-    QString filename = paramValue(part.headers.value(QStringLiteral("content-disposition")),
-                                  QStringLiteral("filename"));
+    QString filename = decodedParamValue(part.headers.value(QStringLiteral("content-disposition")),
+                                        QStringLiteral("filename"));
     if (filename.isEmpty())
-        filename = paramValue(part.headers.value(QStringLiteral("content-type")), QStringLiteral("name"));
+        filename = decodedParamValue(part.headers.value(QStringLiteral("content-type")),
+                                     QStringLiteral("name"));
     if (filename != name)
         return false;
     *data = decoded;
@@ -622,8 +718,9 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
         }
         out += QStringLiteral("--") + boundary + QStringLiteral("\r\n");
         out += QStringLiteral("Content-Type: ") + (a.mime.isEmpty() ? QStringLiteral("application/octet-stream") : a.mime)
-            + QStringLiteral("; name=\"") + encodedHeader(a.name) + QStringLiteral("\"\r\n");
-        out += QStringLiteral("Content-Disposition: attachment; filename=\"") + encodedHeader(a.name) + QStringLiteral("\"\r\n");
+            + QStringLiteral("; ") + encodedParamName(QStringLiteral("name"), a.name) + QStringLiteral("\r\n");
+        out += QStringLiteral("Content-Disposition: attachment; ")
+            + encodedParamName(QStringLiteral("filename"), a.name) + QStringLiteral("\r\n");
         out += QStringLiteral("Content-Transfer-Encoding: base64\r\n\r\n");
         out += wrappedBase64(data);
     }

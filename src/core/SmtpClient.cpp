@@ -68,7 +68,8 @@ bool SmtpClient::command(const QByteArray &line, int expected, QString *error)
     return commandAny(line, {expected}, error);
 }
 
-bool SmtpClient::commandAny(const QByteArray &line, const QList<int> &expected, QString *error)
+bool SmtpClient::commandAny(const QByteArray &line, const QList<int> &expected, QString *error,
+                            QString *responseText)
 {
     AppLog::line(QStringLiteral("smtp"), QStringLiteral("C: %1").arg(QString::fromUtf8(line)));
     const QByteArray payload = line + "\r\n";
@@ -81,6 +82,8 @@ bool SmtpClient::commandAny(const QByteArray &line, const QList<int> &expected, 
     QString text;
     if (!readResponse(&code, &text, error))
         return false;
+    if (responseText)
+        *responseText = text;
     if (!expected.contains(code)) {
         if (error)
             *error = QStringLiteral("SMTP %1：%2").arg(code).arg(text);
@@ -142,7 +145,8 @@ bool SmtpClient::connectToServer(const Account &account, QString *error)
 
 bool SmtpClient::greet(QString *error)
 {
-    if (commandAny("EHLO dearline", {250}, error))
+    m_capabilities.clear();
+    if (commandAny("EHLO dearline", {250}, error, &m_capabilities))
         return true;
     // 老服务器可能只支持 HELO。
     return commandAny("HELO dearline", {250}, error);
@@ -169,8 +173,24 @@ bool SmtpClient::login(const Account &account, QString *error)
         return false;
     };
 
-    if (!command("AUTH LOGIN", 334, &stepError))
+    const bool plainSupported = m_capabilities.contains(QStringLiteral("PLAIN"), Qt::CaseInsensitive);
+    const bool loginSupported = m_capabilities.contains(QStringLiteral("LOGIN"), Qt::CaseInsensitive);
+    auto tryPlain = [&]() {
+        const QByteArray payload = '\0' + account.username.toUtf8() + '\0' + account.password.toUtf8();
+        return command("AUTH PLAIN " + payload.toBase64(), 235, &stepError);
+    };
+
+    // 服务器只提供 PLAIN 时直接用 AUTH PLAIN，不要去试 LOGIN。
+    if (plainSupported && !loginSupported) {
+        if (tryPlain())
+            return true;
         return authFailed();
+    }
+    if (!command("AUTH LOGIN", 334, &stepError)) {
+        if (plainSupported && tryPlain())
+            return true;
+        return authFailed();
+    }
     if (!command(base64Line(account.username).trimmed(), 334, &stepError))
         return authFailed();
     if (!command(base64Line(account.password).trimmed(), 235, &stepError))

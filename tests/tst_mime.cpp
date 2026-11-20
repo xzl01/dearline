@@ -38,6 +38,83 @@ private slots:
         QVERIFY(mail.date.isValid());
     }
 
+    void rfc2231AttachmentName()
+    {
+        // 中文附件名用 RFC 2231（filename*=UTF-8''...）编码，很多中文邮件就是这样。
+        const QByteArray raw =
+            "Subject: 附件\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"B\"\r\n\r\n"
+            "--B\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "see attachment\r\n"
+            "--B\r\n"
+            "Content-Type: application/pdf\r\n"
+            "Content-Disposition: attachment; filename*=UTF-8''%E4%B8%AD%E6%96%87%E6%8A%A5%E5%91%8A.pdf\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "aGVsbG8=\r\n"
+            "--B--\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.attachments.size(), 1);
+        QCOMPARE(mail.attachments.first().name, QStringLiteral("中文报告.pdf"));
+        QByteArray data;
+        QString mime;
+        QVERIFY(MimeParser::extractAttachment(raw, QStringLiteral("中文报告.pdf"), &data, &mime));
+        QCOMPARE(data, QByteArray("hello"));
+    }
+
+    void rfc2047AttachmentName()
+    {
+        // 另一种常见写法：filename 参数里塞 RFC 2047 编码字。
+        const QByteArray raw =
+            "Subject: 附件\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"B2\"\r\n\r\n"
+            "--B2\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "body\r\n"
+            "--B2\r\n"
+            "Content-Type: application/octet-stream; name=\"=?UTF-8?B?5Lit5paH5oql5ZGKLnBkZg==?=\"\r\n"
+            "Content-Disposition: attachment; filename=\"=?UTF-8?B?5Lit5paH5oql5ZGKLnBkZg==?=\"\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "aGVsbG8=\r\n"
+            "--B2--\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.attachments.size(), 1);
+        QCOMPARE(mail.attachments.first().name, QStringLiteral("中文报告.pdf"));
+    }
+
+    void buildRoundTripsChineseAttachmentName()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("note.txt"));
+        {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("hello attachment");
+        }
+        Mail mail;
+        mail.to << QStringLiteral("bob@example.com");
+        mail.subject = QStringLiteral("带附件");
+        mail.body = QStringLiteral("正文");
+        Attachment a;
+        a.name = QStringLiteral("中文报告.pdf");
+        a.mime = QStringLiteral("application/pdf");
+        a.size = 16;
+        a.localPath = path;
+        mail.attachments << a;
+
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("我"), QStringLiteral("me@example.com"));
+        QVERIFY2(built.contains("filename*="), "构建时中文附件名应使用 RFC 2231");
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(parsed.attachments.size(), 1);
+        QCOMPARE(parsed.attachments.first().name, QStringLiteral("中文报告.pdf"));
+        QByteArray data;
+        QVERIFY(MimeParser::extractAttachment(built, QStringLiteral("中文报告.pdf"), &data, nullptr));
+        QCOMPARE(QString::fromUtf8(data), QStringLiteral("hello attachment"));
+    }
+
     void gbkCharsetBodyAndSubject()
     {
         // 163/QQ 等中文邮件的常见编码：GBK（Qt 官方包没有 ICU，需要 iconv 兜底）

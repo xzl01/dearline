@@ -65,6 +65,8 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 | IMAP 收信 / 解析 | ✅ 自动化 | E2E 假服务器：2 封邮件、主题 MIME 解码、未读 FLAGS、正文入库 |
 | 已读 / 星标回写 | ✅ 自动化 | E2E 断言服务器收到 `+FLAGS (\Seen)` / `+FLAGS (\Flagged)` |
 | 中文编码邮件 | ✅ 自动化 | GBK 正文/标题、ISO-8859-1、HTML 实体与分段均有单元测试（Qt 无 ICU 时用 iconv） |
+| 中文附件名 | ✅ 自动化 | RFC 2231 与 RFC 2047 两种写法的解析 + 构建往返测试 |
+| SMTP 认证方式 | ✅ 自动化 | AUTH LOGIN 与 AUTH PLAIN 自动选择（mock 服务器只给 PLAIN 时通过） |
 | SMTP 发信 | ✅ 自动化 | E2E 假服务器收到 MIME，主题/正文/收件人/发件人正确 |
 | 发送失败与重试 | ✅ 自动化 | `smtp-auth-fail` 场景：失败可见 → 修凭据 → 重试成功 |
 | 多账户收信 | ✅ 自动化 | 自动收信一轮按顺序收完；手动「全部收信」同样验证 |

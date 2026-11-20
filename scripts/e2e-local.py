@@ -194,7 +194,10 @@ class SmtpHandler(socketserver.StreamRequestHandler):
             elif upper.startswith("AUTH PLAIN"):
                 if " " not in text:
                     self.rfile.readline()
-                self.reply("235 2.7.0 Authentication successful\r\n")
+                if state.get("reject_auth"):
+                    self.reply("535 5.7.8 Username and Password not accepted\r\n")
+                else:
+                    self.reply("235 2.7.0 Authentication successful\r\n")
             elif upper.startswith("MAIL FROM"):
                 self.reply("250 2.1.0 Ok\r\n")
             elif upper.startswith("RCPT TO"):
