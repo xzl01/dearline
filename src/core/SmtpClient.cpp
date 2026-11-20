@@ -224,7 +224,12 @@ bool SmtpClient::send(const Account &account, const Mail &mail, const QByteArray
         m_socket.close();
         return false;
     }
-    for (const QString &recipient : mail.to) {
+    QStringList envelopeRecipients = mail.to;
+    for (const QString &cc : mail.cc) {
+        if (!cc.trimmed().isEmpty())
+            envelopeRecipients << cc;
+    }
+    for (const QString &recipient : envelopeRecipients) {
         QString name;
         QString email = recipient;
         const int lt = recipient.indexOf(QLatin1Char('<'));

@@ -576,6 +576,11 @@ void AppController::replyAllSelected()
     openCompose(QStringLiteral("replyAll"), m_selectedId);
 }
 
+void AppController::replyListSelected()
+{
+    openCompose(QStringLiteral("replyList"), m_selectedId);
+}
+
 void AppController::forwardSelected()
 {
     openCompose(QStringLiteral("forward"), m_selectedId);
@@ -607,6 +612,7 @@ void AppController::openCompose(const QString &mode, const QString &id)
     data.insert(QStringLiteral("mode"), mode);
     data.insert(QStringLiteral("mailId"), id);
     data.insert(QStringLiteral("to"), QString());
+    data.insert(QStringLiteral("cc"), QString());
     data.insert(QStringLiteral("subject"), QString());
     data.insert(QStringLiteral("body"), QString());
     data.insert(QStringLiteral("attachments"), QVariantList());
@@ -619,19 +625,53 @@ void AppController::openCompose(const QString &mode, const QString &id)
 
     if (!id.isEmpty() && m_store->contains(id)) {
         const QVariantMap original = m_store->mail(id);
-        if (mode == QStringLiteral("reply") || mode == QStringLiteral("replyAll")) {
-            QString to = original.value(QStringLiteral("fromEmail")).toString();
-            if (mode == QStringLiteral("replyAll")) {
-                const QVariantList list = original.value(QStringLiteral("to")).toList();
-                QStringList all{to};
-                for (const QVariant &v : list) {
-                    const QString r = v.toString();
-                    if (!r.contains(QStringLiteral("me@dearline.app")) && !all.contains(r))
-                        all << r;
+        if (mode == QStringLiteral("reply") || mode == QStringLiteral("replyAll")
+            || mode == QStringLiteral("replyList")) {
+            const QString myEmail = m_store->currentAccountEmail();
+            auto emailOf = [](const QString &address) {
+                const int lt = address.indexOf(QLatin1Char('<'));
+                const int gt = address.lastIndexOf(QLatin1Char('>'));
+                if (lt >= 0 && gt > lt)
+                    return address.mid(lt + 1, gt - lt - 1).trimmed();
+                return address.trimmed();
+            };
+            auto addUnique = [&myEmail, &emailOf](QStringList *list, const QString &address) {
+                const QString trimmed = address.trimmed();
+                if (trimmed.isEmpty())
+                    return;
+                const QString email = emailOf(trimmed);
+                if (email.isEmpty() || email.compare(myEmail, Qt::CaseInsensitive) == 0)
+                    return;
+                for (const QString &existing : *list) {
+                    if (emailOf(existing).compare(email, Qt::CaseInsensitive) == 0)
+                        return;
                 }
-                to = all.join(QStringLiteral(", "));
+                *list << trimmed;
+            };
+            const QString fromEmail = original.value(QStringLiteral("fromEmail")).toString();
+            const QString fromName = original.value(QStringLiteral("fromName")).toString();
+            const QString replyTo = original.value(QStringLiteral("replyTo")).toString();
+            const QString listPost = original.value(QStringLiteral("listPost")).toString();
+            const QString listAddress = !listPost.isEmpty() ? listPost : replyTo;
+            const QString fromAddress =
+                fromName.isEmpty() ? fromEmail : fromName + QStringLiteral(" <") + fromEmail + QStringLiteral(">");
+            QStringList to;
+            QStringList cc;
+            if (mode == QStringLiteral("replyList")) {
+                addUnique(&to, listAddress.isEmpty() ? fromAddress : listAddress);
+            } else if (mode == QStringLiteral("replyAll")) {
+                addUnique(&to, fromAddress);
+                if (!listAddress.isEmpty())
+                    addUnique(&to, listAddress);
+                for (const QVariant &v : original.value(QStringLiteral("to")).toList())
+                    addUnique(&to, v.toString());
+                for (const QVariant &v : original.value(QStringLiteral("cc")).toList())
+                    addUnique(&cc, v.toString());
+            } else {
+                addUnique(&to, replyTo.isEmpty() ? fromAddress : replyTo);
             }
-            data.insert(QStringLiteral("to"), to);
+            data.insert(QStringLiteral("to"), to.join(QStringLiteral(", ")));
+            data.insert(QStringLiteral("cc"), cc.join(QStringLiteral(", ")));
             QString subject = original.value(QStringLiteral("subject")).toString();
             if (!subject.startsWith(QStringLiteral("Re:"), Qt::CaseInsensitive))
                 subject = QStringLiteral("Re: ") + subject;
@@ -671,6 +711,7 @@ void AppController::openDraft(const QString &id)
     data.insert(QStringLiteral("mailId"), id);
     data.insert(QStringLiteral("draftId"), id);
     data.insert(QStringLiteral("to"), draft.value(QStringLiteral("toText")).toString());
+    data.insert(QStringLiteral("cc"), draft.value(QStringLiteral("ccText")).toString());
     data.insert(QStringLiteral("subject"), draft.value(QStringLiteral("subject")).toString());
     data.insert(QStringLiteral("body"), draft.value(QStringLiteral("body")).toString());
     data.insert(QStringLiteral("attachments"), draft.value(QStringLiteral("attachments")).toList());
@@ -689,6 +730,7 @@ void AppController::openComposeWith(const QString &to, const QString &subject, c
     data.insert(QStringLiteral("mode"), QStringLiteral("new"));
     data.insert(QStringLiteral("mailId"), QString());
     data.insert(QStringLiteral("to"), to);
+    data.insert(QStringLiteral("cc"), QString());
     data.insert(QStringLiteral("subject"), subject);
     data.insert(QStringLiteral("body"), body);
     data.insert(QStringLiteral("attachments"), QVariantList());
@@ -719,7 +761,8 @@ void AppController::closeComposeInternal(bool keepDraft)
             const QString htmlBody = composeFormat() == QStringLiteral("html")
                 ? MimeParser::textToHtml(body) : QString();
             m_store->saveDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
-                               QStringLiteral("ui"), htmlBody);
+                               QStringLiteral("ui"), htmlBody,
+                               splitRecipients(m_composeData.value(QStringLiteral("cc")).toString()));
             showToast(QStringLiteral("已保存到草稿箱"), true);
         }
     }
@@ -771,17 +814,19 @@ QString AppController::composeHtmlBody() const
     return MimeParser::textToHtml(m_composeData.value(QStringLiteral("body")).toString());
 }
 
-bool AppController::sendCompose(const QString &to, const QString &subject, const QString &body)
+bool AppController::sendCompose(const QString &to, const QString &cc, const QString &subject,
+                            const QString &body)
 {
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
     const QString htmlBody = composeFormat() == QStringLiteral("html")
         ? MimeParser::textToHtml(body) : QString();
+    const QStringList ccList = splitRecipients(cc);
     QString error;
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(to), subject, body, composeAttachments(),
-                        QStringLiteral("ui"), &error, htmlBody)
+                        QStringLiteral("ui"), &error, htmlBody, ccList)
         : m_store->sendDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
-                             QStringLiteral("ui"), &error, htmlBody);
+                             QStringLiteral("ui"), &error, htmlBody, ccList);
     if (id.isEmpty()) {
         if (!error.isEmpty())
             showToast(error, false);
@@ -804,15 +849,17 @@ bool AppController::sendOpenCompose(const QString &actor)
     const QString body = m_composeData.value(QStringLiteral("body")).toString();
     const QString htmlBody = composeFormat() == QStringLiteral("html")
         ? MimeParser::textToHtml(body) : QString();
+    const QStringList ccList =
+        splitRecipients(m_composeData.value(QStringLiteral("cc")).toString());
     QString error;
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                         m_composeData.value(QStringLiteral("subject")).toString(),
-                        body, composeAttachments(), actor, &error, htmlBody)
+                        body, composeAttachments(), actor, &error, htmlBody, ccList)
         : m_store->sendDraft(draftId,
                              splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                              m_composeData.value(QStringLiteral("subject")).toString(),
-                             body, composeAttachments(), actor, &error, htmlBody);
+                             body, composeAttachments(), actor, &error, htmlBody, ccList);
     if (id.isEmpty()) {
         if (!error.isEmpty())
             showToast(error, false);
@@ -827,13 +874,15 @@ bool AppController::sendOpenCompose(const QString &actor)
     return true;
 }
 
-QString AppController::saveDraftCompose(const QString &to, const QString &subject, const QString &body)
+QString AppController::saveDraftCompose(const QString &to, const QString &cc,
+                                        const QString &subject, const QString &body)
 {
     const QString draftId = m_composeData.value(QStringLiteral("draftId")).toString();
     const QString htmlBody = composeFormat() == QStringLiteral("html")
         ? MimeParser::textToHtml(body) : QString();
     const QString id = m_store->saveDraft(draftId, splitRecipients(to), subject, body,
-                                          composeAttachments(), QStringLiteral("ui"), htmlBody);
+                                          composeAttachments(), QStringLiteral("ui"), htmlBody,
+                                          splitRecipients(cc));
     closeComposeInternal(false);
     showToast(QStringLiteral("草稿已保存"), true);
     return id;

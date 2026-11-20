@@ -92,7 +92,8 @@ QJsonObject toolList()
                                                                            {QStringLiteral("description"), QStringLiteral("收件人列表")}}},
                                          {QStringLiteral("subject"), prop(QStringLiteral("string"), QStringLiteral("主题"))},
                                          {QStringLiteral("body"), prop(QStringLiteral("string"), QStringLiteral("正文"))},
-                                         {QStringLiteral("html"), prop(QStringLiteral("boolean"), QStringLiteral("以 HTML 格式发送（multipart/alternative）"))}},
+                                         {QStringLiteral("html"), prop(QStringLiteral("boolean"), QStringLiteral("以 HTML 格式发送（multipart/alternative）"))},
+                                         {QStringLiteral("cc"), prop(QStringLiteral("array"), QStringLiteral("抄送人"))}},
                              QJsonArray{QStringLiteral("to"), QStringLiteral("subject"), QStringLiteral("body")})));
     tools.append(tool(QStringLiteral("reply_mail"), QStringLiteral("回复邮件"),
                       schema(QJsonObject{{QStringLiteral("id"), prop(QStringLiteral("string"), QStringLiteral("原邮件 id"))},

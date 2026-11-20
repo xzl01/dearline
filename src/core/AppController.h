@@ -138,6 +138,7 @@ public slots:
     void moveSelected(const QString &folder);
     void replySelected();
     void replyAllSelected();
+    void replyListSelected();
     void forwardSelected();
     void openCompose(const QString &mode = QStringLiteral("new"), const QString &id = QString());
     void openComposeWith(const QString &to, const QString &subject, const QString &body);
@@ -146,9 +147,10 @@ public slots:
     void setComposeFormat(const QString &format);
     void closeCompose();
     void closeComposeInternal(bool keepDraft);
-    bool sendCompose(const QString &to, const QString &subject, const QString &body);
+    bool sendCompose(const QString &to, const QString &cc, const QString &subject, const QString &body);
     bool sendOpenCompose(const QString &actor = QStringLiteral("ui"));
-    QString saveDraftCompose(const QString &to, const QString &subject, const QString &body);
+    QString saveDraftCompose(const QString &to, const QString &cc, const QString &subject,
+                             const QString &body);
     void addComposeAttachment(const QString &path);
     void removeComposeAttachment(int index);
     void openAttachment(const QString &mailId, int index);

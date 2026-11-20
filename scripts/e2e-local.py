@@ -38,7 +38,7 @@ def fail(name, detail=""):
 
 
 # ---------------------------------------------------------------- 测试邮件
-def build_raw(subject, from_addr, body, message_id, seen):
+def build_raw(subject, from_addr, body, message_id, seen, extra_headers=None):
     body_b64 = base64.b64encode(body.encode("utf-8")).decode("ascii")
     wrapped = "\r\n".join(body_b64[i:i + 76] for i in range(0, len(body_b64), 76))
     headers = [
@@ -47,6 +47,9 @@ def build_raw(subject, from_addr, body, message_id, seen):
         f"Subject: =?UTF-8?B?{base64.b64encode(subject.encode()).decode()}?=",
         "Date: Thu, 20 Nov 2026 06:00:00 +0000",
         f"Message-ID: <{message_id}>",
+    ]
+    headers.extend(extra_headers or [])
+    headers += [
         "MIME-Version: 1.0",
         'Content-Type: text/plain; charset="UTF-8"',
         "Content-Transfer-Encoding: base64",
@@ -62,7 +65,14 @@ MAILS = [
         "uid": 1,
         "flags": [r"\Seen"],
         "raw": build_raw("本地 E2E 测试邮件", ("sender@example.com", "测试发件人"),
-                         "你好，这是本地假 IMAP 服务器上的第一封邮件。", "e2e-1@example.com", True),
+                         "你好，这是本地假 IMAP 服务器上的第一封邮件。", "e2e-1@example.com", True,
+                         extra_headers=[
+                             "Reply-To: e2e-list@vger.kernel.org",
+                             "List-Id: <e2e.vger.kernel.org>",
+                             "List-Post: <mailto:e2e-list@vger.kernel.org>",
+                             "Cc: =?UTF-8?B?" + base64.b64encode("列表维护者".encode()).decode()
+                             + "?= <maint@example.com>",
+                         ]),
     },
     {
         "uid": 2,
@@ -437,6 +447,42 @@ def check_happy(agent, imap_state, smtp_state, account_id):
     else:
         fail("正文解码", body_text[:200])
 
+    # 列表头解析 + 回复列表（List-Post）
+    got_headers = agent.rpc("mail.get", {"id": read_id}).get("mail") or agent.rpc("mail.get", {"id": read_id})
+    if "e2e.vger.kernel.org" in json.dumps(got_headers, ensure_ascii=False):
+        ok("List-Id / List-Post / Reply-To 入库")
+    else:
+        fail("列表头", json.dumps(got_headers, ensure_ascii=False)[:200])
+    list_reply = agent.rpc("mail.reply", {"id": read_id, "body": "列表回复", "list": True})
+    list_reply_id = list_reply.get("id") if isinstance(list_reply, dict) else None
+    if list_reply_id:
+        reply_mail = agent.rpc("mail.get", {"id": list_reply_id})
+        reply_mail = reply_mail.get("mail") or reply_mail
+        reply_to = json.dumps(reply_mail.get("to"), ensure_ascii=False)
+        if "e2e-list@vger.kernel.org" in reply_to:
+            ok("回复列表发给 List-Post 地址")
+        else:
+            fail("回复列表目标", reply_to[:200])
+    else:
+        fail("回复列表", str(list_reply)[:200])
+    # 回复全部要带上原邮件 Cc
+    all_reply = agent.rpc("mail.reply", {"id": read_id, "body": "回复全部", "all": True})
+    all_id = all_reply.get("id") if isinstance(all_reply, dict) else None
+    if all_id:
+        all_mail = agent.rpc("mail.get", {"id": all_id})
+        all_mail = all_mail.get("mail") or all_mail
+        if "maint@example.com" in json.dumps(all_mail.get("cc"), ensure_ascii=False):
+            ok("回复全部保留 Cc")
+        else:
+            fail("回复全部 Cc", json.dumps(all_mail.get("cc"), ensure_ascii=False)[:200])
+    else:
+        fail("回复全部", str(all_reply)[:200])
+
+    # 上面的回复会进入发件箱并真正投递：等发完并清空 SMTP 记录，再做主流程发信断言。
+    wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 25)
+    smtp_state["messages"].clear()
+    smtp_state["rcpt"].clear()
+
     sent = agent.rpc("mail.send", {"to": ["dest@example.com"],
                                    "subject": "E2E 发信测试",
                                    "body": "本地 SMTP 端到端测试正文。"})
@@ -480,7 +526,8 @@ def check_happy(agent, imap_state, smtp_state, account_id):
     # HTML 格式发送：multipart/alternative 同时带纯文本与 HTML 两份正文
     smtp_state["messages"].clear()
     agent.rpc("mail.send", {"to": ["dest@example.com"], "subject": "HTML 格式发送测试",
-                            "body": "第一段\n\n第二段", "html": True})
+                            "body": "第一段\n\n第二段", "html": True,
+                            "cc": ["cc@example.com"]})
     captured_html = wait_until(lambda: smtp_state["messages"], 25)
     if captured_html:
         raw_html = captured_html[0]
@@ -498,6 +545,10 @@ def check_happy(agent, imap_state, smtp_state, account_id):
             fail("HTML 正文", html_part.get_content()[:120] if html_part else "no html part")
     else:
         fail("HTML 格式发送", "25 秒内没有收到")
+    if "cc@example.com" in " ".join(smtp_state["rcpt"]):
+        ok("Cc 收件人进入 SMTP RCPT TO")
+    else:
+        fail("Cc RCPT", str(smtp_state["rcpt"]))
     wait_until(lambda: agent.rpc("ui.state").get("pendingOutbox") == 0, 20)
 
     sent_list = agent.rpc("mail.list", {"folder": "sent"})

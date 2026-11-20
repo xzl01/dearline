@@ -28,6 +28,31 @@ private:
         return ids;
     }
 
+    QString addListMail()
+    {
+        QString myEmail = m_store->currentAccountEmail();
+        if (myEmail.isEmpty())
+            myEmail = QStringLiteral("me@dearline.app");
+        Mail listMail;
+        listMail.id = QStringLiteral("m-list-1");
+        listMail.accountId = m_store->currentAccountId();
+        listMail.fromName = QStringLiteral("Dev");
+        listMail.fromEmail = QStringLiteral("dev@example.com");
+        listMail.to = {myEmail};
+        listMail.cc = {QStringLiteral("Maintainer <maint@example.com>")};
+        listMail.replyTo = QStringLiteral("linux-acpi@vger.kernel.org");
+        listMail.listId = QStringLiteral("linux-acpi.vger.kernel.org");
+        listMail.listPost = QStringLiteral("linux-acpi@vger.kernel.org");
+        listMail.subject = QStringLiteral("[PATCH] list test");
+        listMail.body = QStringLiteral("patch body");
+        listMail.messageId = QStringLiteral("list-1@example.com");
+        listMail.threadId = listMail.messageId;
+        listMail.folder = QStringLiteral("inbox");
+        listMail.date = QDateTime::currentDateTime();
+        m_store->upsertRemoteMail(listMail);
+        return listMail.id;
+    }
+
 private slots:
     void init()
     {
@@ -398,8 +423,8 @@ void composeCloseSavesDraft()
     {
         m_app->openComposeWith(QStringLiteral("bob@example.com"), QStringLiteral("发出去的"),
                                QStringLiteral("正文"));
-        QVERIFY(m_app->sendCompose(QStringLiteral("bob@example.com"), QStringLiteral("发出去的"),
-                                   QStringLiteral("正文")));
+        QVERIFY(m_app->sendCompose(QStringLiteral("bob@example.com"), QString(),
+                                   QStringLiteral("发出去的"), QStringLiteral("正文")));
         QVERIFY(!m_app->composeVisible());
         for (const QVariant &v : m_store->list(QStringLiteral("drafts"), false, QString(), 50, 0))
             QVERIFY(v.toMap().value(QStringLiteral("subject")).toString()
@@ -642,6 +667,69 @@ void composeCloseSavesDraft()
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QVERIFY(file.readAll().contains("附件测试"));
+    }
+
+    void replyTargetsListAndCc()
+    {
+        const QString id = addListMail();
+        const QString replyId = m_store->reply(id, QStringLiteral("回复"), false,
+                                               QStringLiteral("agent"));
+        const QVariantList replyTo = m_store->mail(replyId).value(QStringLiteral("to")).toList();
+        QCOMPARE(replyTo.size(), 1);
+        QVERIFY(replyTo.first().toString().contains(QStringLiteral("linux-acpi@vger.kernel.org")));
+
+        const QString allId = m_store->reply(id, QStringLiteral("回复全部"), true,
+                                             QStringLiteral("agent"));
+        const QVariantMap allMail = m_store->mail(allId);
+        bool toHasList = false;
+        for (const QVariant &v : allMail.value(QStringLiteral("to")).toList()) {
+            if (v.toString().contains(QStringLiteral("linux-acpi@vger.kernel.org")))
+                toHasList = true;
+        }
+        bool ccHasMaintainer = false;
+        for (const QVariant &v : allMail.value(QStringLiteral("cc")).toList()) {
+            if (v.toString().contains(QStringLiteral("maint@example.com")))
+                ccHasMaintainer = true;
+        }
+        QVERIFY(toHasList);
+        QVERIFY(ccHasMaintainer);
+
+        const QString listId = m_store->reply(id, QStringLiteral("列表回复"), false,
+                                              QStringLiteral("agent"), nullptr, true);
+        const QVariantList listTo = m_store->mail(listId).value(QStringLiteral("to")).toList();
+        QCOMPARE(listTo.size(), 1);
+        QVERIFY(listTo.first().toString().contains(QStringLiteral("linux-acpi@vger.kernel.org")));
+    }
+
+    void sendStoresCc()
+    {
+        const QString id = m_store->send({QStringLiteral("a@b.com")}, QStringLiteral("cc 测试"),
+                                          QStringLiteral("正文"), QStringLiteral("agent"), nullptr,
+                                          QString(), {QStringLiteral("cc@example.com")});
+        QVERIFY(!id.isEmpty());
+        const QVariantList cc = m_store->mail(id).value(QStringLiteral("cc")).toList();
+        QCOMPARE(cc.size(), 1);
+        QCOMPARE(cc.first().toString(), QStringLiteral("cc@example.com"));
+    }
+
+    void composeReplyCcAndList()
+    {
+        const QString id = addListMail();
+        m_app->openCompose(QStringLiteral("replyAll"), id);
+        QVariantMap data = m_app->composeData();
+        QVERIFY2(data.value(QStringLiteral("to")).toString().contains(
+                     QStringLiteral("linux-acpi@vger.kernel.org")),
+                 qPrintable(data.value(QStringLiteral("to")).toString()));
+        QVERIFY2(data.value(QStringLiteral("cc")).toString().contains(
+                     QStringLiteral("maint@example.com")),
+                 qPrintable(data.value(QStringLiteral("cc")).toString()));
+        m_app->openCompose(QStringLiteral("reply"), id);
+        QVERIFY(m_app->composeData().value(QStringLiteral("to")).toString().contains(
+            QStringLiteral("linux-acpi@vger.kernel.org")));
+        m_app->openCompose(QStringLiteral("replyList"), id);
+        QVERIFY(m_app->composeData().value(QStringLiteral("to")).toString().contains(
+            QStringLiteral("linux-acpi@vger.kernel.org")));
+        m_app->closeCompose();
     }
 
     void sendHtmlFormatAndDraft()
@@ -1034,13 +1122,14 @@ void composeCloseSavesDraft()
         QCOMPARE(m_app->composeData().value(QStringLiteral("subject")).toString(),
                  QStringLiteral("直接写"));
         const int sentBefore = m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size();
-        QVERIFY(m_app->sendCompose(QStringLiteral("a@b.com, c@d.com"), QStringLiteral("直接写"),
-                                   QStringLiteral("正文")));
+        QVERIFY(m_app->sendCompose(QStringLiteral("a@b.com, c@d.com"), QString(),
+                                   QStringLiteral("直接写"), QStringLiteral("正文")));
         QVERIFY(!m_app->composeVisible());
         QCOMPARE(m_store->list(QStringLiteral("sent"), false, QString(), 100, 0).size(), sentBefore + 1);
 
         m_app->openCompose(QStringLiteral("new"));
-        QVERIFY(!m_app->sendCompose(QString(), QStringLiteral("无收件人"), QStringLiteral("正文")));
+        QVERIFY(!m_app->sendCompose(QString(), QString(), QStringLiteral("无收件人"),
+                                    QStringLiteral("正文")));
         QVERIFY(m_app->composeVisible());
         QVERIFY(m_app->toastVisible());
         QVERIFY(m_app->toastText().contains(QStringLiteral("收件人")));

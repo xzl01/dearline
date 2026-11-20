@@ -112,6 +112,10 @@ private slots:
         m.subject = QStringLiteral("主题");
         m.body = QStringLiteral("正文\n第二行");
         m.bodyHtml = QStringLiteral("<p><b>正文</b></p>");
+        m.cc = {QStringLiteral("cc@example.com")};
+        m.replyTo = QStringLiteral("list@vger.kernel.org");
+        m.listId = QStringLiteral("linux-kernel.vger.kernel.org");
+        m.listPost = QStringLiteral("linux-kernel@vger.kernel.org");
         m.date = QDateTime(QDate(2026, 11, 19), QTime(10, 42));
         m.folder = QStringLiteral("sent");
         m.labels = {QStringLiteral("project")};
@@ -138,6 +142,10 @@ private slots:
         QCOMPARE(copy.cc, m.cc);
         QCOMPARE(copy.subject, m.subject);
         QCOMPARE(copy.bodyHtml, m.bodyHtml);
+        QCOMPARE(copy.cc, m.cc);
+        QCOMPARE(copy.replyTo, m.replyTo);
+        QCOMPARE(copy.listId, m.listId);
+        QCOMPARE(copy.listPost, m.listPost);
         QCOMPARE(copy.folder, m.folder);
         QCOMPARE(copy.labels, m.labels);
         QCOMPARE(copy.unread, m.unread);

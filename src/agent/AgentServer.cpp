@@ -292,13 +292,15 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"), true)},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文（纯文本）"), true)},
                                       {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件：[{name,mime,size,path}] 或文件路径数组"))},
-                                      {QStringLiteral("html"), arg(QStringLiteral("bool"), QStringLiteral("以 multipart/alternative 同时发送 HTML 版本"), false)}}));
+                                      {QStringLiteral("html"), arg(QStringLiteral("bool"), QStringLiteral("以 multipart/alternative 同时发送 HTML 版本"), false)},
+                                      {QStringLiteral("cc"), arg(QStringLiteral("string[]|string"), QStringLiteral("抄送人，可省略"))}}));
     methods.append(method(QStringLiteral("mail.retrySend"), QStringLiteral("重新发送失败或待发的邮件（id 省略则全部）"),
                            QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id，可省略"))}}));
     methods.append(method(QStringLiteral("mail.reply"), QStringLiteral("回复邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("原邮件 id"), true)},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("回复正文"), true)},
-                                      {QStringLiteral("all"), arg(QStringLiteral("bool"), QStringLiteral("回复全部"), false, false)}}));
+                                      {QStringLiteral("all"), arg(QStringLiteral("bool"), QStringLiteral("回复全部"), false, false)},
+                                      {QStringLiteral("list"), arg(QStringLiteral("bool"), QStringLiteral("回复列表（用 List-Post / Reply-To）"), false, false)}}));
     methods.append(method(QStringLiteral("mail.forward"), QStringLiteral("转发邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("原邮件 id"), true)},
                                       {QStringLiteral("to"), arg(QStringLiteral("string[]|string"), QStringLiteral("收件人"), true)},
@@ -396,7 +398,8 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("subject"), arg(QStringLiteral("string"), QStringLiteral("主题"))},
                                       {QStringLiteral("body"), arg(QStringLiteral("string"), QStringLiteral("正文"))},
                                       {QStringLiteral("attachments"), arg(QStringLiteral("array"), QStringLiteral("附件元数据"))},
-                                      {QStringLiteral("html"), arg(QStringLiteral("bool"), QStringLiteral("草稿按 HTML 格式保存"), false)}}));
+                                      {QStringLiteral("html"), arg(QStringLiteral("bool"), QStringLiteral("草稿按 HTML 格式保存"), false)},
+                                      {QStringLiteral("cc"), arg(QStringLiteral("string[]|string"), QStringLiteral("抄送人"))}}));
     methods.append(method(QStringLiteral("settings.get"), QStringLiteral("读取签名、会话视图、排序与自动收信设置")));
     methods.append(method(QStringLiteral("settings.set"), QStringLiteral("修改签名 / 会话视图 / 排序 / 自动收信"),
                           QJsonObject{{QStringLiteral("signature"), arg(QStringLiteral("string"), QStringLiteral("新签名"))},
@@ -554,10 +557,11 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QString body = params.value(QStringLiteral("body")).toString();
         const bool html = params.value(QStringLiteral("html")).toBool(false);
         const QString htmlBody = html ? MimeParser::textToHtml(body) : QString();
+        const QStringList cc = stringListFrom(params.value(QStringLiteral("cc")));
         QString error;
         const QString id = m_store->send(to, subject, body,
                                          attachmentsFromJson(params.value(QStringLiteral("attachments"))),
-                                         QStringLiteral("agent"), &error, htmlBody);
+                                         QStringLiteral("agent"), &error, htmlBody, cc);
         if (id.isEmpty())
             return fail(-32602, error);
         return ok(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("mail"), QJsonObject::fromVariantMap(m_store->mail(id))}});
@@ -566,10 +570,11 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QString id = params.value(QStringLiteral("id")).toString();
         const QString body = params.value(QStringLiteral("body")).toString();
         const bool all = params.value(QStringLiteral("all")).toBool(false);
+        const bool toList = params.value(QStringLiteral("list")).toBool(false);
         if (!m_store->contains(id))
             return fail(404, QStringLiteral("找不到邮件: %1").arg(id));
         QString error;
-        const QString replyId = m_store->reply(id, body, all, QStringLiteral("agent"), &error);
+        const QString replyId = m_store->reply(id, body, all, QStringLiteral("agent"), &error, toList);
         if (replyId.isEmpty())
             return fail(-32602, error);
         return ok(QJsonObject{{QStringLiteral("id"), replyId}});
@@ -877,9 +882,10 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QString body = params.value(QStringLiteral("body")).toString();
         const bool html = params.value(QStringLiteral("html")).toBool(false);
         const QString htmlBody = html ? MimeParser::textToHtml(body) : QString();
+        const QStringList cc = stringListFrom(params.value(QStringLiteral("cc")));
         const QString id = m_store->saveDraft(draftId, to, subject, body,
                                               attachmentsFromJson(params.value(QStringLiteral("attachments"))),
-                                              QStringLiteral("agent"), htmlBody);
+                                              QStringLiteral("agent"), htmlBody, cc);
         return ok(QJsonObject{{QStringLiteral("id"), id}});
     }
     if (methodName == QStringLiteral("settings.get")) {

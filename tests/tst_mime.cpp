@@ -142,6 +142,100 @@ private slots:
         QVERIFY(html.contains(QStringLiteral("<p>")));
     }
 
+    void buildPlainTextIsInlineNotBase64()
+    {
+        // 内核列表要求补丁以 inline 纯文本出现，不能 base64。
+        const QString patch = QStringLiteral(
+            "Fix foo.\n\n"
+            "diff --git a/foo.c b/foo.c\n"
+            "index 1111111..2222222 100644\n"
+            "--- a/foo.c\n"
+            "+++ b/foo.c\n"
+            "@@ -1,3 +1,3 @@\n"
+            "-\told\tvalue\n"
+            "+\tnew\tvalue\n"
+            " \tcontext\n"
+            "\n"
+            "Signed-off-by: Tester <t@example.com>\n");
+        Mail mail;
+        mail.to << QStringLiteral("linux-kernel@vger.kernel.org");
+        mail.subject = QStringLiteral("[PATCH] foo: fix bar");
+        mail.body = patch;
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("Tester"),
+                                                   QStringLiteral("t@example.com"));
+        QVERIFY2(built.contains("Content-Transfer-Encoding: 7bit"),
+                 built.left(400).constData());
+        QVERIFY(!built.contains("Content-Transfer-Encoding: base64"));
+        QVERIFY(built.contains("diff --git a/foo.c b/foo.c"));
+        QVERIFY(built.contains("\told\tvalue"));
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QString roundTripped = parsed.body.trimmed();
+        roundTripped.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        QCOMPARE(roundTripped, patch.trimmed());
+    }
+
+    void buildNonAsciiUsesQuotedPrintable()
+    {
+        Mail mail;
+        mail.to << QStringLiteral("a@example.com");
+        mail.subject = QStringLiteral("中文正文");
+        mail.body = QStringLiteral("你好，世界。\n第二行有空格  \n");
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("我"),
+                                                   QStringLiteral("me@example.com"));
+        QVERIFY(built.contains("Content-Transfer-Encoding: quoted-printable"));
+        QVERIFY(built.contains("=E4=BD=A0")); // 你
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QVERIFY2(parsed.body.contains(QStringLiteral("你好，世界")), qPrintable(parsed.body));
+        QVERIFY2(parsed.body.contains(QStringLiteral("第二行有空格")), qPrintable(parsed.body));
+    }
+
+    void buildLongLineFallsBackToBase64()
+    {
+        Mail mail;
+        mail.to << QStringLiteral("a@example.com");
+        mail.subject = QStringLiteral("long line");
+        mail.body = QString(1200, QLatin1Char('x'));
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("我"),
+                                                   QStringLiteral("me@example.com"));
+        QVERIFY(built.contains("Content-Transfer-Encoding: base64"));
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(parsed.body.trimmed(), mail.body);
+    }
+
+    void mailingListHeaders()
+    {
+        const QByteArray raw =
+            "From: Dev <dev@example.com>\r\n"
+            "To: linux-acpi@vger.kernel.org\r\n"
+            "Cc: \"Rafael J . Wysocki\" <rafael@kernel.org>, lenb@kernel.org\r\n"
+            "Reply-To: linux-acpi@vger.kernel.org\r\n"
+            "List-Id: <linux-acpi.vger.kernel.org>\r\n"
+            "List-Post: <mailto:linux-acpi@vger.kernel.org>\r\n"
+            "Subject: [PATCH] test\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "body\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.replyTo, QStringLiteral("linux-acpi@vger.kernel.org"));
+        QCOMPARE(mail.listId, QStringLiteral("linux-acpi.vger.kernel.org"));
+        QCOMPARE(mail.listPost, QStringLiteral("linux-acpi@vger.kernel.org"));
+        QCOMPARE(mail.cc.size(), 2);
+    }
+
+    void buildEmitsCcHeader()
+    {
+        Mail mail;
+        mail.to << QStringLiteral("list@vger.kernel.org");
+        mail.cc << QStringLiteral("Cc Person <cc@example.com>");
+        mail.subject = QStringLiteral("Cc 测试");
+        mail.body = QStringLiteral("正文");
+        const QByteArray built = MimeParser::build(mail, QStringLiteral("我"),
+                                                   QStringLiteral("me@example.com"));
+        QVERIFY2(built.contains("Cc: Cc Person <cc@example.com>"), built.left(600).constData());
+        const Mail parsed = MimeParser::parse(built, QStringLiteral("team"), QStringLiteral("sent"));
+        QCOMPARE(parsed.cc.size(), 1);
+        QVERIFY(parsed.cc.first().contains(QStringLiteral("cc@example.com")));
+    }
+
     void buildRoundTripsChineseAttachmentName()
     {
         QTemporaryDir dir;

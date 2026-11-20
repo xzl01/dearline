@@ -130,6 +130,12 @@ QJsonObject Mail::toJson() const
     o.insert(QStringLiteral("body"), body);
     if (!bodyHtml.isEmpty())
         o.insert(QStringLiteral("bodyHtml"), bodyHtml);
+    if (!replyTo.isEmpty())
+        o.insert(QStringLiteral("replyTo"), replyTo);
+    if (!listId.isEmpty())
+        o.insert(QStringLiteral("listId"), listId);
+    if (!listPost.isEmpty())
+        o.insert(QStringLiteral("listPost"), listPost);
     o.insert(QStringLiteral("date"), date.toUTC().toString(Qt::ISODate));
     o.insert(QStringLiteral("folder"), folder);
     o.insert(QStringLiteral("labels"), QJsonArray::fromStringList(labels));
@@ -176,6 +182,9 @@ Mail Mail::fromJson(const QJsonObject &obj)
     m.subject = obj.value(QStringLiteral("subject")).toString();
     m.body = obj.value(QStringLiteral("body")).toString();
     m.bodyHtml = obj.value(QStringLiteral("bodyHtml")).toString();
+    m.replyTo = obj.value(QStringLiteral("replyTo")).toString();
+    m.listId = obj.value(QStringLiteral("listId")).toString();
+    m.listPost = obj.value(QStringLiteral("listPost")).toString();
     m.date = QDateTime::fromString(obj.value(QStringLiteral("date")).toString(), Qt::ISODate);
     if (!m.date.isValid())
         m.date = QDateTime::currentDateTime();

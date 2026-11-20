@@ -144,25 +144,27 @@ public:
 
     QString send(const QStringList &to, const QString &subject, const QString &body,
                  const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
-                 const QString &htmlBody = QString());
+                 const QString &htmlBody = QString(), const QStringList &cc = {});
     QString send(const QStringList &to, const QString &subject, const QString &body,
                  const QList<Attachment> &attachments, const QString &actor = QStringLiteral("ui"),
-                 QString *error = nullptr, const QString &htmlBody = QString());
+                 QString *error = nullptr, const QString &htmlBody = QString(),
+                 const QStringList &cc = {});
     QString sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QList<Attachment> &attachments,
                       const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
-                      const QString &htmlBody = QString());
+                      const QString &htmlBody = QString(), const QStringList &cc = {});
     QString reply(const QString &id, const QString &body, bool replyAll,
-                  const QString &actor = QStringLiteral("ui"), QString *error = nullptr);
+                  const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
+                  bool toList = false);
     QString forward(const QString &id, const QStringList &to, const QString &body,
                     const QString &actor = QStringLiteral("ui"), QString *error = nullptr);
     QString saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QString &actor = QStringLiteral("ui"),
-                      const QString &htmlBody = QString());
+                      const QString &htmlBody = QString(), const QStringList &cc = {});
     QString saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QList<Attachment> &attachments,
                       const QString &actor = QStringLiteral("ui"),
-                      const QString &htmlBody = QString());
+                      const QString &htmlBody = QString(), const QStringList &cc = {});
 
     bool canUndo() const { return !m_undo.isEmpty(); }
     QString undoLabel() const;

@@ -583,6 +583,12 @@ Rectangle {
         AppMenuItem {
             theme: root.theme
             menu: moreMenu
+            text: "回复列表"
+            onTriggered: app.replyListSelected()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
             text: "标为未读"
             onTriggered: app.markUnreadSelected()
         }

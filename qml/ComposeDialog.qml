@@ -13,12 +13,14 @@ Item {
     property bool warningVisible: false
     property int loadedRevision: -1
     property string initialTo: ""
+    property string initialCc: ""
     property string initialSubject: ""
     property string initialBody: ""
 
     function loadCompose() {
         const d = app.composeData
         toField.text = d.to !== undefined ? d.to : ""
+        ccField.text = d.cc !== undefined ? d.cc : ""
         subjectField.text = d.subject !== undefined ? d.subject : ""
         let body = d.body !== undefined ? d.body : ""
         if (d.quote !== undefined && d.quote)
@@ -33,6 +35,7 @@ Item {
         }
         bodyArea.text = body
         root.initialTo = toField.text
+        root.initialCc = ccField.text
         root.initialSubject = subjectField.text
         root.initialBody = bodyArea.text
         root.loadedRevision = app.composeRevision
@@ -54,15 +57,15 @@ Item {
             return
         }
         warningVisible = false
-        app.sendCompose(toField.text, subjectField.text, bodyArea.text)
+        app.sendCompose(toField.text, ccField.text, subjectField.text, bodyArea.text)
     }
 
     function closeAndSave() {
-        const changed = toField.text !== initialTo || subjectField.text !== initialSubject
-                        || bodyArea.text !== initialBody
-        if (changed && (toField.text.trim().length > 0 || subjectField.text.trim().length > 0
-                || bodyArea.text.trim().length > 0)) {
-            app.saveDraftCompose(toField.text, subjectField.text, bodyArea.text)
+        const changed = toField.text !== initialTo || ccField.text !== initialCc
+                        || subjectField.text !== initialSubject || bodyArea.text !== initialBody
+        if (changed && (toField.text.trim().length > 0 || ccField.text.trim().length > 0
+                || subjectField.text.trim().length > 0 || bodyArea.text.trim().length > 0)) {
+            app.saveDraftCompose(toField.text, ccField.text, subjectField.text, bodyArea.text)
         } else {
             app.closeCompose()
         }
@@ -103,8 +106,9 @@ Item {
             x: 30
             y: 24
             text: root.mode === "reply" || root.mode === "replyAll" ? "回复邮件"
+                  : (root.mode === "replyList" ? "回复列表"
                   : (root.mode === "forward" ? "转发邮件"
-                  : (root.mode === "draft" ? "编辑草稿" : "写邮件"))
+                  : (root.mode === "draft" ? "编辑草稿" : "写邮件")))
             color: root.theme.text
             font.family: root.theme.fontFamily
             font.pixelSize: 18
@@ -199,6 +203,39 @@ Item {
 
             Item {
                 width: parent.width
+                height: 40
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "抄送"
+                    width: 60
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 14
+                }
+
+                TextField {
+                    id: ccField
+                    x: 72
+                    width: parent.width - 72
+                    height: parent.height
+                    padding: 0
+                    background: null
+                    placeholderText: "抄送（可选），多个用逗号分隔"
+                    placeholderTextColor: "#A6AEBC"
+                    color: root.theme.text
+                    selectionColor: root.theme.brand
+                    selectedTextColor: "white"
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 15
+                    verticalAlignment: TextInput.AlignVCenter
+                }
+            }
+
+            Rectangle { width: parent.width; height: 1; color: "#F0F2F6" }
+
+            Item {
+                width: parent.width
                 height: 50
 
                 Text {
@@ -232,7 +269,7 @@ Item {
 
             ScrollView {
                 width: parent.width
-                height: (app.composeData.attachments !== undefined && app.composeData.attachments.length > 0) ? 300 : 350
+                height: (app.composeData.attachments !== undefined && app.composeData.attachments.length > 0) ? 259 : 309
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
@@ -529,7 +566,7 @@ Item {
 
                 Accessible.role: Accessible.Button
                 Accessible.name: "保存草稿"
-                Accessible.onPressAction: app.saveDraftCompose(toField.text, subjectField.text, bodyArea.text)
+                Accessible.onPressAction: app.saveDraftCompose(toField.text, ccField.text, subjectField.text, bodyArea.text)
 
                 Text {
                     anchors.centerIn: parent
@@ -544,7 +581,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: app.saveDraftCompose(toField.text, subjectField.text, bodyArea.text)
+                    onClicked: app.saveDraftCompose(toField.text, ccField.text, subjectField.text, bodyArea.text)
                 }
             }
 

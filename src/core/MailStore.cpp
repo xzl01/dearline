@@ -20,6 +20,23 @@ namespace {
 
 const QString kDefaultSignature = QStringLiteral("-- \n见信团队\nme@dearline.app");
 
+QString emailOfAddress(const QString &address)
+{
+    const int lt = address.indexOf(QLatin1Char('<'));
+    const int gt = address.lastIndexOf(QLatin1Char('>'));
+    if (lt >= 0 && gt > lt)
+        return address.mid(lt + 1, gt - lt - 1).trimmed();
+    return address.trimmed();
+}
+
+QString displayAddress(const QString &name, const QString &email)
+{
+    if (name.trimmed().isEmpty())
+        return email;
+    return name.trimmed() + QStringLiteral(" <") + email + QStringLiteral(">");
+}
+
+
 bool accepts(const Mail &m, const QString &folder, bool unreadOnly, const SearchQuery &query,
              const QString &accountId)
 {
@@ -1469,6 +1486,7 @@ QVariantMap MailStore::mail(const QString &id) const
         return {};
     QVariantMap map = enrich(m->toJson().toVariantMap(), *m);
     map.insert(QStringLiteral("toText"), m->to.join(QStringLiteral(", ")));
+    map.insert(QStringLiteral("ccText"), m->cc.join(QStringLiteral(", ")));
     return map;
 }
 
@@ -2152,14 +2170,15 @@ bool MailStore::exportEml(const QString &id, const QString &path, QString *error
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
-                        const QString &actor, QString *error, const QString &htmlBody)
+                        const QString &actor, QString *error, const QString &htmlBody,
+                        const QStringList &cc)
 {
-    return send(to, subject, body, {}, actor, error, htmlBody);
+    return send(to, subject, body, {}, actor, error, htmlBody, cc);
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
                         const QList<Attachment> &attachments, const QString &actor, QString *error,
-                        const QString &htmlBody)
+                        const QString &htmlBody, const QStringList &cc)
 {
     QStringList recipients;
     for (const QString &r : to) {
@@ -2195,6 +2214,10 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
     m.folder = QStringLiteral("sent");
     m.avatar = QStringLiteral("我");
     m.attachments = cleanAttachments(attachments);
+    for (const QString &r : cc) {
+        if (!r.trimmed().isEmpty() && !m.cc.contains(r.trimmed()))
+            m.cc << r.trimmed();
+    }
     m.smtpStatus = accountUsesSmtp(m.accountId) ? QStringLiteral("pending") : QStringLiteral("local");
 
     upsertInMemory(m);
@@ -2216,7 +2239,8 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
 
 QString MailStore::sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
-                             const QString &actor, QString *error, const QString &htmlBody)
+                             const QString &actor, QString *error, const QString &htmlBody,
+                             const QStringList &cc)
 {
     Mail *draft = findMail(draftId);
     if (!draft) {
@@ -2244,6 +2268,11 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
     draft->date = QDateTime::currentDateTime();
     draft->folder = QStringLiteral("sent");
     draft->attachments = cleanAttachments(attachments);
+    draft->cc.clear();
+    for (const QString &r : cc) {
+        if (!r.trimmed().isEmpty())
+            draft->cc << r.trimmed();
+    }
     draft->smtpStatus = accountUsesSmtp(draft->accountId) ? QStringLiteral("pending")
                                                           : QStringLiteral("local");
     saveMail(*draft);
@@ -2264,7 +2293,7 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
 }
 
 QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
-                         const QString &actor, QString *error)
+                         const QString &actor, QString *error, bool toList)
 {
     const Mail *found = findMail(id);
     if (!found) {
@@ -2282,12 +2311,39 @@ QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
     replyMail.fromEmail = account(original.accountId).value(QStringLiteral("email")).toString();
     if (replyMail.fromEmail.isEmpty())
         replyMail.fromEmail = QStringLiteral("me@dearline.app");
-    replyMail.to = {QStringLiteral("%1 <%2>").arg(original.fromName, original.fromEmail)};
-    if (replyAll) {
-        for (const QString &r : original.to) {
-            if (!r.contains(QStringLiteral("me@dearline.app")) && !replyMail.to.contains(r))
-                replyMail.to << r;
+    const QString myEmail = replyMail.fromEmail;
+    auto addUnique = [&myEmail](QStringList *list, const QString &address) {
+        const QString trimmed = address.trimmed();
+        if (trimmed.isEmpty())
+            return;
+        const QString email = emailOfAddress(trimmed);
+        if (email.isEmpty() || email.compare(myEmail, Qt::CaseInsensitive) == 0)
+            return;
+        for (const QString &existing : *list) {
+            if (emailOfAddress(existing).compare(email, Qt::CaseInsensitive) == 0)
+                return;
         }
+        *list << trimmed;
+    };
+    const QString fromAddress = displayAddress(original.fromName, original.fromEmail);
+    // 列表地址：List-Post 优先，其次 Reply-To
+    const QString listAddress = !original.listPost.isEmpty()
+        ? original.listPost
+        : (!original.replyTo.isEmpty() ? original.replyTo : QString());
+    if (toList) {
+        addUnique(&replyMail.to, listAddress.isEmpty() ? fromAddress : listAddress);
+    } else if (replyAll) {
+        addUnique(&replyMail.to, fromAddress);
+        if (!listAddress.isEmpty())
+            addUnique(&replyMail.to, listAddress);
+        for (const QString &r : original.to)
+            addUnique(&replyMail.to, r);
+        for (const QString &r : original.cc)
+            addUnique(&replyMail.cc, r);
+    } else {
+        // 普通回复：Reply-To 优先（列表邮件常把列表地址放在 Reply-To）
+        addUnique(&replyMail.to,
+                  original.replyTo.isEmpty() ? fromAddress : original.replyTo);
     }
     replyMail.subject = subjectWithPrefix(original.subject, QStringLiteral("Re:"));
     if (!original.messageId.isEmpty()) {
@@ -2394,14 +2450,15 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
 }
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
-                             const QString &body, const QString &actor, const QString &htmlBody)
+                             const QString &body, const QString &actor, const QString &htmlBody,
+                             const QStringList &cc)
 {
-    return saveDraft(draftId, to, subject, body, {}, actor, htmlBody);
+    return saveDraft(draftId, to, subject, body, {}, actor, htmlBody, cc);
 }
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
-                             const QString &actor, const QString &htmlBody)
+                             const QString &actor, const QString &htmlBody, const QStringList &cc)
 {
     Mail *existing = draftId.isEmpty() ? nullptr : findMail(draftId);
     if (existing && existing->folder == QStringLiteral("drafts")) {
@@ -2412,6 +2469,11 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
         existing->bodyHtml = htmlBody;
         existing->date = QDateTime::currentDateTime();
         existing->attachments = cleanAttachments(attachments);
+        existing->cc.clear();
+        for (const QString &r : cc) {
+            if (!r.trimmed().isEmpty())
+                existing->cc << r.trimmed();
+        }
         saveMail(*existing);
         UndoRecord rec;
         rec.label = QStringLiteral("保存草稿");
@@ -2442,6 +2504,10 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
     m.folder = QStringLiteral("drafts");
     m.avatar = QStringLiteral("我");
     m.attachments = cleanAttachments(attachments);
+    for (const QString &r : cc) {
+        if (!r.trimmed().isEmpty())
+            m.cc << r.trimmed();
+    }
     upsertInMemory(m);
     saveMail(m);
     UndoRecord rec;

@@ -67,6 +67,10 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 | 中文编码邮件 | ✅ 自动化 | GBK 正文/标题、ISO-8859-1、HTML 实体与分段均有单元测试（Qt 无 ICU 时用 iconv） |
 | 中文附件名 | ✅ 自动化 | RFC 2231 与 RFC 2047 两种写法的解析 + 构建往返测试 |
 | HTML / 纯文本切换 | ✅ 自动化 | E2E `html-mail`：正文默认按 HTML 排版、bodyHtml 入库、脚本清洗、`settings.set richText` 切纯文本；阅读区「…」菜单同一开关 |
+| 写信格式切换 | ✅ 自动化 | 写信窗口底部「纯文本 / HTML」；E2E happy 断言 SMTP 收到 `multipart/alternative` 且含 `text/plain` + `text/html` |
+| 纯文本 inline 发送 | ✅ 自动化 | ASCII 以 7bit、非 ASCII 以 quoted-printable 发送，补丁无需 base64（`tst_mime` + patchwork 真实补丁样本） |
+| Cc / 回复全部 Cc | ✅ 自动化 | 写信「抄送」；`tst_core` 回复全部带 Cc；E2E 断言 SMTP RCPT TO 包含 Cc 收件人 |
+| 邮件列表回复 | ✅ 自动化 | 解析 Reply-To/List-Id/List-Post；「回复列表」菜单 + Agent `list:true`；E2E 断言回到 List-Post 地址 |
 | SMTP 认证方式 | ✅ 自动化 | AUTH LOGIN 与 AUTH PLAIN 自动选择（mock 服务器只给 PLAIN 时通过） |
 | SMTP 发信 | ✅ 自动化 | E2E 假服务器收到 MIME，主题/正文/收件人/发件人正确 |
 | 发送失败与重试 | ✅ 自动化 | `smtp-auth-fail` 场景：失败可见 → 修凭据 → 重试成功 |
@@ -80,7 +84,7 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 ## 5. 自动化验证矩阵
 
 ```bash
-ctest --test-dir build-mac12 --output-on-failure   # 12 个目标、131 个用例
+ctest --test-dir build-mac12 --output-on-failure   # 12 个目标、156 个用例
 python3 scripts/e2e-local.py --build-dir build-mac12
 python3 scripts/e2e-local.py --build-dir build-mac12 --scenario smtp-auth-fail
 python3 scripts/e2e-local.py --build-dir build-mac12 --scenario multi-account-auto
@@ -109,6 +113,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - HTML 正文按 Qt 富文本子集渲染；复杂 CSS、表格、内嵌图片不保证还原，脚本/远程图片不加载。
 - HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
+- Linux kernel 列表：已支持 inline 纯文本、Cc、回复列表；仍缺正文选中复制/等宽显示、大流量同步（每次 30 封）、列表过滤规则、Sent 目录 APPEND，见 [docs/lkml.md](lkml.md)。
 
 ## 7. 故障排查
 
