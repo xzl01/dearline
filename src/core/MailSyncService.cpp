@@ -50,12 +50,17 @@ void MailSyncService::syncAccount(const QString &accountId)
                      .arg(account.imapPort));
     emit started(accountId);
 
+    int limit = m_store->meta(QStringLiteral("syncLimit")).toInt();
+    if (limit <= 0)
+        limit = 30;
+    limit = qBound(10, limit, 500);
+
     QPointer<MailSyncService> guard(this);
-    m_thread = QThread::create([guard, account, known]() {
+    m_thread = QThread::create([guard, account, known, limit]() {
         QList<Mail> mails;
         QString error;
         ImapClient client;
-        const bool ok = client.fetchInbox(account, &mails, &error, 30, known);
+        const bool ok = client.fetchInbox(account, &mails, &error, limit, known);
         if (!guard)
             return;
         QMetaObject::invokeMethod(guard, [guard, account, ok, mails, error]() {

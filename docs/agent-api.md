@@ -101,8 +101,8 @@
 | `todo.complete` | `id`, `completed?` | 完成 / 重新打开 |
 | `todo.delete` | `id` | 删除待办 |
 | `draft.save` | `id?`, `to`, `subject`, `body`, `attachments`, `html?`, `cc?` | 新建或更新草稿；`html:true` 保存 HTML 格式草稿；`cc` 支持字符串或数组 |
-| `settings.get` | — | 签名、会话视图、排序、自动收信、`richText`（阅读区 HTML 排版）、标签 |
-| `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?`, `richText?` | 修改设置（`autoSync` 每 5 分钟自动收信，`richText` 阅读区用 HTML 排版） |
+| `settings.get` | — | 签名、会话视图、排序、自动收信、`richText`/`monospace`/`noWrap`（阅读区选项）、`syncLimit`（每次收信数量）、标签 |
+| `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?`, `richText?`, `monospace?`, `noWrap?`, `syncLimit?` | 修改设置（`richText` 阅读区 HTML 排版、`monospace` 等宽字体、`noWrap` 不自动换行、`syncLimit` 每次收信数量 10–500） |
 | `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailRichText`、`mailSyncing`、`mailSyncError`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |
 | `ui.select` | `id` | 在界面中展示邮件（不标已读） |
 | `ui.folder` | `folder` | 切换文件夹（会清空搜索） |

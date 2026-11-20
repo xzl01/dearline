@@ -197,6 +197,26 @@ private slots:
         QCOMPARE(store.retryOutbox(), 0);
     }
 
+    void readerPreferencesAndSyncLimit()
+    {
+        QCOMPARE(m_app->mailMonospace(), false);
+        QCOMPARE(m_app->mailNoWrap(), false);
+        QCOMPARE(m_app->syncLimit(), 30);
+        m_app->setMailMonospace(true);
+        QVERIFY(m_app->mailMonospace());
+        m_app->toggleMailNoWrap();
+        QVERIFY(m_app->mailNoWrap());
+        QCOMPARE(m_store->meta(QStringLiteral("mailMonospace")), QStringLiteral("1"));
+        QCOMPARE(m_store->meta(QStringLiteral("mailNoWrap")), QStringLiteral("1"));
+        m_app->setSyncLimit(200);
+        QCOMPARE(m_app->syncLimit(), 200);
+        m_app->setSyncLimit(2);
+        QCOMPARE(m_app->syncLimit(), 10);
+        m_app->setSyncLimit(9999);
+        QCOMPARE(m_app->syncLimit(), 500);
+        QCOMPARE(m_store->meta(QStringLiteral("syncLimit")), QStringLiteral("500"));
+    }
+
     void richTextToggle()
     {
         // 默认按 HTML 排版渲染

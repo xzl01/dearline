@@ -271,6 +271,57 @@ void AppController::openLink(const QString &url)
     QDesktopServices::openUrl(QUrl(trimmed));
 }
 
+bool AppController::mailMonospace() const
+{
+    return m_store->meta(QStringLiteral("mailMonospace")) == QStringLiteral("1");
+}
+
+void AppController::setMailMonospace(bool enabled)
+{
+    if (mailMonospace() == enabled)
+        return;
+    m_store->setMeta(QStringLiteral("mailMonospace"), enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    emit mailMonospaceChanged();
+}
+
+void AppController::toggleMailMonospace()
+{
+    setMailMonospace(!mailMonospace());
+}
+
+bool AppController::mailNoWrap() const
+{
+    return m_store->meta(QStringLiteral("mailNoWrap")) == QStringLiteral("1");
+}
+
+void AppController::setMailNoWrap(bool enabled)
+{
+    if (mailNoWrap() == enabled)
+        return;
+    m_store->setMeta(QStringLiteral("mailNoWrap"), enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    emit mailNoWrapChanged();
+}
+
+void AppController::toggleMailNoWrap()
+{
+    setMailNoWrap(!mailNoWrap());
+}
+
+int AppController::syncLimit() const
+{
+    const int limit = m_store->meta(QStringLiteral("syncLimit")).toInt();
+    return limit > 0 ? limit : 30;
+}
+
+void AppController::setSyncLimit(int limit)
+{
+    const int bounded = qBound(10, limit, 500);
+    if (syncLimit() == bounded)
+        return;
+    m_store->setMeta(QStringLiteral("syncLimit"), QString::number(bounded));
+    emit syncLimitChanged();
+}
+
 bool AppController::mailAutoSync() const
 {
     return m_store->meta(QStringLiteral("mailAutoSync"), QStringLiteral("1")) != QStringLiteral("0");

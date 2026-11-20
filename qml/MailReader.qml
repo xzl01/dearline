@@ -139,7 +139,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         clip: true
-        contentWidth: width
+        contentWidth: Math.max(width, contentColumn.implicitWidth + 60)
         contentHeight: contentColumn.height + 100
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {
@@ -147,6 +147,16 @@ Rectangle {
             width: 6
             contentItem: Rectangle {
                 implicitWidth: 6
+                radius: 3
+                color: "#DCE1EA"
+                opacity: parent.pressed ? 0.9 : 0.55
+            }
+        }
+        ScrollBar.horizontal: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            height: 6
+            contentItem: Rectangle {
+                implicitHeight: 6
                 radius: 3
                 color: "#DCE1EA"
                 opacity: parent.pressed ? 0.9 : 0.55
@@ -404,25 +414,34 @@ Rectangle {
 
             Item { width: 1; height: 24 }
 
-            Text {
+            TextEdit {
                 id: bodyText
                 objectName: "readerBody"
-                width: Math.min(parent.width, 900)
-                // HTML 邮件可以在「HTML 排版 / 纯文本」之间切换，纯文本邮件始终按纯文本显示。
+                // HTML 邮件可以在「HTML 排版 / 纯文本」之间切换；纯文本邮件始终按纯文本显示。
                 readonly property bool showRich: app.mailRichText
                                                  && (root.mail.bodyHtml || "").length > 0
                 text: showRich ? root.mail.bodyHtml : (root.mail.body || "")
-                textFormat: showRich ? Text.RichText : Text.PlainText
+                textFormat: showRich ? TextEdit.RichText : TextEdit.PlainText
+                readOnly: true
+                selectByMouse: true
+                selectionColor: root.theme.brand
+                selectedTextColor: "white"
                 color: "#14181F"
-                font.family: root.theme.fontFamily
-                font.pixelSize: 20
-                font.weight: Font.Medium
-                lineHeight: showRich ? 1.05 : 0.95
-                wrapMode: Text.WordWrap
+                font.family: app.mailMonospace ? root.theme.monoFontFamily : root.theme.fontFamily
+                font.pixelSize: app.mailMonospace ? 16 : 20
+                font.weight: app.mailMonospace ? Font.Normal : Font.Medium
+                wrapMode: app.mailNoWrap ? TextEdit.NoWrap : TextEdit.Wrap
+                height: contentHeight
+                width: showRich ? Math.min(parent.width, 900)
+                                : (app.mailNoWrap ? Math.max(parent.width, contentWidth)
+                                                  : Math.min(parent.width, 900))
+                Accessible.role: Accessible.StaticText
+                Accessible.name: "邮件正文，可选择复制"
                 onLinkActivated: function(link) { app.openLink(link) }
             }
 
-            Item { width: 1; height: 33 }
+            // TextEdit 的行距比原 Text(lineHeight 0.95) 稍高，这里扣掉 9px 保持附件卡/按钮的设计位置。
+            Item { width: 1; height: 24 }
 
             Column {
                 spacing: 14
@@ -572,6 +591,29 @@ Rectangle {
             text: app.mailRichText ? "以纯文本显示正文" : "以 HTML 排版显示正文"
             enabled: (root.mail.bodyHtml || "").length > 0
             onTriggered: app.toggleMailRichText()
+        }
+        AppMenuSeparator { theme: root.theme }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "等宽字体"
+            checkable: true
+            checked: app.mailMonospace
+            onTriggered: app.toggleMailMonospace()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "不自动换行"
+            checkable: true
+            checked: app.mailNoWrap
+            onTriggered: app.toggleMailNoWrap()
+        }
+        AppMenuItem {
+            theme: root.theme
+            menu: moreMenu
+            text: "复制正文"
+            onTriggered: app.copyToClipboard(root.mail.body || "")
         }
         AppMenuSeparator { theme: root.theme }
         AppMenuItem {

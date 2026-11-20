@@ -406,7 +406,10 @@ QJsonObject AgentServer::capabilities() const
                                       {QStringLiteral("threaded"), arg(QStringLiteral("bool"), QStringLiteral("按会话分组"))},
                                       {QStringLiteral("sort"), arg(QStringLiteral("int"), QStringLiteral("0 日期新→旧 / 1 日期旧→新 / 2 发件人 / 3 主题"))},
                                        {QStringLiteral("autoSync"), arg(QStringLiteral("bool"), QStringLiteral("每 5 分钟自动收信"))},
-                                       {QStringLiteral("richText"), arg(QStringLiteral("bool"), QStringLiteral("阅读区用 HTML 排版显示"))}}));
+                                       {QStringLiteral("richText"), arg(QStringLiteral("bool"), QStringLiteral("阅读区用 HTML 排版显示"))},
+                                       {QStringLiteral("monospace"), arg(QStringLiteral("bool"), QStringLiteral("阅读区用等宽字体"))},
+                                       {QStringLiteral("noWrap"), arg(QStringLiteral("bool"), QStringLiteral("阅读区不自动换行"))},
+                                       {QStringLiteral("syncLimit"), arg(QStringLiteral("int"), QStringLiteral("每次收信拉取数量（10–500，默认 30）"))}}));
     methods.append(method(QStringLiteral("ui.state"), QStringLiteral("读取当前界面状态（文件夹、选中邮件、打开的面板）")));
     methods.append(method(QStringLiteral("ui.select"), QStringLiteral("在界面中选中并展示某封邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)}}));
@@ -897,6 +900,9 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
                               {QStringLiteral("sort"), m_store->sortMode()},
                               {QStringLiteral("autoSync"), m_app->mailAutoSync()},
                               {QStringLiteral("richText"), m_app->mailRichText()},
+                              {QStringLiteral("monospace"), m_app->mailMonospace()},
+                              {QStringLiteral("noWrap"), m_app->mailNoWrap()},
+                              {QStringLiteral("syncLimit"), m_app->syncLimit()},
                               {QStringLiteral("labels"), labels}});
     }
     if (methodName == QStringLiteral("settings.set")) {
@@ -912,13 +918,22 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         }
         if (params.contains(QStringLiteral("richText")))
             m_app->setMailRichText(params.value(QStringLiteral("richText")).toBool());
+        if (params.contains(QStringLiteral("monospace")))
+            m_app->setMailMonospace(params.value(QStringLiteral("monospace")).toBool());
+        if (params.contains(QStringLiteral("noWrap")))
+            m_app->setMailNoWrap(params.value(QStringLiteral("noWrap")).toBool());
+        if (params.contains(QStringLiteral("syncLimit")))
+            m_app->setSyncLimit(params.value(QStringLiteral("syncLimit")).toInt());
         if (params.contains(QStringLiteral("autoSync")))
             m_app->setMailAutoSync(params.value(QStringLiteral("autoSync")).toBool());
         return ok(QJsonObject{{QStringLiteral("signature"), m_store->signature()},
                               {QStringLiteral("threaded"), m_store->threaded()},
                               {QStringLiteral("sort"), m_store->sortMode()},
                               {QStringLiteral("autoSync"), m_app->mailAutoSync()},
-                              {QStringLiteral("richText"), m_app->mailRichText()}});
+                              {QStringLiteral("richText"), m_app->mailRichText()},
+                              {QStringLiteral("monospace"), m_app->mailMonospace()},
+                              {QStringLiteral("noWrap"), m_app->mailNoWrap()},
+                              {QStringLiteral("syncLimit"), m_app->syncLimit()}});
     }
     if (methodName == QStringLiteral("ui.state")) {
         QJsonObject selected;
@@ -945,6 +960,9 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             {QStringLiteral("mailSyncing"), m_app->mailSyncing()},
             {QStringLiteral("mailAutoSync"), m_app->mailAutoSync()},
             {QStringLiteral("mailRichText"), m_app->mailRichText()},
+            {QStringLiteral("mailMonospace"), m_app->mailMonospace()},
+            {QStringLiteral("mailNoWrap"), m_app->mailNoWrap()},
+            {QStringLiteral("syncLimit"), m_app->syncLimit()},
             {QStringLiteral("failedSends"), m_store->failedOutboxCount()},
             {QStringLiteral("mailSyncError"), m_app->mailSyncError()},
             {QStringLiteral("smtpSending"), m_app->smtpSending()},

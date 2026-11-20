@@ -36,6 +36,9 @@ public:
     Q_PROPERTY(QVariantMap composeData READ composeData NOTIFY composeChanged)
     Q_PROPERTY(int composeRevision READ composeRevision NOTIFY composeChanged)
     Q_PROPERTY(QString composeFormat READ composeFormat NOTIFY composeChanged)
+    Q_PROPERTY(bool mailMonospace READ mailMonospace NOTIFY mailMonospaceChanged)
+    Q_PROPERTY(bool mailNoWrap READ mailNoWrap NOTIFY mailNoWrapChanged)
+    Q_PROPERTY(int syncLimit READ syncLimit NOTIFY syncLimitChanged)
     Q_PROPERTY(QString folder READ folder NOTIFY filterStateChanged)
     Q_PROPERTY(bool unreadOnly READ unreadOnly NOTIFY filterStateChanged)
     Q_PROPERTY(QString query READ query NOTIFY filterStateChanged)
@@ -145,6 +148,14 @@ public slots:
     void openDraft(const QString &id);
     QString composeFormat() const;
     void setComposeFormat(const QString &format);
+    bool mailMonospace() const;
+    void setMailMonospace(bool enabled);
+    void toggleMailMonospace();
+    bool mailNoWrap() const;
+    void setMailNoWrap(bool enabled);
+    void toggleMailNoWrap();
+    int syncLimit() const;
+    void setSyncLimit(int limit);
     void closeCompose();
     void closeComposeInternal(bool keepDraft);
     bool sendCompose(const QString &to, const QString &cc, const QString &subject, const QString &body);
@@ -230,6 +241,9 @@ signals:
     void mailSettingsRequested(const QVariantMap &account);
     void mailAutoSyncChanged();
     void mailRichTextChanged();
+    void mailMonospaceChanged();
+    void mailNoWrapChanged();
+    void syncLimitChanged();
     void smtpChanged();
     void confirmChanged();
 

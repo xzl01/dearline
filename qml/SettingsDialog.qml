@@ -432,6 +432,64 @@ Item {
                     }
                 }
 
+                Item {
+                    width: parent.width
+                    height: 52
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+
+                        Text {
+                            text: "每次收信数量"
+                            color: root.theme.text
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 14
+                        }
+
+                        Text {
+                            text: "大流量邮件列表（如 LKML）建议调大；下次收信生效"
+                            color: root.theme.textMuted
+                            font.family: root.theme.fontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+
+                    Row {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [30, 100, 200]
+
+                            delegate: Rectangle {
+                                required property int modelData
+                                width: 56
+                                height: 30
+                                radius: 8
+                                color: app.syncLimit === modelData ? root.theme.brand : "#FFFFFF"
+                                border.width: 1
+                                border.color: app.syncLimit === modelData ? root.theme.brand : "#E4E8EF"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData
+                                    color: app.syncLimit === modelData ? "white" : root.theme.textSecondary
+                                    font.family: root.theme.fontFamily
+                                    font.pixelSize: 12
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: app.setSyncLimit(modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Item { width: 1; height: 22 }
 
                 Text {
