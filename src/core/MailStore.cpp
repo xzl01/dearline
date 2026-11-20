@@ -962,16 +962,15 @@ void MailStore::migrateHtmlLayouts()
 {
     // 旧数据里的企微/QQ 签名卡片仍是多层表格，Qt 富文本会压成竖排。
     // 一次性拍平并落库；版本号避免每次启动重复扫描。
-    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("5"))
+    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("6"))
         return;
     bool changed = false;
     bool saved = true;
     for (Mail &mail : m_mails) {
-        if (mail.bodyHtml.isEmpty())
-            continue;
         QString updated = mail.bodyHtml;
         QString updatedWeb = mail.bodyHtmlWeb;
         QString updatedBody = mail.body;
+        QDateTime updatedDate = mail.date;
         const QByteArray raw = rawMime(mail.id);
         if (!raw.isEmpty()) {
             // 有原始 MIME 的邮件重新解析一遍：旧版本清洗时丢掉的图片、
@@ -986,6 +985,8 @@ void MailStore::migrateHtmlLayouts()
                 updatedBody = parsed.body;
                 if (!parsed.bodyHtmlWeb.isEmpty())
                     updatedWeb = parsed.bodyHtmlWeb;
+                if (parsed.date.isValid())
+                    updatedDate = parsed.date;
             } else {
                 updated = MimeParser::flattenPresentationTables(updated);
                 updated = MimeParser::flattenSignatureCards(updated);
@@ -1005,20 +1006,21 @@ void MailStore::migrateHtmlLayouts()
         if (updatedWeb.isEmpty())
             updatedWeb = updated;
         if (updated == mail.bodyHtml && updatedWeb == mail.bodyHtmlWeb
-            && updatedBody == mail.body) {
+            && updatedBody == mail.body && updatedDate == mail.date) {
             continue;
         }
         mail.bodyHtml = updated;
         mail.bodyHtmlWeb = updatedWeb;
         mail.body = updatedBody;
+        mail.date = updatedDate;
         changed = true;
         if (!saveMail(mail))
             saved = false;
     }
     if (!changed)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("5"));
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("6"));
     else if (saved)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("5"));
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("6"));
 }
 
 void MailStore::loadSmtpAccepted()

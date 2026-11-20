@@ -775,7 +775,14 @@ void parseAddress(const QString &value, QString *name, QString *email)
 
 QDateTime parseDate(const QString &value)
 {
-    const QString text = value.trimmed();
+    QString text = value.trimmed();
+    if (text.isEmpty())
+        return {};
+    // RFC 2822 允许在时区后跟注释，例如 "+0800 (CST)"。Qt::RFC2822Date
+    // 对尾部注释不宽容，之前整批邮件因此回退成“同步时间”。
+    static const QRegularExpression comment(QStringLiteral("\\([^)]*\\)"));
+    text.remove(comment);
+    text = text.simplified();
     if (text.isEmpty())
         return {};
     QDateTime dt = QDateTime::fromString(text, Qt::RFC2822Date);
@@ -783,7 +790,10 @@ QDateTime parseDate(const QString &value)
         const QStringList formats = {
             QStringLiteral("ddd, d MMM yyyy HH:mm:ss Z"),
             QStringLiteral("d MMM yyyy HH:mm:ss Z"),
+            QStringLiteral("ddd, d MMM yyyy HH:mm:ss t"),
+            QStringLiteral("d MMM yyyy HH:mm:ss t"),
             QStringLiteral("ddd, d MMM yyyy HH:mm:ss"),
+            QStringLiteral("d MMM yyyy HH:mm:ss"),
         };
         for (const QString &format : formats) {
             dt = QDateTime::fromString(text, format);

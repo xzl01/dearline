@@ -996,7 +996,7 @@ void composeCloseSavesDraft()
         QVERIFY(html.contains(QStringLiteral("万莫斯")));
         QVERIFY(html.contains(QStringLiteral("张宇")));
         QVERIFY(!html.contains(QStringLiteral("wecomOutCardWrap")));
-        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("5"));
+        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("6"));
     }
 
     void htmlMigrationRestoresImagesFromRaw()
@@ -1004,6 +1004,7 @@ void composeCloseSavesDraft()
         const QByteArray raw =
             "From: Apple <apple@example.com>\r\n"
             "To: me@example.com\r\n"
+            "Date: Tue, 17 Nov 2026 16:00:35 +0800 (CST)\r\n"
             "Subject: images\r\n"
             "MIME-Version: 1.0\r\n"
             "Content-Type: text/html; charset=UTF-8\r\n"
@@ -1035,6 +1036,8 @@ void composeCloseSavesDraft()
         QVERIFY(html.contains(QStringLiteral("https://developer.apple.com/logo.png")));
         QVERIFY(!html.contains(QStringLiteral("role=\"presentation\"")));
         QVERIFY(html.contains(QStringLiteral("Hello zelong")));
+        QCOMPARE(m_store->mail(mail.id).value(QStringLiteral("date")).toString(),
+                 QStringLiteral("2026-11-17T08:00:35Z"));
     }
 
     void exportWithoutRawKeepsOriginalSender()

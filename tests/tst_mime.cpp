@@ -654,6 +654,19 @@ private slots:
         QCOMPARE(copy.body, mail.body);
     }
 
+    void dateWithTimezoneCommentIsParsed()
+    {
+        const QByteArray raw =
+            "Date: Tue, 17 Nov 2026 16:00:35 +0800 (CST)\r\n"
+            "Subject: dated\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "body\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY(mail.date.isValid());
+        QCOMPARE(mail.date.toUTC().toString(Qt::ISODate),
+                 QStringLiteral("2026-11-17T08:00:35Z"));
+    }
+
     void missingDateFallsBack()
     {
         Mail mail;
