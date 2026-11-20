@@ -174,15 +174,16 @@ private slots:
 
     void richTextToggle()
     {
-        QCOMPARE(m_app->mailRichText(), false);
-        m_app->setMailRichText(true);
-        QVERIFY(m_app->mailRichText());
-        QCOMPARE(m_store->meta(QStringLiteral("mailRichText")), QStringLiteral("1"));
+        // 默认按 HTML 排版渲染
+        QCOMPARE(m_app->mailRichText(), true);
+        m_app->setMailRichText(false);
+        QVERIFY(!m_app->mailRichText());
+        QCOMPARE(m_store->meta(QStringLiteral("mailRichText")), QStringLiteral("0"));
         QSignalSpy spy(m_app, &AppController::mailRichTextChanged);
         m_app->toggleMailRichText();
-        QVERIFY(!m_app->mailRichText());
+        QVERIFY(m_app->mailRichText());
         QCOMPARE(spy.count(), 1);
-        QCOMPARE(m_store->meta(QStringLiteral("mailRichText")), QStringLiteral("0"));
+        QCOMPARE(m_store->meta(QStringLiteral("mailRichText")), QStringLiteral("1"));
     }
 
     void markReadSelectedSlot()

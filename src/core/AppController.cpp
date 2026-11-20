@@ -241,7 +241,9 @@ void AppController::pushReadStates(const QStringList &mailIds)
 
 bool AppController::mailRichText() const
 {
-    return m_store->meta(QStringLiteral("mailRichText")) == QStringLiteral("1");
+    // 默认按 HTML 排版渲染；用户切到纯文本后记住选择（meta 为 "0"）。
+    const QString value = m_store->meta(QStringLiteral("mailRichText"));
+    return value.isEmpty() ? true : value == QStringLiteral("1");
 }
 
 void AppController::setMailRichText(bool enabled)

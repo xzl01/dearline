@@ -359,12 +359,19 @@ def check_html_mail(agent, imap_state, account_id):
     else:
         fail("纯文本回退", body[:200])
 
-    toggled = agent.rpc("settings.set", {"richText": True})
-    if toggled.get("richText") is True and agent.rpc("ui.state").get("mailRichText") is True:
-        ok("Agent 可切换 HTML 排版显示")
+    settings = agent.rpc("settings.get")
+    state = agent.rpc("ui.state")
+    if settings.get("richText") is True and state.get("mailRichText") is True:
+        ok("默认按 HTML 排版显示")
+    else:
+        fail("默认排版", json.dumps({"settings": settings, "mailRichText": state.get("mailRichText")}, ensure_ascii=False)[:200])
+
+    toggled = agent.rpc("settings.set", {"richText": False})
+    if toggled.get("richText") is False and agent.rpc("ui.state").get("mailRichText") is False:
+        ok("Agent 可切回纯文本")
     else:
         fail("richText 设置", json.dumps(toggled, ensure_ascii=False)[:200])
-    agent.rpc("settings.set", {"richText": False})
+    agent.rpc("settings.set", {"richText": True})
 
 
 def check_happy(agent, imap_state, smtp_state, account_id):

@@ -66,8 +66,7 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 | 已读 / 星标回写 | ✅ 自动化 | E2E 断言服务器收到 `+FLAGS (\Seen)` / `+FLAGS (\Flagged)` |
 | 中文编码邮件 | ✅ 自动化 | GBK 正文/标题、ISO-8859-1、HTML 实体与分段均有单元测试（Qt 无 ICU 时用 iconv） |
 | 中文附件名 | ✅ 自动化 | RFC 2231 与 RFC 2047 两种写法的解析 + 构建往返测试 |
-| HTML / 纯文本切换 | ✅ 自动化 | E2E `html-mail`：bodyHtml 入库、脚本清洗、`settings.set richText` 切换；阅读区「…」菜单同一开关 |
-| HTML / 纯文本切换 | ✅ 自动化 | E2E `html-mail`：bodyHtml 入库、脚本清洗、`settings.set richText` 切换；阅读区「…」菜单同一开关 |
+| HTML / 纯文本切换 | ✅ 自动化 | E2E `html-mail`：正文默认按 HTML 排版、bodyHtml 入库、脚本清洗、`settings.set richText` 切纯文本；阅读区「…」菜单同一开关 |
 | SMTP 认证方式 | ✅ 自动化 | AUTH LOGIN 与 AUTH PLAIN 自动选择（mock 服务器只给 PLAIN 时通过） |
 | SMTP 发信 | ✅ 自动化 | E2E 假服务器收到 MIME，主题/正文/收件人/发件人正确 |
 | 发送失败与重试 | ✅ 自动化 | `smtp-auth-fail` 场景：失败可见 → 修凭据 → 重试成功 |
