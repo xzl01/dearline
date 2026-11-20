@@ -1,5 +1,11 @@
 #include "core/AppController.h"
 
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QUrl>
+
 #include "core/MimeParser.h"
 
 #include "core/AppLog.h"
@@ -34,6 +40,7 @@ AppController::AppController(MailStore *store, QObject *parent)
     : QObject(parent)
     , m_store(store)
 {
+    m_imageNam = new QNetworkAccessManager(this);
     m_toastTimer.setSingleShot(true);
     m_toastTimer.setInterval(3600);
     connect(&m_toastTimer, &QTimer::timeout, this, &AppController::hideToast);
@@ -510,6 +517,7 @@ bool AppController::selectMailByAgent(const QString &id)
     m_threadMails = m_store->threadMails(id);
     emit selectedChanged();
     emit threadChanged();
+    prepareReaderHtml();
     return true;
 }
 
@@ -521,6 +529,164 @@ void AppController::refreshSelected()
     m_threadMails = m_store->threadMails(m_selectedId);
     emit threadChanged();
     emit selectedChanged();
+    prepareReaderHtml();
+}
+
+namespace {
+
+QString imageMimeForData(const QByteArray &data, const QByteArray &headerMime)
+{
+    QByteArray mime = headerMime;
+    const int semicolon = mime.indexOf(';');
+    if (semicolon >= 0)
+        mime = mime.left(semicolon);
+    mime = mime.trimmed().toLower();
+    if (mime.startsWith("image/"))
+        return QString::fromLatin1(mime);
+    if (data.startsWith("\x89PNG"))
+        return QStringLiteral("image/png");
+    if (data.startsWith("\xFF\xD8"))
+        return QStringLiteral("image/jpeg");
+    if (data.startsWith("GIF8"))
+        return QStringLiteral("image/gif");
+    if (data.size() > 12 && data.mid(8, 4) == "WEBP")
+        return QStringLiteral("image/webp");
+    if (data.startsWith("<svg") || data.startsWith("<?xml"))
+        return QStringLiteral("image/svg+xml");
+    return {};
+}
+
+QString imageAltText(const QString &tag)
+{
+    static const QRegularExpression altRe(
+        QStringLiteral("alt\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch match = altRe.match(tag);
+    QString alt;
+    if (match.hasMatch()) {
+        alt = match.captured(1);
+        if ((alt.startsWith(QLatin1Char('"')) && alt.endsWith(QLatin1Char('"')))
+            || (alt.startsWith(QLatin1Char('\'')) && alt.endsWith(QLatin1Char('\''))))
+            alt = alt.mid(1, alt.size() - 2);
+    }
+    return alt.trimmed();
+}
+
+QString imageSrcOf(const QString &tag)
+{
+    static const QRegularExpression srcRe(
+        QStringLiteral("src\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch match = srcRe.match(tag);
+    if (!match.hasMatch())
+        return {};
+    QString src = match.captured(1);
+    if ((src.startsWith(QLatin1Char('"')) && src.endsWith(QLatin1Char('"')))
+        || (src.startsWith(QLatin1Char('\'')) && src.endsWith(QLatin1Char('\''))))
+        src = src.mid(1, src.size() - 2);
+    return src.trimmed();
+}
+
+} // namespace
+
+QString AppController::readerHtml() const
+{
+    const QString html = m_selected.value(QStringLiteral("bodyHtml")).toString();
+    if (html.isEmpty())
+        return {};
+    static const QRegularExpression imgRe(QStringLiteral("<\\s*img\\b[^>]*>"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression srcRe(
+        QStringLiteral("src\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString out;
+    int cursor = 0;
+    auto it = imgRe.globalMatch(html);
+    while (it.hasNext()) {
+        const auto match = it.next();
+        out += html.mid(cursor, match.capturedStart() - cursor);
+        const QString tag = match.captured(0);
+        const QString src = imageSrcOf(tag);
+        if (m_imageData.contains(src)) {
+            const QString mime = m_imageMime.value(src, QStringLiteral("image/png"));
+            const QString uri = QStringLiteral("data:%1;base64,%2")
+                                    .arg(mime, QString::fromLatin1(m_imageData.value(src).toBase64()));
+            QString newTag = tag;
+            const QRegularExpressionMatch srcMatch = srcRe.match(tag);
+            if (srcMatch.hasMatch())
+                newTag.replace(srcMatch.capturedStart(1), srcMatch.capturedLength(1),
+                               QLatin1Char('"') + uri + QLatin1Char('"'));
+            out += newTag;
+        } else if (m_imageFailed.contains(src)) {
+            const QString alt = imageAltText(tag).toHtmlEscaped();
+            out += alt.isEmpty()
+                ? QStringLiteral("<span style=\"color:#98A2B3\">[图片]</span>")
+                : QStringLiteral("<span style=\"color:#98A2B3\">[图片：%1]</span>").arg(alt);
+        } else {
+            out += tag; // 正在下载，先保留原始标签占位，完成后替换
+        }
+        cursor = match.capturedEnd();
+    }
+    out += html.mid(cursor);
+    return out;
+}
+
+void AppController::prepareReaderHtml()
+{
+    requestReaderImages(m_selected.value(QStringLiteral("bodyHtml")).toString());
+    emit readerHtmlChanged();
+}
+
+void AppController::requestReaderImages(const QString &html)
+{
+    if (html.isEmpty() || !m_imageNam)
+        return;
+    static const QRegularExpression imgRe(QStringLiteral("<\\s*img\\b[^>]*>"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    QSet<QString> seen;
+    int started = 0;
+    auto it = imgRe.globalMatch(html);
+    while (it.hasNext() && started < 24) {
+        const QString tag = it.next().captured(0);
+        const QString src = imageSrcOf(tag);
+        if (src.isEmpty() || seen.contains(src) || m_imageData.contains(src)
+            || m_imagePending.contains(src) || m_imageFailed.contains(src)) {
+            continue;
+        }
+        seen.insert(src);
+        const QString lower = src.toLower();
+        if (!lower.startsWith(QStringLiteral("http://"))
+            && !lower.startsWith(QStringLiteral("https://"))) {
+            continue;
+        }
+        QNetworkRequest request{QUrl(src)};
+        request.setTransferTimeout(12000);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::NoLessSafeRedirectPolicy);
+        request.setRawHeader("User-Agent", "Dearline/0.1");
+        QNetworkReply *reply = m_imageNam->get(request);
+        m_imagePending.insert(src);
+        ++started;
+        const QString mailId = m_selectedId;
+        connect(reply, &QNetworkReply::finished, this, [this, reply, src, mailId]() {
+            m_imagePending.remove(src);
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QByteArray data = reply->readAll();
+            const QString mime = imageMimeForData(data, reply->header(QNetworkRequest::ContentTypeHeader).toByteArray());
+            const bool ok = reply->error() == QNetworkReply::NoError && status >= 200
+                && status < 300 && !data.isEmpty() && data.size() <= 8 * 1024 * 1024
+                && !mime.isEmpty();
+            if (ok) {
+                m_imageData.insert(src, data);
+                m_imageMime.insert(src, mime);
+            } else {
+                m_imageFailed.insert(src);
+            }
+            reply->deleteLater();
+            if (m_selectedId == mailId)
+                emit readerHtmlChanged();
+        });
+    }
 }
 
 // 切换文件夹 / 筛选后，如果选中的邮件已经不在列表里，就清掉选中，
@@ -541,6 +707,7 @@ void AppController::clearSelection()
     m_selected.clear();
     m_threadMails.clear();
     emit selectedChanged();
+    emit readerHtmlChanged();
     emit threadChanged();
 }
 

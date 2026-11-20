@@ -310,7 +310,8 @@ private slots:
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("script"), Qt::CaseInsensitive));
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("onclick"), Qt::CaseInsensitive));
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("javascript"), Qt::CaseInsensitive));
-        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("https://tracker.example/x.png")));
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("iframe"), Qt::CaseInsensitive));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("Hello")));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("https://example.com/doc")));
@@ -337,9 +338,10 @@ private slots:
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("text=\"#FFFFFF\"")));
         // pre/code 显式等宽
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("font-family:Menlo")));
-        // 图片有 alt 占位
-        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
+        // 图片默认加载：保留安全图片标签与 alt
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("架构图")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("[图片]")));
         // mark/ins 的基础样式
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("background-color:#FFF3CD")));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("<u>")));
@@ -369,6 +371,24 @@ private slots:
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecomOutCardWrap")));
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecom_custom_card_table_main")));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("普通表格")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<table"), Qt::CaseInsensitive));
+    }
+
+    void presentationTablesAreFlattened()
+    {
+        const QByteArray raw =
+            "Subject: apple layout\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<table role=\"presentation\" width=\"600\"><tr><td>"
+            "<table role=\"presentation\"><tr><td>"
+            "<p>Hello zelong, welcome.</p></td></tr></table>"
+            "</td></tr></table>"
+            "<table><tr><td>普通数据表格</td></tr></table>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("Hello zelong, welcome.")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("role=\"presentation\"")));
+        // 普通数据表格不应被拍平。
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("<table"), Qt::CaseInsensitive));
     }
 

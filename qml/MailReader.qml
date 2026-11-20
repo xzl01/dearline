@@ -424,6 +424,7 @@ Rectangle {
                 // HTML 邮件可以在「HTML 排版 / 纯文本」之间切换；纯文本邮件始终按纯文本显示。
                 readonly property bool showRich: app.mailRichText
                                                  && (root.mail.bodyHtml || "").length > 0
+                                                 && (app.readerHtml || "").length > 0
 
                 // 老数据/未经过清洗脚本的 HTML 里 pre/code 没有等宽字体，
                 // 渲染前补一层 span；新清洗的数据已经有标记，直接跳过。
@@ -454,7 +455,7 @@ Rectangle {
                            || /(^|\n)[ \t]*[^\n]{120,}/.test(source)
                 }
 
-                text: showRich ? withMonoFont(root.mail.bodyHtml) : (root.mail.body || "")
+                text: showRich ? withMonoFont(app.readerHtml) : (root.mail.body || "")
                 textFormat: showRich ? TextEdit.RichText : TextEdit.PlainText
                 readOnly: true
                 selectByMouse: true

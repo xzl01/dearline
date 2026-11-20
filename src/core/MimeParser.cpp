@@ -325,6 +325,67 @@ QString decodedParamValue(const QString &header, const QString &name)
 
 // 阅读区用 Qt 富文本渲染 HTML，这里做最小限度清洗：脚本/样式/框架/事件属性/危险协议全部去掉，
 // 远程图片不加载（QML Text 也取不到），避免“破图”和潜在隐私问题。
+QString flattenPresentationTablesImpl(const QString &html)
+{
+    static const QRegularExpression tableOpen(QStringLiteral("<table\\b[^>]*>"),
+                                              QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression tableTag(
+        QStringLiteral("<\\s*(/?)\\s*table\\b[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression layoutTags(
+        QStringLiteral("<\\s*/?\\s*(?:table|tbody|thead|tfoot|tr|td|th)\\b[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression rowEnd(QStringLiteral("</\\s*tr\\s*>"),
+                                           QRegularExpression::CaseInsensitiveOption);
+
+    QString out = html;
+    int search = 0;
+    while (true) {
+        const QRegularExpressionMatch open = tableOpen.match(out, search);
+        if (!open.hasMatch())
+            break;
+        const QString tag = open.captured(0);
+        const QString lower = tag.toLower();
+        const bool presentation = lower.contains(QStringLiteral("role=\"presentation\""))
+            || lower.contains(QStringLiteral("role='presentation'"))
+            || lower.contains(QStringLiteral("role=presentation"));
+        if (!presentation) {
+            search = open.capturedEnd();
+            continue;
+        }
+        const int start = open.capturedStart();
+        int depth = 0;
+        int end = -1;
+        auto it = tableTag.globalMatch(out, start);
+        while (it.hasNext()) {
+            const auto match = it.next();
+            if (!match.captured(1).isEmpty()) {
+                if (depth > 0)
+                    --depth;
+                if (depth == 0) {
+                    end = match.capturedEnd();
+                    break;
+                }
+            } else {
+                ++depth;
+            }
+        }
+        if (end < 0) {
+            search = open.capturedEnd();
+            continue;
+        }
+        QString region = out.mid(start, end - start);
+        region.replace(rowEnd, QStringLiteral("<br>"));
+        region.replace(layoutTags, QString());
+        region.replace(QRegularExpression(QStringLiteral("(<br\\s*/?>\\s*){3,}"),
+                                          QRegularExpression::CaseInsensitiveOption),
+                       QStringLiteral("<br><br>"));
+        out = out.left(start) + region + out.mid(end);
+        search = start + region.size();
+    }
+    return out;
+}
+
 QString flattenSignatureCardsImpl(const QString &html)
 {
     static const QRegularExpression divOpen(QStringLiteral("<div\\b[^>]*>"),
@@ -450,10 +511,13 @@ QString sanitizeHtml(const QString &html)
             text.replace(bodyRe, QStringLiteral("<body>"));
         }
     }
-    // 图片：远程/内嵌图片不加载（Qt 富文本里会变成破图），但保留 alt 占位，
-    // 避免图片型邮件看起来只剩空白。
+    // 图片默认加载：保留 http/https 与 data:image 图片，交给阅读器下载/内嵌；
+    // 只过滤非图片协议，避免 javascript: 等进入富文本。
     static const QRegularExpression imgRe(QStringLiteral("<\\s*img\\b[^>]*>"),
                                           QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression srcRe(
+        QStringLiteral("src\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
+        QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression altRe(
         QStringLiteral("alt\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
         QRegularExpression::CaseInsensitiveOption);
@@ -464,18 +528,35 @@ QString sanitizeHtml(const QString &html)
         while (imgIt.hasNext()) {
             const auto match = imgIt.next();
             replaced += text.mid(cursor, match.capturedStart() - cursor);
-            const QRegularExpressionMatch altMatch = altRe.match(match.captured(0));
-            QString alt;
-            if (altMatch.hasMatch()) {
-                alt = altMatch.captured(1);
-                if ((alt.startsWith(QLatin1Char('"')) && alt.endsWith(QLatin1Char('"')))
-                    || (alt.startsWith(QLatin1Char('\'')) && alt.endsWith(QLatin1Char('\''))))
-                    alt = alt.mid(1, alt.size() - 2);
+            const QString tag = match.captured(0);
+            const QRegularExpressionMatch srcMatch = srcRe.match(tag);
+            QString src;
+            if (srcMatch.hasMatch()) {
+                src = srcMatch.captured(1);
+                if ((src.startsWith(QLatin1Char('"')) && src.endsWith(QLatin1Char('"')))
+                    || (src.startsWith(QLatin1Char('\'')) && src.endsWith(QLatin1Char('\''))))
+                    src = src.mid(1, src.size() - 2);
             }
-            alt = alt.trimmed().toHtmlEscaped();
-            replaced += alt.isEmpty()
-                ? QStringLiteral("<span style=\"color:#98A2B3\">[图片]</span>")
-                : QStringLiteral("<span style=\"color:#98A2B3\">[图片：%1]</span>").arg(alt);
+            const QString lower = src.trimmed().toLower();
+            const bool safeImage = lower.startsWith(QStringLiteral("https://"))
+                || lower.startsWith(QStringLiteral("http://"))
+                || lower.startsWith(QStringLiteral("data:image/"));
+            if (safeImage) {
+                replaced += tag;
+            } else {
+                const QRegularExpressionMatch altMatch = altRe.match(tag);
+                QString alt;
+                if (altMatch.hasMatch()) {
+                    alt = altMatch.captured(1);
+                    if ((alt.startsWith(QLatin1Char('"')) && alt.endsWith(QLatin1Char('"')))
+                        || (alt.startsWith(QLatin1Char('\'')) && alt.endsWith(QLatin1Char('\''))))
+                        alt = alt.mid(1, alt.size() - 2);
+                }
+                alt = alt.trimmed().toHtmlEscaped();
+                replaced += alt.isEmpty()
+                    ? QStringLiteral("<span style=\"color:#98A2B3\">[图片]</span>")
+                    : QStringLiteral("<span style=\"color:#98A2B3\">[图片：%1]</span>").arg(alt);
+            }
             cursor = match.capturedEnd();
         }
         replaced += text.mid(cursor);
@@ -509,6 +590,7 @@ QString sanitizeHtml(const QString &html)
     text.replace(QRegularExpression(QStringLiteral("</\\s*ins\\s*>"),
                                     QRegularExpression::CaseInsensitiveOption),
                  QStringLiteral("</u>"));
+    text = flattenPresentationTablesImpl(text);
     text = flattenSignatureCardsImpl(text);
     // 只保留 http/https/mailto 链接，其它 href 去掉
     static const QRegularExpression hrefRe(
@@ -863,6 +945,11 @@ EncodedTextPart encodeTextPart(const QString &text)
 QString MimeParser::flattenSignatureCards(const QString &html)
 {
     return flattenSignatureCardsImpl(html);
+}
+
+QString MimeParser::flattenPresentationTables(const QString &html)
+{
+    return flattenPresentationTablesImpl(html);
 }
 
 QString escapeHtmlText(const QString &text)

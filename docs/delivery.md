@@ -116,7 +116,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
-- HTML 正文按 Qt 富文本子集渲染：pre/code 已强制等宽、超长 URL/代码行会折行、深色 body 自动切白字、图片以文字占位；企微/QQ 签名卡片的多层 table 会拍平成“分隔线 + 公司/姓名两行”，不再被 Qt 压成竖排（卡片图标属于企微客户端装饰，不在邮件 HTML 里，无法还原）。但复杂 CSS（line-height/padding/border/相对字号）、class 样式、复杂表格仍不保证还原，脚本与远程图片始终不加载。
+- HTML 正文按 Qt 富文本子集渲染：pre/code 已强制等宽、超长 URL/代码行会折行、深色 body 自动切白字；远程图片默认下载并以内嵌 data URI 显示（会加载跟踪像素），图片下载失败才显示 alt/文字占位；布局型 `role="presentation"` 表格会拍平，企微/QQ 签名卡片拍平成“分隔线 + 公司/姓名两行”（卡片图标属于企微客户端装饰，不在邮件 HTML 里，无法还原）。复杂 CSS（line-height/padding/border/相对字号）、class 样式、非布局类复杂表格仍不保证还原，脚本始终不执行。
 - HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
 - Linux kernel 列表：已支持 inline 纯文本、Cc、回复列表、正文复制/等宽不折行、收信数量可调/加载更早邮件、Sent 目录追加、账户域名 Message-ID、英文引用模板；仍缺 IDLE 实时推送、列表过滤规则/归档，见 [docs/lkml.md](lkml.md)。

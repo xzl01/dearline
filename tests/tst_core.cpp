@@ -996,7 +996,45 @@ void composeCloseSavesDraft()
         QVERIFY(html.contains(QStringLiteral("万莫斯")));
         QVERIFY(html.contains(QStringLiteral("张宇")));
         QVERIFY(!html.contains(QStringLiteral("wecomOutCardWrap")));
-        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("3"));
+        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("4"));
+    }
+
+    void htmlMigrationRestoresImagesFromRaw()
+    {
+        const QByteArray raw =
+            "From: Apple <apple@example.com>\r\n"
+            "To: me@example.com\r\n"
+            "Subject: images\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<html><body><table role=\"presentation\"><tr><td>"
+            "<p>Hello zelong, welcome.</p></td></tr></table>"
+            "<img src=\"https://developer.apple.com/logo.png\" alt=\"Apple\">"
+            "</body></html>\r\n";
+        Mail mail;
+        mail.id = QStringLiteral("m-raw-image");
+        mail.accountId = m_store->currentAccountId();
+        mail.fromName = QStringLiteral("Apple");
+        mail.fromEmail = QStringLiteral("apple@example.com");
+        mail.to = {m_store->currentAccountEmail()};
+        mail.subject = QStringLiteral("images");
+        mail.body = QStringLiteral("旧正文");
+        mail.bodyHtml = QStringLiteral("<div>旧占位 [图片]</div>");
+        mail.date = QDateTime::currentDateTime();
+        mail.remoteUid = QStringLiteral("500");
+        mail.remoteFolder = QStringLiteral("INBOX");
+        mail.rawMime = raw;
+        QVERIFY(m_store->upsertRemoteMail(mail));
+        m_store->setMeta(QStringLiteral("htmlLayoutVersion"), QString());
+        QString error;
+        m_store->close();
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        const QString html = m_store->mail(mail.id).value(QStringLiteral("bodyHtml")).toString();
+        QVERIFY2(html.contains(QStringLiteral("<img")), qPrintable(html));
+        QVERIFY(html.contains(QStringLiteral("https://developer.apple.com/logo.png")));
+        QVERIFY(!html.contains(QStringLiteral("role=\"presentation\"")));
+        QVERIFY(html.contains(QStringLiteral("Hello zelong")));
     }
 
     void exportWithoutRawKeepsOriginalSender()

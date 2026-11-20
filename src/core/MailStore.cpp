@@ -962,29 +962,52 @@ void MailStore::migrateHtmlLayouts()
 {
     // 旧数据里的企微/QQ 签名卡片仍是多层表格，Qt 富文本会压成竖排。
     // 一次性拍平并落库；版本号避免每次启动重复扫描。
-    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("3"))
+    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("4"))
         return;
     bool changed = false;
     bool saved = true;
     for (Mail &mail : m_mails) {
         if (mail.bodyHtml.isEmpty())
             continue;
-        if (!mail.bodyHtml.contains(QStringLiteral("qqmail_sign"), Qt::CaseInsensitive)
-            && !mail.bodyHtml.contains(QStringLiteral("wecomOutCard"), Qt::CaseInsensitive)) {
-            continue;
+        QString updated = mail.bodyHtml;
+        QString updatedBody = mail.body;
+        const QByteArray raw = rawMime(mail.id);
+        if (!raw.isEmpty()) {
+            // 有原始 MIME 的邮件重新解析一遍：旧版本清洗时丢掉的图片、
+            // 被压扁的布局表格都能用最新规则恢复。
+            QString folder = mail.remoteFolder;
+            if (folder.isEmpty())
+                folder = QStringLiteral("INBOX");
+            QString parseError;
+            const Mail parsed = MimeParser::parse(raw, mail.accountId, folder, &parseError);
+            if (!parsed.bodyHtml.isEmpty()) {
+                updated = parsed.bodyHtml;
+                updatedBody = parsed.body;
+            } else {
+                updated = MimeParser::flattenPresentationTables(updated);
+                updated = MimeParser::flattenSignatureCards(updated);
+            }
+        } else if (updated.contains(QStringLiteral("role=\"presentation\""),
+                                    Qt::CaseInsensitive)
+                   || updated.contains(QStringLiteral("role='presentation'"),
+                                       Qt::CaseInsensitive)
+                   || updated.contains(QStringLiteral("qqmail_sign"), Qt::CaseInsensitive)
+                   || updated.contains(QStringLiteral("wecomOutCard"), Qt::CaseInsensitive)) {
+            updated = MimeParser::flattenPresentationTables(updated);
+            updated = MimeParser::flattenSignatureCards(updated);
         }
-        const QString flattened = MimeParser::flattenSignatureCards(mail.bodyHtml);
-        if (flattened == mail.bodyHtml)
+        if (updated == mail.bodyHtml && updatedBody == mail.body)
             continue;
-        mail.bodyHtml = flattened;
+        mail.bodyHtml = updated;
+        mail.body = updatedBody;
         changed = true;
         if (!saveMail(mail))
             saved = false;
     }
-    if (changed && saved)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("3"));
-    else if (!changed)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("3"));
+    if (!changed)
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("4"));
+    else if (saved)
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("4"));
 }
 
 void MailStore::loadSmtpAccepted()

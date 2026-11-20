@@ -22,6 +22,9 @@ public:
     // （“万莫斯”被拆成多行）。把签名区域里的表格拍平成普通行内文本；
     // 只处理 qqmail_sign 内的 wecomOutCard 结构，普通邮件表格不受影响。
     static QString flattenSignatureCards(const QString &html);
+    // 把 role="presentation" 的纯布局表格拍平成普通块，修复 Qt 嵌套表格
+    // 把 Apple 等通知邮件正文压成单字竖排的问题。
+    static QString flattenPresentationTables(const QString &html);
 
     // 从原始邮件里取出指定文件名的附件内容（按文件名精确匹配）。
     // occurrence 用于同名附件：0 是第一个，1 是第二个……

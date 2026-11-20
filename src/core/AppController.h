@@ -2,10 +2,14 @@
 
 #include "core/MailStore.h"
 
+#include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+
+class QNetworkAccessManager;
 
 namespace Dearline {
 
@@ -22,6 +26,8 @@ public:
     enum class ConfirmKind { None, EmptyTrash, DeleteForever };
     Q_PROPERTY(Dearline::MailStore *store READ store CONSTANT)
     Q_PROPERTY(QVariantMap selectedMail READ selectedMail NOTIFY selectedChanged)
+    // 阅读器实际显示的 HTML：远程图片下载完成后替换为 data URI。
+    Q_PROPERTY(QString readerHtml READ readerHtml NOTIFY readerHtmlChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectedChanged)
     Q_PROPERTY(QVariantList threadMails READ threadMails NOTIFY threadChanged)
@@ -72,6 +78,7 @@ public:
 
     MailStore *store() const { return m_store; }
     QVariantMap selectedMail() const { return m_selected; }
+    QString readerHtml() const;
     QString selectedId() const { return m_selectedId; }
     bool hasSelection() const { return !m_selectedId.isEmpty(); }
     QVariantList threadMails() const { return m_threadMails; }
@@ -223,6 +230,7 @@ public slots:
 
 signals:
     void selectedChanged();
+    void readerHtmlChanged();
     void threadChanged();
     void toastChanged();
     void activitiesChanged();
@@ -265,6 +273,8 @@ private:
                                  QStringList *references) const;
     QString composeAccountId() const;
     void applyComposeAccount(QVariantMap *data, const QString &accountId) const;
+    void prepareReaderHtml();
+    void requestReaderImages(const QString &html);
 
     MailStore *m_store = nullptr;
     QVariantMap m_selected;
@@ -304,6 +314,11 @@ private:
     QString m_confirmMessage;
     QString m_confirmAction;
     QString m_sourceText;
+    QNetworkAccessManager *m_imageNam = nullptr;
+    QHash<QString, QByteArray> m_imageData;
+    QHash<QString, QString> m_imageMime;
+    QSet<QString> m_imagePending;
+    QSet<QString> m_imageFailed;
 };
 
 } // namespace Dearline
