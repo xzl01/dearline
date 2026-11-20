@@ -1,6 +1,7 @@
 #include "core/OutboxService.h"
 
 #include "core/AppLog.h"
+#include "core/ImapClient.h"
 #include "core/MailStore.h"
 #include "core/MimeParser.h"
 #include "core/SmtpClient.h"
@@ -58,9 +59,13 @@ void OutboxService::sendPending()
             continue;
         }
         // 先固定 Message-ID 再发送：崩溃后重发不会产生两封不同的邮件。
+        // 域用账户邮箱域名（与 git send-email 一致），没有域名才退回 dearl.local。
         if (job.mail.messageId.isEmpty()) {
+            QString domain = job.account.email.section(QLatin1Char('@'), 1).trimmed();
+            if (domain.isEmpty())
+                domain = QStringLiteral("dearline.local");
             job.mail.messageId = QUuid::createUuid().toString(QUuid::WithoutBraces)
-                + QStringLiteral("@dearline.local");
+                + QLatin1Char('@') + domain;
             m_store->setMessageId(job.mail.id, job.mail.messageId);
         }
         job.mime = MimeParser::build(job.mail, job.account.name, job.account.email);
@@ -86,6 +91,14 @@ void OutboxService::sendPending()
             QString error;
             result.ok = client.send(job.account, job.mail, job.mime, &error);
             result.error = error;
+            if (result.ok && !job.account.imapHost.isEmpty()) {
+                // 最好的努力：把已发送副本追加到服务器 Sent，失败只记日志，不影响发送结果。
+                ImapClient imap;
+                QString appendError;
+                if (!imap.appendToSent(job.account, job.mime, &appendError))
+                    AppLog::line(QStringLiteral("outbox"),
+                                 QStringLiteral("已发送副本追加到 IMAP Sent 失败：%1").arg(appendError));
+            }
             results << result;
         }
         if (!guard)

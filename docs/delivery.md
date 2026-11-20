@@ -72,7 +72,9 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 | Cc / 回复全部 Cc | ✅ 自动化 | 写信「抄送」；`tst_core` 回复全部带 Cc；E2E 断言 SMTP RCPT TO 包含 Cc 收件人 |
 | 邮件列表回复 | ✅ 自动化 | 解析 Reply-To/List-Id/List-Post；「回复列表」菜单 + Agent `list:true`；E2E 断言回到 List-Post 地址 |
 | 正文复制 / 等宽 / 不折行 | ✅ 自动化 | 阅读区 TextEdit 可选中复制；「等宽字体」「不自动换行」「复制正文」菜单；`tst_core` 持久化断言 + 补丁截图 |
-| 收信数量可调 | ✅ 自动化 | 设置页 30/100/200；Agent `settings.set syncLimit`（10–500）；`tst_core` 边界断言 |
+| 收信数量可调 | ✅ 自动化 | 设置页 30/100/200；Agent `settings.set syncLimit`（10–500）；收件箱「加载更早邮件」每次 +100 至 500；`tst_core` 断言 |
+| 已发送副本回写 | ✅ 自动化 | 发送成功后尽力 `APPEND` 到服务器 Sent（`tst_imap` mock LIST/APPEND + E2E 命令断言），失败只记日志 |
+| 列表邮件规范 | ✅ 自动化 | Message-ID 用账户域名（E2E 断言）、列表邮件 `On … wrote:` 英文引用（`tst_core`）、无 Content-Type 默认 text/plain（`tst_mime`） |
 | SMTP 认证方式 | ✅ 自动化 | AUTH LOGIN 与 AUTH PLAIN 自动选择（mock 服务器只给 PLAIN 时通过） |
 | SMTP 发信 | ✅ 自动化 | E2E 假服务器收到 MIME，主题/正文/收件人/发件人正确 |
 | 发送失败与重试 | ✅ 自动化 | `smtp-auth-fail` 场景：失败可见 → 修凭据 → 重试成功 |
@@ -86,7 +88,7 @@ MCP 客户端（Claude Desktop、Codex 等）可以这样接：
 ## 5. 自动化验证矩阵
 
 ```bash
-ctest --test-dir build-mac12 --output-on-failure   # 12 个目标、157 个用例
+ctest --test-dir build-mac12 --output-on-failure   # 12 个目标、160 个用例
 python3 scripts/e2e-local.py --build-dir build-mac12
 python3 scripts/e2e-local.py --build-dir build-mac12 --scenario smtp-auth-fail
 python3 scripts/e2e-local.py --build-dir build-mac12 --scenario multi-account-auto
@@ -115,7 +117,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - HTML 正文按 Qt 富文本子集渲染；复杂 CSS、表格、内嵌图片不保证还原，脚本/远程图片不加载。
 - HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
-- Linux kernel 列表：已支持 inline 纯文本、Cc、回复列表、正文复制/等宽不折行、收信数量可调；仍缺 IDLE/加载更多历史、列表过滤规则、Sent 目录 APPEND，见 [docs/lkml.md](lkml.md)。
+- Linux kernel 列表：已支持 inline 纯文本、Cc、回复列表、正文复制/等宽不折行、收信数量可调/加载更早邮件、Sent 目录追加、账户域名 Message-ID、英文引用模板；仍缺 IDLE 实时推送、列表过滤规则/归档，见 [docs/lkml.md](lkml.md)。
 
 ## 7. 故障排查
 

@@ -24,6 +24,7 @@ public:
     bool rejectPlainAuth = false;
     bool withAttachment = false;
     bool preauth = false;
+    QStringList appends;
     int hugeLiteralSize = 0;
     QStringList seenStoreCommands;
     bool sawPlainAuth = false;
@@ -74,6 +75,12 @@ protected:
                         } else if (cmd.startsWith("UID STORE")) {
                             seenStoreCommands << QString::fromUtf8(cmd);
                             socket->write(tag + " OK STORE completed\r\n");
+                        } else if (cmd.startsWith("LIST")) {
+                            socket->write("* LIST (\\HasNoChildren \\Sent) \"/\" \"Sent\"\r\n"
+                                          + tag + " OK LIST completed\r\n");
+                        } else if (cmd.startsWith("APPEND")) {
+                            appends << QString::fromUtf8(cmd);
+                            socket->write(tag + " OK APPEND completed\r\n");
                         } else if (cmd.startsWith("UID SEARCH")) {
                             socket->write("* SEARCH 10 11\r\n" + tag + " OK SEARCH completed\r\n");
                         } else if (cmd.startsWith("UID FETCH")) {
@@ -303,6 +310,34 @@ private slots:
         QVERIFY(content.contains(QStringLiteral("[imap]")));
         QVERIFY(content.contains(QStringLiteral("LOGIN ***")));
         QVERIFY2(!content.contains(QStringLiteral("s3cret-pass")), "日志里不能出现密码");
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void appendToSentUsesSentFolder()
+    {
+        MockImapThread server;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QString error;
+        const QByteArray raw = "Subject: sent copy\r\n\r\nbody\r\n";
+        QVERIFY2(client.appendToSent(account, raw, &error), qPrintable(error));
+        QVERIFY(!server.appends.isEmpty());
+        QVERIFY(server.appends.first().contains(QStringLiteral("APPEND")));
+        QVERIFY(server.appends.first().contains(QStringLiteral("Sent")));
+        QVERIFY(server.appends.first().contains(QString::number(raw.size())));
 
         server.quit();
         QVERIFY(server.wait(3000));

@@ -322,6 +322,22 @@ void AppController::setSyncLimit(int limit)
     emit syncLimitChanged();
 }
 
+void AppController::loadMoreMails()
+{
+    if (mailSyncing()) {
+        showToast(QStringLiteral("正在收信，稍后再试"), false);
+        return;
+    }
+    const int next = qMin(500, syncLimit() + 100);
+    if (next == syncLimit()) {
+        showToast(QStringLiteral("已经加载到上限（500 封）"), false);
+        return;
+    }
+    setSyncLimit(next);
+    showToast(QStringLiteral("正在加载更多历史邮件（每次 %1 封）").arg(next), false);
+    syncAllMailAccounts();
+}
+
 bool AppController::mailAutoSync() const
 {
     return m_store->meta(QStringLiteral("mailAutoSync"), QStringLiteral("1")) != QStringLiteral("0");
@@ -731,11 +747,22 @@ void AppController::openCompose(const QString &mode, const QString &id)
             const QStringList lines = original.value(QStringLiteral("body")).toString().split(QLatin1Char('\n'));
             for (const QString &line : lines)
                 quoted += QStringLiteral("> ") + line + QLatin1Char('\n');
-            data.insert(QStringLiteral("quote"),
-                        QStringLiteral("\n------------------\n在 %1，%2 写道：\n%3")
-                            .arg(original.value(QStringLiteral("dateLabel")).toString(),
-                                 original.value(QStringLiteral("fromName")).toString(),
-                                 quoted.trimmed()));
+            const bool listMail = !original.value(QStringLiteral("listId")).toString().isEmpty()
+                || !original.value(QStringLiteral("listPost")).toString().isEmpty();
+            if (listMail) {
+                data.insert(QStringLiteral("quote"),
+                            QStringLiteral("\nOn %1, %2 wrote:\n%3")
+                                .arg(original.value(QStringLiteral("date")).toDateTime().toString(
+                                         QStringLiteral("ddd, MMM d, yyyy 'at' HH:mm")),
+                                     original.value(QStringLiteral("fromName")).toString(),
+                                     quoted.trimmed()));
+            } else {
+                data.insert(QStringLiteral("quote"),
+                            QStringLiteral("\n------------------\n在 %1，%2 写道：\n%3")
+                                .arg(original.value(QStringLiteral("dateLabel")).toString(),
+                                     original.value(QStringLiteral("fromName")).toString(),
+                                     quoted.trimmed()));
+            }
         } else if (mode == QStringLiteral("forward")) {
             QString subject = original.value(QStringLiteral("subject")).toString();
             if (!subject.startsWith(QStringLiteral("Fwd:"), Qt::CaseInsensitive))

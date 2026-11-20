@@ -2355,8 +2355,17 @@ QString MailStore::reply(const QString &id, const QString &body, bool replyAll,
     replyMail.body = body;
     if (!replyMail.body.endsWith(QLatin1Char('\n')))
         replyMail.body += QLatin1Char('\n');
-    replyMail.body += QStringLiteral("\n------------------\n在 %1，%2 写道：\n%3")
-                          .arg(original.dateLabel(), original.fromName, quoteBody(original.body));
+    // 邮件列表按内核惯例用 "On <date>, <author> wrote:"，普通邮件保持中文模板。
+    if (!original.listId.isEmpty() || !original.listPost.isEmpty()) {
+        const QString stamp = original.date.isValid()
+            ? original.date.toString(QStringLiteral("ddd, MMM d, yyyy 'at' HH:mm"))
+            : original.dateLabel();
+        replyMail.body += QStringLiteral("\nOn %1, %2 wrote:\n%3")
+                              .arg(stamp, original.fromName, quoteBody(original.body));
+    } else {
+        replyMail.body += QStringLiteral("\n------------------\n在 %1，%2 写道：\n%3")
+                              .arg(original.dateLabel(), original.fromName, quoteBody(original.body));
+    }
     replyMail.date = QDateTime::currentDateTime();
     replyMail.folder = QStringLiteral("sent");
     replyMail.avatar = QStringLiteral("我");

@@ -318,6 +318,42 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
 
+        footer: Item {
+            width: listView.width
+            height: visible ? 64 : 0
+            visible: listView.count > 0 && app.folder === "inbox" && app.syncLimit < 500
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 132
+                height: 34
+                radius: 8
+                color: loadMoreMouse.containsMouse ? "#F6F8FC" : "#FFFFFF"
+                border.width: 1
+                border.color: "#E4E8EF"
+
+                Accessible.role: Accessible.Button
+                Accessible.name: "加载更早邮件"
+                Accessible.onPressAction: app.loadMoreMails()
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "加载更早邮件"
+                    color: root.theme.textSecondary
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 13
+                }
+
+                MouseArea {
+                    id: loadMoreMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: app.loadMoreMails()
+                }
+            }
+        }
+
         delegate: MailListItem {
             required property var model
 

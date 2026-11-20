@@ -197,6 +197,16 @@ private slots:
         QCOMPARE(store.retryOutbox(), 0);
     }
 
+    void loadMoreMails()
+    {
+        QCOMPARE(m_app->syncLimit(), 30);
+        m_app->loadMoreMails();
+        QCOMPARE(m_app->syncLimit(), 130);
+        m_app->setSyncLimit(500);
+        m_app->loadMoreMails();
+        QCOMPARE(m_app->syncLimit(), 500);
+    }
+
     void readerPreferencesAndSyncLimit()
     {
         QCOMPARE(m_app->mailMonospace(), false);
@@ -719,6 +729,10 @@ void composeCloseSavesDraft()
         const QVariantList listTo = m_store->mail(listId).value(QStringLiteral("to")).toList();
         QCOMPARE(listTo.size(), 1);
         QVERIFY(listTo.first().toString().contains(QStringLiteral("linux-acpi@vger.kernel.org")));
+        // 列表邮件回复使用内核惯例的英文引用模板
+        const QString replyBody = m_store->mail(listId).value(QStringLiteral("body")).toString();
+        QVERIFY2(replyBody.contains(QStringLiteral("On ")) && replyBody.contains(QStringLiteral("wrote:")),
+                 qPrintable(replyBody));
     }
 
     void sendStoresCc()

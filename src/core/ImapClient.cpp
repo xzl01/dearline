@@ -469,6 +469,92 @@ bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *e
     return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error);
 }
 
+bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QString *error)
+{
+    if (raw.isEmpty())
+        return true;
+    if (raw.size() > 25 * 1024 * 1024) {
+        if (error)
+            *error = QStringLiteral("邮件过大，跳过 Sent 目录追加");
+        return false;
+    }
+    if (!connectToServer(account, error))
+        return false;
+    if (!login(account, error)) {
+        m_socket.close();
+        return false;
+    }
+
+    // 优先找特殊用途 \Sent 目录（flags 里含 "Sent"），其次常见名字；都找不到就试 "Sent"。
+    QString folder;
+    const QByteArray listTag = "A" + QByteArray::number(++m_tag);
+    QByteArray listResponse;
+    if (command(listTag, "LIST \"\" \"*\"", &listResponse, nullptr)) {
+        for (const QByteArray &line : listResponse.split('\n')) {
+            const QString text = QString::fromUtf8(line).trimmed();
+            if (!text.startsWith(QStringLiteral("* LIST")))
+                continue;
+            const int open = text.indexOf(QLatin1Char('('));
+            const int close = text.indexOf(QLatin1Char(')'), open);
+            if (open < 0 || close < 0)
+                continue;
+            const QString flags = text.mid(open + 1, close - open - 1);
+            const int firstQuote = text.indexOf(QLatin1Char('"'), close);
+            const int secondQuote = firstQuote >= 0
+                ? text.indexOf(QLatin1Char('"'), firstQuote + 1) : -1;
+            QString name = secondQuote >= 0 ? text.mid(secondQuote + 1).trimmed()
+                                            : text.mid(close + 1).trimmed();
+            if (name.startsWith(QLatin1Char('"')) && name.endsWith(QLatin1Char('"')))
+                name = name.mid(1, name.size() - 2);
+            if (name.isEmpty())
+                continue;
+            if (flags.contains(QStringLiteral("Sent"), Qt::CaseInsensitive)) {
+                folder = name;
+                break;
+            }
+            if (folder.isEmpty()
+                && (name.compare(QStringLiteral("Sent"), Qt::CaseInsensitive) == 0
+                    || name.compare(QStringLiteral("Sent Items"), Qt::CaseInsensitive) == 0
+                    || name.compare(QStringLiteral("Sent Messages"), Qt::CaseInsensitive) == 0
+                    || name == QStringLiteral("已发送"))) {
+                folder = name;
+            }
+        }
+    }
+    if (folder.isEmpty())
+        folder = QStringLiteral("Sent");
+
+    const QByteArray tag = "A" + QByteArray::number(++m_tag);
+    QByteArray payload = tag + " APPEND " + quote(encodeMailbox(folder)) + " {"
+        + QByteArray::number(raw.size()) + "}\r\n";
+    payload += raw;
+    payload += "\r\n";
+    if (m_socket.write(payload) != payload.size() || !m_socket.waitForBytesWritten(20000)) {
+        if (error)
+            *error = QStringLiteral("IMAP APPEND 写入失败");
+        m_socket.close();
+        return false;
+    }
+    while (true) {
+        QByteArray line;
+        if (!readLine(&line, error)) {
+            m_socket.close();
+            return false;
+        }
+        const QString status = taggedStatus(line, tag);
+        if (status.isEmpty())
+            continue;
+        if (status == QStringLiteral("OK")) {
+            logout();
+            return true;
+        }
+        if (error)
+            *error = QString::fromUtf8(line).trimmed();
+        logout();
+        return false;
+    }
+}
+
 bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, bool on,
                          QString *error)
 {

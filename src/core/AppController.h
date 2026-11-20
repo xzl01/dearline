@@ -156,6 +156,7 @@ public slots:
     void toggleMailNoWrap();
     int syncLimit() const;
     void setSyncLimit(int limit);
+    void loadMoreMails();
     void closeCompose();
     void closeComposeInternal(bool keepDraft);
     bool sendCompose(const QString &to, const QString &cc, const QString &subject, const QString &body);

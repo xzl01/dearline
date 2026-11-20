@@ -505,6 +505,11 @@ def check_happy(agent, imap_state, smtp_state, account_id):
             ok("SMTP 发件人正确")
         else:
             fail("SMTP 发件人", str(parsed["From"]))
+        message_id = str(parsed["Message-ID"] or "")
+        if message_id.endswith("@example.com>"):
+            ok("Message-ID 使用账户域名", message_id)
+        else:
+            fail("Message-ID 域名", message_id)
         try:
             body = parsed.get_content()
         except Exception:  # noqa: BLE001
@@ -522,6 +527,10 @@ def check_happy(agent, imap_state, smtp_state, account_id):
         ok("发件箱已清空")
     else:
         fail("发件箱", f"仍有 {pending} 封待发")
+    if any((" LIST" in cmd or " APPEND" in cmd) for cmd in imap_state["commands"]):
+        ok("已尝试把已发送副本追加到服务器 Sent")
+    else:
+        fail("Sent APPEND", "没有看到 LIST/APPEND 命令")
 
     # HTML 格式发送：multipart/alternative 同时带纯文本与 HTML 两份正文
     smtp_state["messages"].clear()

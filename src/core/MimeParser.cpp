@@ -393,7 +393,9 @@ void parsePart(const Part &part, int depth, Mail &mail, bool *hasText, bool *has
 {
     if (depth > 6)
         return;
-    const QString type = contentTypeOf(part.headers);
+    QString type = contentTypeOf(part.headers);
+    if (type.isEmpty())
+        type = QStringLiteral("text/plain"); // RFC 2045 默认值
     const QString encoding = part.headers.value(QStringLiteral("content-transfer-encoding"));
     const QByteArray decoded = transferDecode(part.body, encoding);
 
@@ -740,7 +742,9 @@ bool collectAttachment(const Part &part, int depth, const QString &name, QByteAr
 {
     if (depth > 6)
         return false;
-    const QString type = contentTypeOf(part.headers);
+    QString type = contentTypeOf(part.headers);
+    if (type.isEmpty())
+        type = QStringLiteral("text/plain"); // RFC 2045 默认值
     const QString encoding = part.headers.value(QStringLiteral("content-transfer-encoding"));
     const QByteArray decoded = transferDecode(part.body, encoding);
 

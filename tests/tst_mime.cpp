@@ -202,6 +202,18 @@ private slots:
         QCOMPARE(parsed.body.trimmed(), mail.body);
     }
 
+    void missingContentTypeDefaultsToPlainText()
+    {
+        // RFC 2045：没有 Content-Type 时默认 text/plain（一些列表归档/老邮件会这样）。
+        const QByteArray raw =
+            "From: dev@example.com\n"
+            "Subject: legacy mail\n"
+            "\n"
+            "这是没有 Content-Type 的纯文本邮件。\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY2(mail.body.contains(QStringLiteral("没有 Content-Type")), qPrintable(mail.body));
+    }
+
     void mailingListHeaders()
     {
         const QByteArray raw =

@@ -43,12 +43,12 @@
 
 - ~~补丁不可复制~~ → 阅读区改为可选中 TextEdit，菜单「复制正文」，可直接复制进 git am。
 - ~~没有等宽字体 / 不换行选项~~ → 「…」菜单新增「等宽字体」「不自动换行」，补丁按等宽显示、长行不再折行（见截图）。
-- **同步容量仍偏小**：默认 30 封，设置页可调 30/100/200（Agent settings.set syncLimit 支持 10–500）；仍无 IDLE、加载更多历史、服务器端搜索。
-- **没有过滤规则 / 列表归档**：不能按 `List-Id`、`[PATCH]` 自动分流到文件夹；IMAP 侧只有单文件夹（`imapFolder`），不能像 KMail/Thunderbird 那样为每个列表建归档目录。
-- **发件箱不追加到 IMAP Sent**：只有本地区已发送副本，换客户端看不到自己发出的补丁（对核对 Message-ID / 线程有影响）。
-- **Message-ID 域是 `@dearline.local`**：多数列表能接受，但规范做法是用自己域名的 Message-ID；对 patchwork 追踪也不够友好。
-- **引用风格是中文**："在 <时间>，<人> 写道：" 而不是内核惯例的 `On <date>, <author> wrote:`，英文列表上略显突兀。
-- **解析小缺口**：无 `Content-Type` 头的纯文本邮件（少数列表归档/老邮件）被当成"没有正文"；RFC 2045 的默认值应是 `text/plain`。
+- **同步容量仍偏小**：默认 30 封，设置页可调 30/100/200（Agent settings.set syncLimit 支持 10–500），收件箱底部「加载更早邮件」每次 +100 至 500；仍无 IDLE 实时推送、服务器端搜索。
+- **没有过滤规则 / 列表归档**：不能按 `List-Id`、`[PATCH]` 自动分流到文件夹；IMAP 侧只有单文件夹（`imapFolder`），不能像 KMail/Thunderbird 那样为每个列表建归档目录。⏳ 待做
+- ~~发件箱不追加到 IMAP Sent~~ → 发送成功后已尽力 `APPEND` 到服务器 Sent（优先 `\Sent` 特殊用途目录），失败只记日志。
+- ~~Message-ID 域是 `@dearline.local`~~ → 改用账户邮箱域名（如 `...@example.com`），与 `git send-email` 一致；没有域名才退回 dearl.local。
+- ~~引用风格是中文~~ → 列表邮件（有 `List-Id`/`List-Post`）自动使用内核惯例 `On <date>, <author> wrote:`；普通邮件保持中文模板。
+- ~~解析小缺口：无 Content-Type~~ → 按 RFC 2045 默认当 `text/plain` 解析。
 
 ## 建议的修复顺序
 
@@ -58,9 +58,9 @@
 | P0 | 写信支持 Cc；`send`/`reply`/`replyAll`/`mail.send` 全链路带上；回复全部合并 Cc | ✅ 已完成 |
 | P0 | 解析 `Reply-To` / `List-Post` / `List-Id`，增加"回复列表" | ✅ 已完成 |
 | P1 | 阅读区正文可选中复制；加"等宽字体 / 不折行"开关；菜单加"复制正文" | ✅ 已完成 |
-| P1 | 同步窗口可调（30/100/200，Agent 可设 10–500）；加载更多、IDLE（后续） | ✅ 可调 / ⏳ 加载更多与 IDLE 待做 |
+| P1 | 同步窗口可调（30/100/200，Agent 可设 10–500）；加载更多、IDLE（后续） | ✅ 可调 + 加载更早 / ⏳ IDLE 待做 |
 | P2 | 过滤规则（List-Id / 主题正则）、列表专有视图、补丁块高亮 | ⏳ 待做 |
-| P2 | 发件箱 IMAP APPEND 到 Sent、Message-ID 用账户域名、英文引用模板 | ⏳ 待做 |
+| P2 | 发件箱 IMAP APPEND 到 Sent、Message-ID 用账户域名、英文引用模板 | ✅ 已完成（APPEND 为尽力而为，失败记日志） |
 
 ## 结论（P0 修复后）
 
