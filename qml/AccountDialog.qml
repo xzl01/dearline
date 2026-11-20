@@ -165,7 +165,8 @@ Item {
     Rectangle {
         id: card
         width: 600
-        height: 720
+        // 窗口较矮时卡片跟着收缩，表单区可以滚动。
+        height: Math.min(720, parent.height - 44)
         anchors.centerIn: parent
         radius: 16
         color: "white"

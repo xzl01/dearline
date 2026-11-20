@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
@@ -140,147 +141,110 @@ Rectangle {
         }
     }
 
-    SidebarRow {
+    // 账号下拉、写邮件按钮固定在顶部；文件夹 / 标签在窗口较矮时可以滚动。
+    Flickable {
+        id: navScroll
         y: 154
-        width: root.width
-        theme: root.theme
-        icon: "todo"
-        label: "待办"
-        badge: app.openTaskCount
-        selected: app.todoVisible
-        onClicked: app.openTodo()
-    }
-
-    SoftShadow {
-        target: composeButton
-        radius: 12
-        blur: 20
-        offsetY: 8
-        color: "#401550E8"
-        fillColor: "#1A55E8"
-    }
-
-    Rectangle {
-        id: composeButton
-        x: 20
-        y: 85
-        width: 234
-        height: 62
-        radius: 12
-        color: "transparent"
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 12
-            antialiasing: true
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: "#2A63F2" }
-                GradientStop { position: 1.0; color: "#114BDD" }
+        width: parent.width
+        height: parent.height - y
+        clip: true
+        contentHeight: navColumn.implicitHeight + 14
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {
+            policy: ScrollBar.AsNeeded
+            width: 4
+            contentItem: Rectangle {
+                implicitWidth: 4
+                radius: 2
+                color: "#C9D3E4"
+                opacity: 0.7
             }
         }
 
-        Row {
-            anchors.centerIn: parent
-            spacing: 12
-            Icon {
-                anchors.verticalCenter: parent.verticalCenter
-                name: "pencil"
-                size: 21
-                color: "white"
-                strokeWidth: 1.7
+        Column {
+            id: navColumn
+            width: parent.width
+
+            SidebarRow {
+                width: root.width
+                theme: root.theme
+                icon: "todo"
+                label: "待办"
+                badge: app.openTaskCount
+                selected: app.todoVisible
+                onClicked: app.openTodo()
             }
+
+            Item { width: 1; height: 5 }
+
+            Repeater {
+                model: {
+                    const out = []
+                    for (let i = 0; i < store.folders.length; ++i) {
+                        const f = store.folders[i]
+                        if (f.kind === "folder")
+                            out.push(f)
+                    }
+                    return out
+                }
+
+                delegate: SidebarRow {
+                    required property var modelData
+                    width: root.width
+                    theme: root.theme
+                    icon: modelData.icon
+                    label: modelData.name
+                    badge: modelData.badge
+                    alert: modelData.id === "sent" && app.failedSends > 0
+                    selected: store.folder === modelData.id
+                    onClicked: app.setFolder(modelData.id)
+                }
+            }
+
+            Item { width: 1; height: 10 }
+
+            Rectangle {
+                x: 20
+                width: 234
+                height: 1
+                color: "#DDE5F2"
+            }
+
+            Item { width: 1; height: 26 }
+
             Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "写邮件"
-                color: "white"
+                x: 20
+                text: "标签"
+                color: theme.textMuted
                 font.family: theme.fontFamily
-                font.pixelSize: 19
-                font.weight: Font.Medium
+                font.pixelSize: 14
             }
-        }
 
-        MouseArea {
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.composeClicked()
-        }
-    }
+            Item { width: 1; height: 8 }
 
-    Column {
-        id: folderColumn
-        y: 212
-        width: parent.width
-
-        Repeater {
-            model: {
-                const out = []
-                for (let i = 0; i < store.folders.length; ++i) {
-                    const f = store.folders[i]
-                    if (f.kind === "folder")
-                        out.push(f)
+            Repeater {
+                model: {
+                    const out = []
+                    for (let i = 0; i < store.folders.length; ++i) {
+                        const f = store.folders[i]
+                        if (f.kind === "label")
+                            out.push(f)
+                    }
+                    return out
                 }
-                return out
-            }
 
-            delegate: SidebarRow {
-                required property var modelData
-                width: root.width
-                theme: root.theme
-                icon: modelData.icon
-                label: modelData.name
-                badge: modelData.badge
-                alert: modelData.id === "sent" && app.failedSends > 0
-                selected: store.folder === modelData.id
-                onClicked: app.setFolder(modelData.id)
-            }
-        }
-    }
-
-    Rectangle {
-        id: folderDivider
-        x: 20
-        y: folderColumn.y + folderColumn.height + 10
-        width: 234
-        height: 1
-        color: "#DDE5F2"
-    }
-
-    Text {
-        x: 20
-        y: folderDivider.y + 27
-        text: "标签"
-        color: theme.textMuted
-        font.family: theme.fontFamily
-        font.pixelSize: 14
-    }
-
-    Column {
-        id: labelColumn
-        y: folderDivider.y + 51
-        width: parent.width
-
-        Repeater {
-            model: {
-                const out = []
-                for (let i = 0; i < store.folders.length; ++i) {
-                    const f = store.folders[i]
-                    if (f.kind === "label")
-                        out.push(f)
+                delegate: SidebarRow {
+                    required property var modelData
+                    width: root.width
+                    theme: root.theme
+                    icon: modelData.icon
+                    label: modelData.name
+                    selected: store.folder === modelData.id
+                    trailingChevron: true
+                    onClicked: app.setFolder(modelData.id)
                 }
-                return out
-            }
-
-            delegate: SidebarRow {
-                required property var modelData
-                width: root.width
-                theme: root.theme
-                icon: modelData.icon
-                label: modelData.name
-                selected: store.folder === modelData.id
-                trailingChevron: true
-                onClicked: app.setFolder(modelData.id)
             }
         }
     }
 }
+

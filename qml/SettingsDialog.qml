@@ -40,7 +40,8 @@ Item {
     Rectangle {
         id: card
         width: 700
-        height: 800
+        // 窗口较矮时卡片跟着收缩，内部列表本来就可以滚动。
+        height: Math.min(800, parent.height - 44)
         anchors.centerIn: parent
         radius: 16
         color: "#FFFFFF"

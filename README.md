@@ -214,7 +214,7 @@ scripts/     离屏渲染 / Agent 演示脚本
 
 ## 设计还原
 
-设计稿基准为 1750×899。颜色、字号、间距与三栏宽度记录在 [docs/design.md](docs/design.md)；`docs/screenshots/main.png` 为当前实现截图。
+设计稿基准为 1750×899。颜色、字号、间距与三栏宽度记录在 [docs/design.md](docs/design.md)；`docs/screenshots/main.png` 为当前实现截图。窗口最小 1180×700：侧栏的文件夹/标签在矮窗口下可以滚动，设置与添加账户对话框会按窗口高度收缩并在内部滚动。
 
 ![Agent 面板](docs/screenshots/agent-panel.png)
 

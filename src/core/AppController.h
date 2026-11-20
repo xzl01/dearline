@@ -247,6 +247,8 @@ private:
     bool m_todoVisible = false;
     TaskSync *m_sync = nullptr;
     MailSyncService *m_mailSync = nullptr;
+    bool m_autoSyncPending = false;   // 当前这次收信是不是自动触发的
+    QString m_lastAutoSyncError;      // 上次自动收信失败的原因，用于去重提示
     OutboxService *m_outbox = nullptr;
     bool m_testingMail = false;
     ConfirmKind m_confirm = ConfirmKind::None;

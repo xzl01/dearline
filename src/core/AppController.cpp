@@ -84,10 +84,26 @@ AppController::AppController(MailStore *store, QObject *parent)
         emit mailSyncChanged();
     });
     connect(m_mailSync, &MailSyncService::finished, this,
-            [this](const QString &, bool ok, const QString &message, int) {
+            [this](const QString &, bool ok, const QString &message, int fetched) {
+                const bool autoSync = m_autoSyncPending;
+                m_autoSyncPending = false;
                 emit mailSyncChanged();
-                showToast(message, false);
-                Q_UNUSED(ok)
+                if (ok) {
+                    m_lastAutoSyncError.clear();
+                    // 自动收信成功但没有新邮件时不打扰；有新邮件就提示。
+                    if (!autoSync || fetched > 0)
+                        showToast(message, false);
+                    return;
+                }
+                if (!autoSync) {
+                    showToast(message, false);
+                    return;
+                }
+                // 自动收信失败：顶栏已经有常驻的「收信失败」，只在原因变化时弹一次。
+                if (message != m_lastAutoSyncError) {
+                    m_lastAutoSyncError = message;
+                    showToast(QStringLiteral("自动收信失败：%1").arg(message), false);
+                }
             });
 
     m_outbox = new OutboxService(m_store, this);
@@ -202,6 +218,7 @@ void AppController::autoSyncAccounts()
         if (failed && lastAt.isValid()
             && lastAt.secsTo(QDateTime::currentDateTimeUtc()) < 15 * 60)
             continue;
+        m_autoSyncPending = true;
         m_mailSync->syncAccount(account.value(QStringLiteral("id")).toString());
         return; // 一次只收一个账户，避免并发占满
     }
@@ -1071,6 +1088,7 @@ void AppController::syncMailAccount(const QString &id)
         showToast(QStringLiteral("邮件同步正在进行中"), false);
         return;
     }
+    m_autoSyncPending = false;
     m_mailSync->syncAccount(id);
 }
 
