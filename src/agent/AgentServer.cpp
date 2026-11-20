@@ -359,6 +359,7 @@ QJsonObject AgentServer::capabilities() const
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
     methods.append(method(QStringLiteral("account.sync"), QStringLiteral("同步账户的 CalDAV 待办"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
+    methods.append(method(QStringLiteral("account.mailSyncAll"), QStringLiteral("按顺序把全部启用 IMAP 的账户收一遍")));
     methods.append(method(QStringLiteral("account.mailSync"), QStringLiteral("通过 IMAP 拉取账户收件箱"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("账户 id"), true)}}));
     methods.append(method(QStringLiteral("todo.list"), QStringLiteral("列出待办"),
@@ -746,6 +747,10 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         m_app->syncAccount(id);
         return ok(QJsonObject{{QStringLiteral("account"), id},
                               {QStringLiteral("syncing"), m_app->syncing()}});
+    }
+    if (methodName == QStringLiteral("account.mailSyncAll")) {
+        m_app->syncAllMailAccounts();
+        return ok(QJsonObject{{QStringLiteral("syncing"), m_app->mailSyncing()}});
     }
     if (methodName == QStringLiteral("account.mailSync")) {
         const QString id = params.value(QStringLiteral("id")).toString();

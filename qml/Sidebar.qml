@@ -20,6 +20,15 @@ Rectangle {
         accountMenu.showAt(teamBox)
     }
 
+    // 账户菜单里显示「名称 · 上次收信/失败」，状态太长时 AppMenuItem 会省略。
+    function accountMenuLabel(account) {
+        if ((account.lastMailError || "").length > 0)
+            return account.name + " · 收信失败"
+        if ((account.lastMailSyncLabel || "").length > 0)
+            return account.name + " · " + account.lastMailSyncLabel
+        return account.name
+    }
+
     width: 270
     color: theme.sidebarBg
 
@@ -85,7 +94,7 @@ Rectangle {
         id: accountMenu
         parent: root
         theme: root.theme
-        preferredWidth: 220
+        preferredWidth: 240
 
         Repeater {
             model: store.accountList
@@ -94,7 +103,8 @@ Rectangle {
                 required property var modelData
                 theme: root.theme
                 menu: accountMenu
-                text: modelData.name
+                // 每个账户后面带上一次收信的结果，失败时能直接看出来。
+                text: root.accountMenuLabel(modelData)
                 checkable: true
                 checked: modelData.current === true
                 onTriggered: app.setCurrentAccount(modelData.id)
@@ -128,16 +138,8 @@ Rectangle {
         AppMenuItem {
             theme: root.theme
             menu: accountMenu
-            text: "立即收信"
-            onTriggered: {
-                const list = store.accountList
-                for (let i = 0; i < list.length; ++i) {
-                    if (list[i].current) {
-                        app.syncMailAccount(list[i].id)
-                        break
-                    }
-                }
-            }
+            text: "立即收信（全部）"
+            onTriggered: app.syncAllMailAccounts()
         }
     }
 

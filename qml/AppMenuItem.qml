@@ -39,6 +39,8 @@ Item {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            width: root.width - 42
+            elide: Text.ElideRight
             text: root.text
             color: root.theme ? root.theme.text : "#0B0F17"
             font.family: root.theme ? root.theme.fontFamily : "Noto Sans CJK SC"

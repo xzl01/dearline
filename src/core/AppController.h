@@ -101,6 +101,7 @@ public:
     bool smtpSending() const;
     int failedSends() const;
     Q_INVOKABLE void retryFailedSends();
+    Q_INVOKABLE void syncAllMailAccounts(); // 手动把全部启用 IMAP 的账户按顺序收一遍
     Q_INVOKABLE bool retrySend(const QString &id);
 
     bool canUndo() const { return m_store->canUndo(); }
@@ -187,7 +188,7 @@ public slots:
     void dropHiddenSelection();
     bool blockedInTrash();
     void autoSyncAccounts();
-    void startNextAutoSync();
+    void startNextSyncInQueue();
     void pushReadState(const QString &mailId);
     void pushReadStates(const QStringList &mailIds);
 
@@ -248,9 +249,15 @@ private:
     bool m_todoVisible = false;
     TaskSync *m_sync = nullptr;
     MailSyncService *m_mailSync = nullptr;
-    bool m_autoSyncPending = false;   // 当前这次收信是不是自动触发的
+    // 收信队列：一次只开一条 IMAP 连接，但一轮里可以把多个账户按顺序收完。
+    enum class SyncQueueMode { None, Auto, ManualAll };
+    SyncQueueMode m_syncQueueMode = SyncQueueMode::None;
+    bool m_syncInQueue = false;       // 当前这次收信是不是队列里的一项
+    QStringList m_syncQueue;          // 本轮还没轮到的账户
+    int m_manualSyncedAccounts = 0;   // 手动「全部收信」本轮的统计
+    int m_manualNewMails = 0;
+    QStringList m_manualSyncFailures;
     QString m_lastAutoSyncError;      // 上次自动收信失败的原因，用于去重提示
-    QStringList m_autoSyncQueue;      // 本轮自动收信还没轮到的账户
     OutboxService *m_outbox = nullptr;
     bool m_testingMail = false;
     ConfirmKind m_confirm = ConfirmKind::None;

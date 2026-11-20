@@ -85,24 +85,56 @@ AppController::AppController(MailStore *store, QObject *parent)
     });
     connect(m_mailSync, &MailSyncService::finished, this,
             [this](const QString &, bool ok, const QString &message, int fetched) {
-                const bool autoSync = m_autoSyncPending;
-                m_autoSyncPending = false;
+                const bool fromQueue = m_syncInQueue;
+                m_syncInQueue = false;
+                const SyncQueueMode mode = m_syncQueueMode;
                 emit mailSyncChanged();
-                if (ok) {
+
+                if (fromQueue && mode == SyncQueueMode::ManualAll) {
+                    ++m_manualSyncedAccounts;
+                    if (ok)
+                        m_manualNewMails += fetched;
+                    else
+                        m_manualSyncFailures << message;
+                } else if (ok) {
                     m_lastAutoSyncError.clear();
                     // 自动收信成功但没有新邮件时不打扰；有新邮件就提示。
-                    if (!autoSync || fetched > 0)
+                    if (mode != SyncQueueMode::Auto || fetched > 0)
                         showToast(message, false);
-                } else if (!autoSync) {
+                } else if (mode != SyncQueueMode::Auto) {
                     showToast(message, false);
                 } else if (message != m_lastAutoSyncError) {
                     // 自动收信失败：顶栏已经有常驻的「收信失败」，只在原因变化时弹一次。
                     m_lastAutoSyncError = message;
                     showToast(QStringLiteral("自动收信失败：%1").arg(message), false);
                 }
-                // 一轮自动收信可能要收多个账户：收到结果后接着收下一个。
-                if (autoSync && !m_autoSyncQueue.isEmpty())
-                    QTimer::singleShot(0, this, [this]() { startNextAutoSync(); });
+
+                // 队列里还有账户就接着收下一个（一次只开一条连接）。
+                if (fromQueue && !m_syncQueue.isEmpty()) {
+                    QTimer::singleShot(0, this, [this]() { startNextSyncInQueue(); });
+                    return;
+                }
+                if (fromQueue && mode == SyncQueueMode::ManualAll) {
+                    // 手动「全部收信」结束后给一条汇总提示。
+                    if (!m_manualSyncFailures.isEmpty()) {
+                        showToast(QStringLiteral("已同步 %1 个账户，%2 个失败：%3")
+                                      .arg(qMax(0, m_manualSyncedAccounts - int(m_manualSyncFailures.size())))
+                                      .arg(m_manualSyncFailures.size())
+                                      .arg(m_manualSyncFailures.first()),
+                                  false);
+                    } else if (m_manualNewMails > 0) {
+                        showToast(QStringLiteral("已同步 %1 个账户，收到 %2 封新邮件")
+                                      .arg(m_manualSyncedAccounts)
+                                      .arg(m_manualNewMails),
+                                  false);
+                    } else {
+                        showToast(QStringLiteral("已同步 %1 个账户，没有新邮件")
+                                      .arg(m_manualSyncedAccounts),
+                                  false);
+                    }
+                }
+                if (fromQueue)
+                    m_syncQueueMode = SyncQueueMode::None;
             });
 
     m_outbox = new OutboxService(m_store, this);
@@ -197,7 +229,7 @@ void AppController::setMailAutoSync(bool enabled)
             QTimer::singleShot(0, this, [this]() { autoSyncAccounts(); });
     } else {
         m_autoSyncTimer.stop();
-        m_autoSyncQueue.clear();
+        m_syncQueue.clear();
     }
     emit mailAutoSyncChanged();
 }
@@ -206,7 +238,7 @@ void AppController::autoSyncAccounts()
 {
     if (!mailAutoSync() || !m_mailSync || m_mailSync->busy())
         return;
-    m_autoSyncQueue.clear();
+    m_syncQueue.clear();
     for (const QVariant &v : m_store->accountList()) {
         const QVariantMap account = v.toMap();
         if (!account.value(QStringLiteral("mailSyncEnabled")).toBool()
@@ -219,22 +251,52 @@ void AppController::autoSyncAccounts()
         if (failed && lastAt.isValid()
             && lastAt.secsTo(QDateTime::currentDateTimeUtc()) < 15 * 60)
             continue;
-        m_autoSyncQueue << account.value(QStringLiteral("id")).toString();
+        m_syncQueue << account.value(QStringLiteral("id")).toString();
     }
-    if (!m_autoSyncQueue.isEmpty())
-        AppLog::line(QStringLiteral("sync"),
-                     QStringLiteral("自动收信排入 %1 个账户").arg(m_autoSyncQueue.size()));
-    startNextAutoSync();
+    if (m_syncQueue.isEmpty())
+        return;
+    AppLog::line(QStringLiteral("sync"),
+                 QStringLiteral("自动收信排入 %1 个账户").arg(m_syncQueue.size()));
+    m_syncQueueMode = SyncQueueMode::Auto;
+    startNextSyncInQueue();
 }
 
-void AppController::startNextAutoSync()
+void AppController::syncAllMailAccounts()
 {
-    if (!m_mailSync || m_mailSync->busy() || m_autoSyncQueue.isEmpty())
+    if (!m_mailSync)
         return;
-    // 仍然一次只收一个账户（避免并发连接），但一轮里按顺序把所有账户收完。
-    const QString id = m_autoSyncQueue.takeFirst();
-    AppLog::line(QStringLiteral("sync"), QStringLiteral("自动收信开始：%1").arg(id));
-    m_autoSyncPending = true;
+    if (m_mailSync->busy()) {
+        showToast(QStringLiteral("邮件同步正在进行中"), false);
+        return;
+    }
+    m_syncQueue.clear();
+    for (const QVariant &v : m_store->accountList()) {
+        const QVariantMap account = v.toMap();
+        if (account.value(QStringLiteral("mailSyncEnabled")).toBool()
+            && !account.value(QStringLiteral("imapHost")).toString().isEmpty())
+            m_syncQueue << account.value(QStringLiteral("id")).toString();
+    }
+    if (m_syncQueue.isEmpty()) {
+        showToast(QStringLiteral("还没有配置 IMAP 收信的账户"), false);
+        return;
+    }
+    AppLog::line(QStringLiteral("sync"),
+                 QStringLiteral("手动收信排入 %1 个账户").arg(m_syncQueue.size()));
+    m_manualSyncedAccounts = 0;
+    m_manualNewMails = 0;
+    m_manualSyncFailures.clear();
+    m_syncQueueMode = SyncQueueMode::ManualAll;
+    startNextSyncInQueue();
+}
+
+void AppController::startNextSyncInQueue()
+{
+    if (!m_mailSync || m_mailSync->busy() || m_syncQueue.isEmpty())
+        return;
+    // 一次只收一个账户（避免并发连接），队列里依次收完。
+    const QString id = m_syncQueue.takeFirst();
+    AppLog::line(QStringLiteral("sync"), QStringLiteral("队列收信开始：%1").arg(id));
+    m_syncInQueue = true;
     m_mailSync->syncAccount(id);
 }
 
@@ -1102,8 +1164,9 @@ void AppController::syncMailAccount(const QString &id)
         showToast(QStringLiteral("邮件同步正在进行中"), false);
         return;
     }
-    m_autoSyncPending = false;
-    m_autoSyncQueue.clear(); // 手动收信优先，取消本轮自动收信的后续账户
+    m_syncInQueue = false;
+    m_syncQueue.clear(); // 手动收信优先，取消本轮队列里剩下的账户
+    m_syncQueueMode = SyncQueueMode::None;
     m_mailSync->syncAccount(id);
 }
 

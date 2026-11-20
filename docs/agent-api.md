@@ -93,6 +93,7 @@
 | `account.switch` | `id` | 切换当前账户 |
 | `account.sync` | `id` | 触发该账户的 CalDAV 待办同步（异步，结果通过 Toast/活动反馈） |
 | `account.mailSync` | `id` | 通过 IMAP 拉取该账户收件箱（异步） |
+| `account.mailSyncAll` | — | 按顺序把全部启用 IMAP 的账户收一遍（异步，不并发；结束后汇总提示） |
 | `todo.list` | `account?`, `completed?` | 列出待办，省略 `completed` 为全部 |
 | `todo.get` | `id` | 读取单个待办 |
 | `todo.create` | `title`, `due?`, `notes?`, `mailId?`, `priority?`, `account?` | 新建待办；`mailId` 可从邮件派生 |
@@ -149,7 +150,7 @@
 
 然后调用 `account.mailSync` 拉取收件箱。安全选项为 `ssl`（隐式 TLS）、`starttls`、`none`。
 
-`account.mailSync` 是异步的：返回 `{"syncing":true}` 即已开始，结果通过 Toast 与 `ui.state.mailSyncing` 反映。只拉取最近 30 封、且跳过本地已存在的 UID。
+`account.mailSync` 是异步的：返回 `{"syncing":true}` 即已开始，结果通过 Toast 与 `ui.state.mailSyncing` 反映。只拉取最近 30 封、且跳过本地已存在的 UID。`account.mailSyncAll` 会把全部启用 IMAP 的账户按顺序各收一次（不并发），界面上的「立即收信（全部）」走同一路径。
 
 - 收件：只拉取 INBOX 最近 30 封，按 IMAP UID / Message-ID 去重；解析 MIME 纯文本/HTML/附件元数据。
 - 发信：`mail.send` / 回复 / 转发会先写入已发送并发件箱；后台 SMTP 投递后把 `smtpStatus` 从 `pending` 改为 `sent` 或 `failed`，失败原因写在 `smtpError`。
@@ -266,7 +267,7 @@ echo "正文" | dearline-cli send --to a@b.com --subject "Hi"
 }
 ```
 
-工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `get_settings`, `set_view`, `set_auto_sync`, `retry_send`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `convert_to_todo`, `undo`。
+工具：`list_folders`, `list_mail`, `read_mail`, `search_mail`, `send_mail`, `reply_mail`, `forward_mail`, `archive_mail`, `trash_mail`, `empty_trash`, `star_mail`, `mark_read`, `move_mail`, `label_mail`, `list_labels`, `create_label`, `thread`, `get_source`, `set_signature`, `get_settings`, `set_view`, `set_auto_sync`, `retry_send`, `select_mail`, `get_state`, `open_compose`, `screenshot`, `list_accounts`, `list_todos`, `create_todo`, `complete_todo`, `delete_todo`, `sync_account`, `sync_mail`, `sync_all_mail`, `convert_to_todo`, `undo`。
 
 ## Agent 建议流程
 
