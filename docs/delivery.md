@@ -11,7 +11,7 @@
 | `Dearline-0.1.0-macOS-arm64.zip` / `.pkg` | 同上，稳定文件名，总是指向最近一次构建 |
 | `Dearline.app` | 未压缩的应用本体，便于直接运行/调试 |
 
-- 架构：Apple Silicon（arm64），最低 macOS 14.4（与 Qt 6.12 官方 macOS 框架的最低版本一致）。打包时会把 universal 二进制裁剪为 arm64-only，并只保留实际用到的 QML 模块/framework（安装包约 17MB，解压后约 47MB）；脚本会校验主程序 minos，并要求分发包在清空环境变量后通过界面自检与 TLS 后端检查。
+- 架构：Apple Silicon（arm64），最低 macOS 14.4（与 Qt 6.12 官方 macOS 框架的最低版本一致）。打包时会把 universal 二进制裁剪为 arm64-only，并只保留实际用到的 QML 模块/framework。带 Qt WebEngine 的安装包约 126MB（解压后约 350MB，主要是 Chromium）；如果构建时关闭 WebEngine（`-DDEARLINE_WEBENGINE=OFF`）则约 17MB/48MB。脚本会校验主程序 minos，并要求分发包在清空环境变量后通过界面自检与 TLS 后端检查。
 - 签名：ad-hoc 签名、未公证。首次打开若提示“无法验证开发者”，在 Finder 里 **右键 → 打开**，或执行 `xattr -cr Dearline.app`。
 - 包内 `Contents/Resources/build-info.txt` 记录构建哈希与时间，与文件名里的哈希一致。
 
