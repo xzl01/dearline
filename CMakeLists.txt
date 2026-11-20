@@ -183,6 +183,15 @@ add_test(NAME ui_check COMMAND ${CMAKE_COMMAND} -E env
     --self-check
     --no-agent)
 
+# QML -> C++ 接口检查：QML 调用的 app./store. 方法必须真的在 C++ 里可调用，
+# 否则运行时会静默 TypeError（截图脚本里很容易漏掉）。
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME qml_api COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-qml-api.py
+        ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+
 qt_add_executable(tst_sync tests/tst_sync.cpp)
 target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)
 add_test(NAME sync COMMAND tst_sync)

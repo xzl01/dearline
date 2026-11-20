@@ -98,7 +98,9 @@ ctest --test-dir build --output-on-failure
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
-当前共 10 个测试目标（含 `qml_load` 的 QML 启动检查与 `ui_check` 的界面组件冒烟检查）、127 个用例。
+当前共 11 个测试目标（含 `qml_load` 的 QML 启动检查、`ui_check` 的界面组件冒烟检查、`qml_api` 的 QML→C++ 接口契约检查）、128 个用例。
+
+接口契约检查会扫描 QML 里所有 `app.xxx(...)` / `store.xxx(...)` 调用，确认 C++ 侧确实用 `Q_INVOKABLE` / `public slots` 暴露（QML 调用不存在的方法运行时只报 TypeError，很容易漏）。
 
 界面组件冒烟检查会校验关键控件是否存在、尺寸/位置是否符合设计稿（顶栏 70、侧栏 270、列表 460、写邮件按钮 234×62 位于 y=85、列表行 112 等），缺失或跑偏会以非零退出：`./build/dearline --self-check --demo --size 1750x899 --qml-dir qml --no-agent`。
 

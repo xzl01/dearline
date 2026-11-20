@@ -576,10 +576,7 @@ Rectangle {
             theme: root.theme
             menu: moreMenu
             text: "标为已读"
-            onTriggered: {
-                if (app.selectedId)
-                    store.markRead([app.selectedId], true)
-            }
+            onTriggered: app.markReadSelected()
         }
 
         AppMenuSeparator { theme: root.theme }

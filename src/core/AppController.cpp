@@ -488,6 +488,15 @@ void AppController::markUnreadSelected()
     refreshSelected();
 }
 
+void AppController::markReadSelected()
+{
+    if (m_selectedId.isEmpty() || blockedInTrash())
+        return;
+    m_store->markRead({m_selectedId}, true);
+    pushReadState(m_selectedId); // 已读状态同样回写到 IMAP
+    refreshSelected();
+}
+
 void AppController::moveSelected(const QString &folder)
 {
     if (m_selectedId.isEmpty() || blockedInTrash())

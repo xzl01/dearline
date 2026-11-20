@@ -113,7 +113,7 @@ public:
     QString confirmAction() const;
 
     void setAgentClients(int count);
-    void setAgentPanelVisible(bool visible);
+    Q_INVOKABLE void setAgentPanelVisible(bool visible);
 
 public slots:
     void selectMail(const QString &id);
@@ -128,6 +128,7 @@ public slots:
     void trashSelected();
     void toggleStarSelected();
     void markUnreadSelected();
+    void markReadSelected();
     void moveSelected(const QString &folder);
     void replySelected();
     void replyAllSelected();

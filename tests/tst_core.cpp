@@ -171,6 +171,17 @@ private slots:
         QCOMPARE(store.retryOutbox(), 0);
     }
 
+    void markReadSelectedSlot()
+    {
+        const QVariantList unread = m_store->list(QStringLiteral("inbox"), true, QString(), 10, 0);
+        QVERIFY(!unread.isEmpty());
+        const QString id = unread.first().toMap().value(QStringLiteral("id")).toString();
+        m_app->selectMailByAgent(id);
+        QVERIFY(m_store->mail(id).value(QStringLiteral("unread")).toBool());
+        m_app->markReadSelected();
+        QVERIFY(!m_store->mail(id).value(QStringLiteral("unread")).toBool());
+    }
+
     void syncStatusProperties()
     {
         const QString id = m_app->createAccount(QStringLiteral("状态测试"),
