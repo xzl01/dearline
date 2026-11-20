@@ -74,6 +74,10 @@ codesign --remove-signature "$APP" 2>/dev/null || true
 rm -rf "$APP/Contents/qml"
 ln -s Resources/qml "$APP/Contents/qml"
 
+# 精简分发包：官方 Qt 是 universal（x86_64+arm64）且带有全部控件样式，
+# 直接打包会到 170MB+。只留 arm64，并删除未使用的 QML 模块/framework。
+"$ROOT/scripts/prune-macos-bundle.sh" "$APP" arm64
+
 # 交付下限与 Qt 框架保持一致。构建机 SDK 很新时，如果不显式指定部署目标，
 # 主程序会带一个极高的 minos，导致旧系统直接拒启。
 EXPECTED_MINOS="14.4"
