@@ -354,6 +354,14 @@ Window {
                 }
             }
         }
+        else if (startupState === "trash") {
+            // 截图用：先移一封邮件进回收站，再打开回收站。
+            if (store.model.count > 0) {
+                app.selectMail(store.model.idAt(0))
+                app.trashSelected()
+            }
+            app.setFolder("trash")
+        }
         else if (startupState === "confirm-trash") {
             app.setFolder("trash")
             app.requestEmptyTrash()
