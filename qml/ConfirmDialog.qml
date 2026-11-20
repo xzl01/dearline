@@ -79,6 +79,10 @@ Item {
                 border.width: 1
                 border.color: "#E4E8EF"
 
+                Accessible.role: Accessible.Button
+                Accessible.name: "取消"
+                Accessible.onPressAction: app.cancelConfirm()
+
                 Text {
                     anchors.centerIn: parent
                     text: "取消"
@@ -101,6 +105,10 @@ Item {
                 height: 38
                 radius: 9
                 color: actionMouse.containsMouse ? "#B42318" : "#D92D20"
+
+                Accessible.role: Accessible.Button
+                Accessible.name: app.confirmAction
+                Accessible.onPressAction: app.acceptConfirm()
 
                 Text {
                     id: actionLabel

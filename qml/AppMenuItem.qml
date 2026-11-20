@@ -12,6 +12,17 @@ Item {
 
     signal triggered()
 
+    // 无障碍：菜单项可以被读屏读出与触发。
+    Accessible.role: Accessible.MenuItem
+    Accessible.name: root.text
+    Accessible.checkable: root.checkable
+    Accessible.checked: root.checkable && root.checked
+    Accessible.onPressAction: {
+        if (root.menu)
+            root.menu.close()
+        root.triggered()
+    }
+
     height: 36
     width: parent ? parent.width : implicitWidth
 

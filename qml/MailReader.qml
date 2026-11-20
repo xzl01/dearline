@@ -74,6 +74,10 @@ Rectangle {
                 width: 40
                 height: 40
 
+                Accessible.role: Accessible.Button
+                Accessible.name: "更多操作"
+                Accessible.onPressAction: moreMenu.showAt(moreButton)
+
                 Icon {
                     anchors.centerIn: parent
                     name: "more"
@@ -368,6 +372,10 @@ Rectangle {
                     width: 32
                     height: 32
 
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.mail.starred === true ? "取消星标" : "加星标"
+                    Accessible.onPressAction: app.toggleStarSelected()
+
                     Icon {
                         anchors.centerIn: parent
                         name: "star"
@@ -438,6 +446,10 @@ Rectangle {
                     borderWidth: 1
                     borderColor: "#E5E8EF"
 
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "回复"
+                    Accessible.onPressAction: app.replySelected()
+
                     Row {
                         anchors.centerIn: parent
                         spacing: 10
@@ -474,6 +486,10 @@ Rectangle {
                     color: forwardMouse.containsMouse ? "#F7F9FD" : "#FFFFFF"
                     borderWidth: 1
                     borderColor: "#E5E8EF"
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "转发"
+                    Accessible.onPressAction: app.forwardSelected()
 
                     Row {
                         anchors.centerIn: parent

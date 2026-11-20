@@ -70,6 +70,10 @@ Rectangle {
                 width: allLabel.implicitWidth
                 height: 40
 
+                Accessible.role: Accessible.Button
+                Accessible.name: "全部邮件"
+                Accessible.onPressAction: app.setUnreadOnly(false)
+
                 Text {
                     id: allLabel
                     anchors.centerIn: parent
@@ -100,6 +104,10 @@ Rectangle {
             Item {
                 width: unreadLabel.implicitWidth
                 height: 40
+
+                Accessible.role: Accessible.Button
+                Accessible.name: "只看未读"
+                Accessible.onPressAction: app.setUnreadOnly(true)
 
                 Text {
                     id: unreadLabel
@@ -396,6 +404,10 @@ Item {
                     height: 38
                     radius: 9
                     color: addAccountMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "添加邮箱账户"
+                    Accessible.onPressAction: app.requestAddAccount()
 
                     Text {
                         anchors.centerIn: parent

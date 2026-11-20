@@ -14,6 +14,11 @@ Item {
     property bool alert: false
     signal clicked()
 
+    // 无障碍：侧栏行读作按钮，带上名称与未读数。
+    Accessible.role: Accessible.Button
+    Accessible.name: root.badge > 0 ? (root.label + "，" + root.badge + " 条未读") : root.label
+    Accessible.onPressAction: root.clicked()
+
     height: 53
 
     Rectangle {

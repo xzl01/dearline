@@ -198,6 +198,17 @@ Window {
         onActivated: topBar.focusSearch()
     }
     Shortcut {
+        // macOS 上 Ctrl 会映射成 ⌘：⌘R 立即收信（全部账户）。
+        sequence: "Ctrl+R"
+        enabled: !typing
+        onActivated: app.syncAllMailAccounts()
+    }
+    Shortcut {
+        // ⌘, / Ctrl+, 打开设置。
+        sequence: "Ctrl+,"
+        onActivated: app.openSettings()
+    }
+    Shortcut {
         // 平台标准撤销：macOS 是 ⌘Z，其它是 Ctrl+Z。
         // StandardKey 会展开成多个按键，用 sequences 一次性绑定，避免只绑到第一个。
         sequences: [StandardKey.Undo]

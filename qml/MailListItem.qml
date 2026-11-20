@@ -18,6 +18,12 @@ Item {
     property bool failed: false
     signal clicked()
 
+    // 无障碍：列表行读出未读状态、发件人与主题。
+    Accessible.role: Accessible.ListItem
+    Accessible.name: (root.unread ? "未读，" : "") + root.sender + "，" + root.subject
+    Accessible.description: root.preview
+    Accessible.onPressAction: root.clicked()
+
     height: 112
 
     Rectangle {

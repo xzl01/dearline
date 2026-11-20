@@ -131,6 +131,10 @@ Item {
             width: 34
             height: 34
 
+            Accessible.role: Accessible.Button
+            Accessible.name: "关闭并保存草稿"
+            Accessible.onPressAction: root.closeAndSave()
+
             Icon {
                 anchors.centerIn: parent
                 name: "x"
@@ -442,6 +446,10 @@ Item {
             border.width: 1
             border.color: "#E4E8EF"
 
+            Accessible.role: Accessible.Button
+            Accessible.name: "添加附件"
+            Accessible.onPressAction: attachDialog.open()
+
             Row {
                 anchors.centerIn: parent
                 spacing: 7
@@ -486,6 +494,10 @@ Item {
                 border.width: 1
                 border.color: "#E4E8EF"
 
+                Accessible.role: Accessible.Button
+                Accessible.name: "保存草稿"
+                Accessible.onPressAction: app.saveDraftCompose(toField.text, subjectField.text, bodyArea.text)
+
                 Text {
                     anchors.centerIn: parent
                     text: "保存草稿"
@@ -508,6 +520,10 @@ Item {
                 height: 42
                 radius: 9
                 color: sendMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                Accessible.role: Accessible.Button
+                Accessible.name: "发送"
+                Accessible.onPressAction: root.requestSend(false)
 
                 Text {
                     anchors.centerIn: parent

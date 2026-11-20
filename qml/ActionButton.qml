@@ -12,6 +12,11 @@ Item {
     // 不重复声明 enabled：沿用 Item.enabled，禁用时子项也不再接收鼠标事件。
     signal clicked()
 
+    // 无障碍：让 VoiceOver / AX 能读出一个按钮并激活它。
+    Accessible.role: Accessible.Button
+    Accessible.name: root.text.length > 0 ? root.text : root.icon
+    Accessible.onPressAction: if (root.enabled) root.clicked()
+
     implicitWidth: content.implicitWidth + 18
     implicitHeight: 40
 

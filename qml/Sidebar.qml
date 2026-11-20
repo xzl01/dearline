@@ -56,6 +56,12 @@ Rectangle {
         borderWidth: 1
         borderColor: "#DEE7F5"
 
+        Accessible.role: Accessible.Button
+        Accessible.name: store.accountList.length > 0
+                         ? ("当前账户 " + store.currentAccountName + "，打开账户菜单")
+                         : "添加账户"
+        Accessible.onPressAction: accountMenu.showAt(teamBox)
+
         Icon {
             x: 16
             anchors.verticalCenter: parent.verticalCenter
@@ -140,6 +146,66 @@ Rectangle {
             menu: accountMenu
             text: "立即收信（全部）"
             onTriggered: app.syncAllMailAccounts()
+        }
+    }
+
+    SoftShadow {
+        target: composeButton
+        radius: 12
+        blur: 20
+        offsetY: 8
+        color: "#401550E8"
+        fillColor: "#1A55E8"
+    }
+
+    Rectangle {
+        id: composeButton
+        x: 20
+        y: 85
+        width: 234
+        height: 62
+        radius: 12
+        color: "transparent"
+
+        Accessible.role: Accessible.Button
+        Accessible.name: "写邮件"
+        Accessible.onPressAction: root.composeClicked()
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 12
+            antialiasing: true
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#2A63F2" }
+                GradientStop { position: 1.0; color: "#114BDD" }
+            }
+        }
+
+        Row {
+            anchors.centerIn: parent
+            spacing: 12
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "pencil"
+                size: 21
+                color: "white"
+                strokeWidth: 1.7
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "写邮件"
+                color: "white"
+                font.family: theme.fontFamily
+                font.pixelSize: 19
+                font.weight: Font.Medium
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.composeClicked()
         }
     }
 

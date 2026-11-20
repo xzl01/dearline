@@ -150,6 +150,13 @@ Rectangle {
         height: 24
         visible: app.mailSyncing || app.mailSyncError.length > 0
 
+        Accessible.role: Accessible.Button
+        Accessible.name: app.mailSyncing ? "正在收信" : "收信失败，打开邮件设置"
+        Accessible.onPressAction: {
+            if (!app.mailSyncing && app.mailSyncError.length > 0)
+                app.requestMailSettings()
+        }
+
         Row {
             id: syncContent
             anchors.centerIn: parent
@@ -210,6 +217,10 @@ Rectangle {
         width: 32
         height: 32
 
+        Accessible.role: Accessible.Button
+        Accessible.name: "设置"
+        Accessible.onPressAction: root.openSettings()
+
         Icon {
             anchors.centerIn: parent
             name: "settings"
@@ -236,6 +247,10 @@ Rectangle {
         height: 38
         radius: 19
         color: theme.brand
+
+        Accessible.role: Accessible.Button
+        Accessible.name: "账户与设置"
+        Accessible.onPressAction: root.openSettings()
 
         Text {
             anchors.centerIn: parent
