@@ -32,7 +32,7 @@
   - `dearline-mcp` MCP stdio server；
   - `ui.*` 方法可以把界面切到某封邮件、执行搜索、打开写邮件窗口、截图，甚至直接发信；
   - Agent 的操作实时出现在界面，附带「撤销」，并写入 Agent 活动面板。
-- **AI 助手**：阅读器「…」菜单提供「AI 起草回信」「AI 翻译来信」；自动探测本机的 `pi` / `hermes` / `claude` 命令行，结果先预览，确认后再写入回信或复制译文。可用 `DEARLINE_ASSISTANT_CMD` 指定其他 Agent 命令（`{prompt}` 占位；未带占位时 prompt 作为最后一个参数）。
+- **AI 助手**：阅读器「…」菜单提供「AI 起草回信」「AI 翻译来信」；设置页可填 OpenAI-compatible API 的 Base URL（可选，空则默认官方地址）、模型和 API Key，优先直连 API；未填 Key 时自动探测本机 `pi` / `hermes` / `claude`，也可填自定义 Agent 命令。结果先预览，确认后再写入回信或复制译文。
 - **可测试**：Qt Test 覆盖存储层与 Agent API；离屏渲染脚本可重复产出截图做视觉回归。
 
 ## 构建与运行（dev233）

@@ -101,8 +101,8 @@
 | `todo.complete` | `id`, `completed?` | 完成 / 重新打开 |
 | `todo.delete` | `id` | 删除待办 |
 | `draft.save` | `id?`, `to`, `subject`, `body`, `attachments`, `html?`, `cc?` | 新建或更新草稿；`html:true` 保存 HTML 格式草稿；`cc` 支持字符串或数组；数据库写入失败时返回 JSON-RPC 错误而不是成功 + 空 id |
-| `settings.get` | — | 签名、会话视图、排序、自动收信、`richText`/`monospace`/`noWrap`（阅读区选项）、`syncLimit`（每次收信数量）、标签 |
-| `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?`, `richText?`, `monospace?`, `noWrap?`, `syncLimit?` | 修改设置（`richText` 阅读区 HTML 排版、`monospace` 等宽字体、`noWrap` 不自动换行、`syncLimit` 每次收信数量 10–500） |
+| `settings.get` | — | 签名、会话视图、排序、自动收信、`richText`/`monospace`/`noWrap`（阅读区选项）、`syncLimit`（每次收信数量）、标签、`assistantCommand`、`aiBaseUrl`、`aiModel`、`aiApiKeyConfigured`（不返回 Key 明文） |
+| `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?`, `richText?`, `monospace?`, `noWrap?`, `syncLimit?`, `assistantCommand?`, `aiApiKey?`, `aiBaseUrl?`, `aiModel?` | 修改设置；`aiApiKey` 留空保持现有 Key，`aiBaseUrl` 可空（默认 OpenAI 官方地址），填好 Key 后 AI 优先直连 `/chat/completions` |
 | `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailRichText`、`mailSyncing`、`mailSyncError`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |
 | `ui.select` | `id` | 在界面中展示邮件（不标已读） |
 | `ui.folder` | `folder` | 切换文件夹（会清空搜索） |
@@ -129,7 +129,7 @@
 | `activity.subscribe` | — | 订阅事件通知 |
 | `undo` | — | 撤销最近一次修改 |
 
-`assistant.*` 通过本机外部 Agent 完成生成：默认自动探测 `pi`（`--print --no-tools`）、`hermes`（`-z --ignore-rules`）或 `claude`；也可用 `DEARLINE_ASSISTANT_CMD` 指定命令模板，例如 `DEARLINE_ASSISTANT_CMD='pi --print --no-tools {prompt}'`。Agent 只在临时目录运行，生成结果先进入预览窗口，不会自动发送。
+`assistant.*` 优先使用设置中的 OpenAI-compatible API（`aiApiKey` + `aiBaseUrl`（可空）+ `aiModel`）；未配置 API Key 时才通过本机外部 Agent 生成：默认自动探测 `pi`（`--print --no-tools`）、`hermes`（`-z --ignore-rules`）或 `claude`，也可用 `DEARLINE_ASSISTANT_CMD` 指定命令模板。API Key 只保存在本机数据目录（界面掩码、不写日志）；生成结果先进入预览窗口，不会自动发送。
 
 `to`/`ids` 既接受数组也接受逗号分隔字符串。所有写操作都会产生活动记录，`actor` 为 `agent`。标签 CRUD 不进入撤销栈（活动记录 `undoable=false`），给邮件加/删标签仍可撤销。
 

@@ -422,7 +422,10 @@ QJsonObject AgentServer::capabilities() const
                                        {QStringLiteral("monospace"), arg(QStringLiteral("bool"), QStringLiteral("阅读区用等宽字体"))},
                                        {QStringLiteral("noWrap"), arg(QStringLiteral("bool"), QStringLiteral("阅读区不自动换行"))},
                                        {QStringLiteral("syncLimit"), arg(QStringLiteral("int"), QStringLiteral("每次收信拉取数量（10–500，默认 30）"))},
-                                       {QStringLiteral("assistantCommand"), arg(QStringLiteral("string"), QStringLiteral("AI 助手外部 Agent 命令模板，{prompt} 占位；空串恢复自动探测"))}}));
+                                       {QStringLiteral("assistantCommand"), arg(QStringLiteral("string"), QStringLiteral("AI 助手外部 Agent 命令模板，{prompt} 占位；空串恢复自动探测"))},
+                                       {QStringLiteral("aiApiKey"), arg(QStringLiteral("string"), QStringLiteral("OpenAI-compatible API Key；留空保持现有值"))},
+                                       {QStringLiteral("aiBaseUrl"), arg(QStringLiteral("string"), QStringLiteral("API Base URL，可空，默认 OpenAI 官方地址"))},
+                                       {QStringLiteral("aiModel"), arg(QStringLiteral("string"), QStringLiteral("API 模型名"))}}));
     methods.append(method(QStringLiteral("ui.state"), QStringLiteral("读取当前界面状态（文件夹、选中邮件、打开的面板）")));
     methods.append(method(QStringLiteral("ui.select"), QStringLiteral("在界面中选中并展示某封邮件"),
                           QJsonObject{{QStringLiteral("id"), arg(QStringLiteral("string"), QStringLiteral("邮件 id"), true)}}));
@@ -926,6 +929,9 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
                               {QStringLiteral("noWrap"), m_app->mailNoWrap()},
                               {QStringLiteral("syncLimit"), m_app->syncLimit()},
                               {QStringLiteral("assistantCommand"), m_app->assistantCommand()},
+                              {QStringLiteral("aiBaseUrl"), m_app->aiBaseUrl()},
+                              {QStringLiteral("aiModel"), m_app->aiModel()},
+                              {QStringLiteral("aiApiKeyConfigured"), m_app->aiApiKeyConfigured()},
                               {QStringLiteral("labels"), labels}});
     }
     if (methodName == QStringLiteral("settings.set")) {
@@ -951,6 +957,13 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
             m_app->setMailAutoSync(params.value(QStringLiteral("autoSync")).toBool());
         if (params.contains(QStringLiteral("assistantCommand")))
             m_app->setAssistantCommand(params.value(QStringLiteral("assistantCommand")).toString());
+        if (params.contains(QStringLiteral("aiApiKey"))
+            || params.contains(QStringLiteral("aiBaseUrl"))
+            || params.contains(QStringLiteral("aiModel"))) {
+            m_app->setAiProvider(params.value(QStringLiteral("aiApiKey")).toString(),
+                                 params.value(QStringLiteral("aiBaseUrl")).toString(),
+                                 params.value(QStringLiteral("aiModel")).toString());
+        }
         return ok(QJsonObject{{QStringLiteral("signature"), m_store->signature()},
                               {QStringLiteral("threaded"), m_store->threaded()},
                               {QStringLiteral("sort"), m_store->sortMode()},
@@ -959,7 +972,10 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
                               {QStringLiteral("monospace"), m_app->mailMonospace()},
                               {QStringLiteral("noWrap"), m_app->mailNoWrap()},
                               {QStringLiteral("syncLimit"), m_app->syncLimit()},
-                              {QStringLiteral("assistantCommand"), m_app->assistantCommand()}});
+                              {QStringLiteral("assistantCommand"), m_app->assistantCommand()},
+                              {QStringLiteral("aiBaseUrl"), m_app->aiBaseUrl()},
+                              {QStringLiteral("aiModel"), m_app->aiModel()},
+                              {QStringLiteral("aiApiKeyConfigured"), m_app->aiApiKeyConfigured()}});
     }
     if (methodName == QStringLiteral("ui.state")) {
         QJsonObject selected;

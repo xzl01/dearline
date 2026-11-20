@@ -591,7 +591,160 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: "用本机 pi / hermes / claude 起草回信或翻译来信。留空自动探测；也可以填命令模板，用 {prompt} 占位。"
+                    text: "填写 API Key 后优先直连 OpenAI-compatible API；留空则使用本机 pi / hermes / claude。"
+                    color: root.theme.textMuted
+                    font.family: root.theme.fontFamily
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                }
+
+                Item { width: 1; height: 8 }
+
+                Rectangle {
+                    width: parent.width
+                    height: 36
+                    radius: 8
+                    color: "#F7F9FD"
+                    border.width: 1
+                    border.color: apiKeyField.activeFocus ? root.theme.brand : "#E8EDF6"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        visible: apiKeyField.text.length === 0
+                        text: app.aiApiKeyConfigured ? "已配置 API Key，留空保持不变"
+                                                     : "API Key（仅保存在本机，不写日志）"
+                        color: "#A6AEBC"
+                        elide: Text.ElideRight
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                    }
+
+                    TextInput {
+                        id: apiKeyField
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter
+                        echoMode: TextInput.Password
+                        color: root.theme.text
+                        selectionColor: root.theme.brand
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                        clip: true
+                    }
+                }
+
+                Item { width: 1; height: 8 }
+
+                Rectangle {
+                    width: parent.width
+                    height: 36
+                    radius: 8
+                    color: "#F7F9FD"
+                    border.width: 1
+                    border.color: apiBaseField.activeFocus ? root.theme.brand : "#E8EDF6"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        visible: apiBaseField.text.length === 0
+                        text: "Base URL（可选，空 = https://api.openai.com/v1）"
+                        color: "#A6AEBC"
+                        elide: Text.ElideRight
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                    }
+
+                    TextInput {
+                        id: apiBaseField
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: app.aiBaseUrl
+                        color: root.theme.text
+                        selectionColor: root.theme.brand
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                        clip: true
+                    }
+                }
+
+                Item { width: 1; height: 8 }
+
+                Rectangle {
+                    width: parent.width
+                    height: 36
+                    radius: 8
+                    color: "#F7F9FD"
+                    border.width: 1
+                    border.color: apiModelField.activeFocus ? root.theme.brand : "#E8EDF6"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        visible: apiModelField.text.length === 0
+                        text: "模型名，例如 deepseek-chat / gpt-4o-mini"
+                        color: "#A6AEBC"
+                        elide: Text.ElideRight
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                    }
+
+                    TextInput {
+                        id: apiModelField
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter
+                        text: app.aiModel
+                        color: root.theme.text
+                        selectionColor: root.theme.brand
+                        font.family: root.theme.monoFontFamily
+                        font.pixelSize: 12
+                        clip: true
+                    }
+                }
+
+                Item { width: 1; height: 8 }
+
+                Rectangle {
+                    width: 132
+                    height: 32
+                    radius: 8
+                    color: saveApiMouse.containsMouse ? root.theme.brandHover : root.theme.brand
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "保存 API 设置"
+                        color: "white"
+                        font.family: root.theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+
+                    MouseArea {
+                        id: saveApiMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            app.setAiProvider(apiKeyField.text, apiBaseField.text, apiModelField.text)
+                            apiKeyField.text = ""
+                            app.showToast("AI API 设置已保存", false)
+                        }
+                    }
+                }
+
+                Item { width: 1; height: 16 }
+
+                Text {
+                    width: parent.width
+                    text: "没有 API Key 时使用本机 Agent；也可以填命令模板，用 {prompt} 占位。"
                     color: root.theme.textMuted
                     font.family: root.theme.fontFamily
                     font.pixelSize: 12

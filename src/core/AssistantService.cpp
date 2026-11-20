@@ -3,8 +3,15 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QUrl>
 
 namespace Dearline {
 
@@ -82,6 +89,7 @@ QStringList splitTemplate(const QString &command)
 AssistantService::AssistantService(QObject *parent)
     : QObject(parent)
 {
+    m_nam = new QNetworkAccessManager(this);
     m_timeout.setSingleShot(true);
     m_timeout.setInterval(120000);
     connect(&m_timeout, &QTimer::timeout, this, [this]() {
@@ -124,10 +132,31 @@ void AssistantService::setCommandOverride(const QString &command)
     m_commandOverride = command.trimmed();
 }
 
+void AssistantService::setProvider(const QString &apiKey, const QString &baseUrl,
+                                   const QString &model)
+{
+    m_apiKey = apiKey.trimmed();
+    m_baseUrl = baseUrl.trimmed();
+    m_model = model.trimmed();
+}
+
 void AssistantService::run(const QString &prompt)
 {
-    if (m_process) {
-        emit failed(QStringLiteral("Agent 正在处理上一条请求"));
+    if (m_process || m_reply) {
+        emit failed(QStringLiteral("AI 正在处理上一条请求"));
+        return;
+    }
+    if (!m_apiKey.isEmpty()) {
+        runApi(prompt);
+        return;
+    }
+    runCli(prompt);
+}
+
+void AssistantService::runCli(const QString &prompt)
+{
+    if (m_process || m_reply) {
+        emit failed(QStringLiteral("AI 正在处理上一条请求"));
         return;
     }
     const QString command = m_commandOverride.isEmpty() ? detectCommand() : m_commandOverride;
@@ -204,11 +233,93 @@ void AssistantService::run(const QString &prompt)
     m_process->start();
 }
 
+void AssistantService::runApi(const QString &prompt)
+{
+    if (m_model.isEmpty()) {
+        emit failed(QStringLiteral("请先在设置 → AI 助手中填写模型名称"));
+        return;
+    }
+    QString base = m_baseUrl;
+    if (base.isEmpty())
+        base = QStringLiteral("https://api.openai.com/v1");
+    while (base.endsWith(QLatin1Char('/')))
+        base.chop(1);
+    const QString endpoint = base.endsWith(QStringLiteral("/chat/completions"))
+        ? base : base + QStringLiteral("/chat/completions");
+
+    QJsonArray messages;
+    messages.append(QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
+                                {QStringLiteral("content"), prompt}});
+    QJsonObject body{{QStringLiteral("model"), m_model},
+                     {QStringLiteral("messages"), messages},
+                     {QStringLiteral("temperature"), 0.3},
+                     {QStringLiteral("stream"), false}};
+    QNetworkRequest request{QUrl(endpoint)};
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Authorization", "Bearer " + m_apiKey.toUtf8());
+    request.setTransferTimeout(120000);
+    m_reply = m_nam->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(m_reply, &QNetworkReply::finished, this, &AssistantService::finishApiReply);
+    emit busyChanged();
+    m_timeout.start();
+}
+
+void AssistantService::finishApiReply()
+{
+    if (!m_reply)
+        return;
+    QNetworkReply *reply = m_reply;
+    m_reply = nullptr;
+    m_timeout.stop();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray data = reply->readAll();
+    const QJsonDocument document = QJsonDocument::fromJson(data);
+    const QJsonObject object = document.object();
+    if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
+        QString message = object.value(QStringLiteral("error")).toObject()
+                              .value(QStringLiteral("message")).toString();
+        if (message.isEmpty())
+            message = QString::fromUtf8(data).trimmed();
+        if (message.isEmpty())
+            message = reply->errorString();
+        reply->deleteLater();
+        emit busyChanged();
+        emit failed(QStringLiteral("AI API 请求失败（HTTP %1）：%2").arg(status).arg(message.left(600)));
+        return;
+    }
+    QString text;
+    const QJsonArray choices = object.value(QStringLiteral("choices")).toArray();
+    if (!choices.isEmpty()) {
+        const QJsonValue content = choices.first().toObject()
+                                       .value(QStringLiteral("message")).toObject()
+                                       .value(QStringLiteral("content"));
+        if (content.isString()) {
+            text = content.toString();
+        } else if (content.isArray()) {
+            for (const QJsonValue &part : content.toArray())
+                text += part.toObject().value(QStringLiteral("text")).toString();
+        }
+    }
+    reply->deleteLater();
+    text = cleanAgentOutput(text);
+    if (text.isEmpty()) {
+        emit busyChanged();
+        emit failed(QStringLiteral("AI API 没有返回正文"));
+        return;
+    }
+    if (looksLikeAgentError(text)) {
+        emit busyChanged();
+        emit failed(text.left(800));
+        return;
+    }
+    emit busyChanged();
+    emit resultReady(text);
+}
+
 void AssistantService::cancel()
 {
-    if (!m_process)
+    if (!m_process && !m_reply)
         return;
-    m_process->kill();
     cleanup();
     emit failed(QStringLiteral("已取消"));
 }
@@ -219,7 +330,15 @@ void AssistantService::cleanup()
     if (m_process) {
         QProcess *process = m_process;
         m_process = nullptr;
+        process->kill();
         process->deleteLater();
+    }
+    if (m_reply) {
+        QNetworkReply *reply = m_reply;
+        m_reply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
     emit busyChanged();
 }

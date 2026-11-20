@@ -48,6 +48,9 @@ AppController::AppController(MailStore *store, QObject *parent)
     m_imageNam = new QNetworkAccessManager(this);
     m_assistant = new AssistantService(this);
     m_assistant->setCommandOverride(m_store->meta(QStringLiteral("assistantCommand")));
+    m_assistant->setProvider(m_store->meta(QStringLiteral("aiApiKey")),
+                             m_store->meta(QStringLiteral("aiBaseUrl")),
+                             m_store->meta(QStringLiteral("aiModel")));
     connect(m_assistant, &AssistantService::resultReady, this, [this](const QString &text) {
         m_aiBusy = false;
         m_aiResult = text;
@@ -333,6 +336,38 @@ QString AppController::aiCommand() const
 QString AppController::assistantCommand() const
 {
     return m_store->meta(QStringLiteral("assistantCommand"));
+}
+
+QString AppController::aiBaseUrl() const
+{
+    return m_store->meta(QStringLiteral("aiBaseUrl"));
+}
+
+QString AppController::aiModel() const
+{
+    return m_store->meta(QStringLiteral("aiModel"));
+}
+
+bool AppController::aiApiKeyConfigured() const
+{
+    return !m_store->meta(QStringLiteral("aiApiKey")).isEmpty();
+}
+
+void AppController::setAiProvider(const QString &apiKey, const QString &baseUrl,
+                                  const QString &model)
+{
+    // 空 API Key 表示“保持已有 Key 不变”；清空需要一个显式操作时再传空白
+    // 之外的值，避免设置页留空误删 Key。
+    if (!apiKey.trimmed().isEmpty())
+        m_store->setMeta(QStringLiteral("aiApiKey"), apiKey.trimmed());
+    m_store->setMeta(QStringLiteral("aiBaseUrl"), baseUrl.trimmed());
+    m_store->setMeta(QStringLiteral("aiModel"), model.trimmed());
+    if (m_assistant) {
+        m_assistant->setProvider(m_store->meta(QStringLiteral("aiApiKey")),
+                                 m_store->meta(QStringLiteral("aiBaseUrl")),
+                                 m_store->meta(QStringLiteral("aiModel")));
+    }
+    emit aiChanged();
 }
 
 void AppController::setAssistantCommand(const QString &command)
