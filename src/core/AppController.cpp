@@ -189,7 +189,7 @@ void AppController::pushStarState(const QString &mailId)
         ImapClient client;
         QString error;
         if (!client.setFlag(account, uid.toInt(), QStringLiteral("\\Flagged"), starred, &error,
-                            validity)) {
+                            validity, folder)) {
             AppLog::line(QStringLiteral("imap"),
                          QStringLiteral("星标状态回写失败（uid %1）：%2").arg(uid).arg(error));
             if (guard && error.contains(QStringLiteral("UIDVALIDITY"))) {
@@ -259,7 +259,8 @@ void AppController::pushReadStates(const QStringList &mailIds)
         for (const Pending &item : pending) {
             ImapClient client;
             QString error;
-            if (!client.markSeen(item.account, item.uid, item.seen, &error, item.validity)) {
+            if (!client.markSeen(item.account, item.uid, item.seen, &error, item.validity,
+                                item.folder)) {
                 AppLog::line(QStringLiteral("imap"),
                              QStringLiteral("已读状态回写失败（uid %1）：%2").arg(item.uid).arg(error));
                 if (guard && error.contains(QStringLiteral("UIDVALIDITY"))) {
@@ -1214,12 +1215,13 @@ void AppController::openAttachment(const QString &mailId, int index)
     showToast(QStringLiteral("正在下载附件 %1…").arg(name), false);
 
     QPointer<AppController> guard(this);
-    QThread *thread = QThread::create([guard, account, uid, name, target, validity, occurrence]() {
+    QThread *thread = QThread::create([guard, account, uid, name, target, validity, occurrence,
+                                        folder]() {
         ImapClient client;
         QByteArray data;
         QString error;
         const bool fetched = client.fetchAttachment(account, uid.toInt(), name, &data, &error,
-                                                    validity, occurrence);
+                                                    validity, occurrence, folder);
         bool saved = false;
         if (fetched) {
             QFile file(target);

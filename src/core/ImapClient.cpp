@@ -377,7 +377,7 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
 
 bool ImapClient::fetchAttachment(const Account &account, int uid, const QString &name,
                                  QByteArray *data, QString *error, int expectedUidValidity,
-                                 int occurrence)
+                                 int occurrence, const QString &folder)
 {
     if (!data)
         return false;
@@ -387,9 +387,10 @@ bool ImapClient::fetchAttachment(const Account &account, int uid, const QString 
         m_socket.close();
         return false;
     }
-    const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
-                                                        : account.imapFolder;
-    if (!selectFolder(folder, error)) {
+    const QString targetFolder = folder.isEmpty()
+        ? (account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder)
+        : folder;
+    if (!selectFolder(targetFolder, error)) {
         logout();
         return false;
     }
@@ -495,9 +496,10 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
 }
 
 bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *error,
-                           int expectedUidValidity)
+                           int expectedUidValidity, const QString &folder)
 {
-    return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error, expectedUidValidity);
+    return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error, expectedUidValidity,
+                   folder);
 }
 
 bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QString *error)
@@ -612,7 +614,7 @@ bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QSt
 }
 
 bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, bool on,
-                         QString *error, int expectedUidValidity)
+                         QString *error, int expectedUidValidity, const QString &folder)
 {
     if (!connectToServer(account, error))
         return false;
@@ -620,9 +622,10 @@ bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, b
         m_socket.close();
         return false;
     }
-    const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
-                                                        : account.imapFolder;
-    if (!selectFolder(folder, error)) {
+    const QString targetFolder = folder.isEmpty()
+        ? (account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder)
+        : folder;
+    if (!selectFolder(targetFolder, error)) {
         logout();
         return false;
     }

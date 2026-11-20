@@ -28,17 +28,18 @@ public:
     // 按需下载单个附件：重新取整封邮件再按文件名抽取（实现简单、兼容性好）。
     bool fetchAttachment(const Account &account, int uid, const QString &name, QByteArray *data,
                          QString *error = nullptr, int expectedUidValidity = 0,
-                         int occurrence = 0);
+                         int occurrence = 0, const QString &folder = {});
     // 把已读状态推回服务器（UID STORE \Seen），失败不影响本地。
     bool markSeen(const Account &account, int uid, bool seen, QString *error = nullptr,
-                  int expectedUidValidity = 0);
+                  int expectedUidValidity = 0, const QString &folder = {});
     // 把已发送邮件追加到服务器 Sent 目录（优先 \Sent 特殊用途，其次常见名字）。
     // 失败只返回错误，不抛出，调用方可以记录日志后继续。
     bool appendToSent(const Account &account, const QByteArray &raw, QString *error = nullptr);
 
     // 修改单个 UID 的某个标志位（\Seen / \Flagged 等），用于把本地状态回写服务器。
     bool setFlag(const Account &account, int uid, const QString &flag, bool on,
-                 QString *error = nullptr, int expectedUidValidity = 0);
+                 QString *error = nullptr, int expectedUidValidity = 0,
+                 const QString &folder = {});
 
 private:
     bool connectToServer(const Account &account, QString *error);
