@@ -2,7 +2,7 @@ import QtQuick
 import QtWebEngine
 
 // HTML 邮件正文的 WebEngine 渲染器：完整 CSS / 表格 / 远程图片。
-// 关闭 JavaScript、使用一次性 profile，并在正文里加安全兜底样式。
+// 使用一次性 profile；邮件脚本已在清洗阶段移除，JS 仅用于测量正文高度。
 Item {
     id: root
 
@@ -51,9 +51,14 @@ Item {
         }
 
         function measure() {
-            runJavaScript("Math.max(document.body ? document.body.scrollHeight : 0, document.documentElement ? document.documentElement.scrollHeight : 0, document.body ? document.body.offsetHeight : 0)", function(result) {
-                const next = Math.ceil(Number(result) || 0) + 2
-                if (next > 80)
+            // 用 body/documentElement 的 rect 而不是 scrollHeight：scrollHeight 在
+            // 某些邮件 CSS（body height:100%）下会跟着 viewport 变大，形成
+            // “测量 → 改高 → 再测量”的无限抖动。
+            runJavaScript("(function(){var b=document.body,d=document.documentElement;" +
+                          "var h=Math.max(b?b.getBoundingClientRect().height:0,d?d.getBoundingClientRect().height:0);" +
+                          "return Math.ceil(h);})()", function(result) {
+                const next = Math.ceil(Number(result) || 0)
+                if (next > 80 && Math.abs(next - root.contentHeight) > 1)
                     root.contentHeight = next
             })
         }
@@ -102,12 +107,8 @@ Item {
         onTriggered: {
             view.measure()
             root.measureTicks += 1
-            if (root.measureTicks >= 6) {
+            if (root.measureTicks >= 6)
                 measureTimer.stop()
-                // 高度测量完成后关闭 JS；邮件脚本已在清洗阶段移除，这里只是
-                // 缩小渲染窗口期的攻击面。
-                view.settings.javascriptEnabled = false
-            }
         }
     }
 
@@ -121,7 +122,7 @@ Item {
 
     function composeDocument(source) {
         const base = "<style>"
-            + "html,body{margin:0;padding:0;background:#fff;}"
+            + "html,body{margin:0;padding:0;background:#fff;height:auto!important;min-height:0!important;}"
             + "body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',sans-serif;"
             + "font-size:20px;line-height:1.5;color:#14181F;overflow-wrap:anywhere;}"
             + "img{max-width:100%;height:auto;}"
@@ -145,7 +146,6 @@ Item {
         }
         contentHeight = 140
         measureTicks = 0
-        view.settings.javascriptEnabled = true
         view.loadHtml(composeDocument(html), "about:blank")
         measureTimer.restart()
     }

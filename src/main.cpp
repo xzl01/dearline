@@ -118,7 +118,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     // 当前分发是 ad-hoc 签名，没有 Developer ID/Team ID，Chromium helper 的
     // macOS sandbox 无法启动（helper 会被系统杀掉）。只能关闭 Chromium sandbox；
-    // 邮件 HTML 已经过清洗、脚本会被移除，仍保持 JS 关闭后的最小攻击面。
+    // 邮件 HTML 已经过清洗，脚本/事件属性会被移除。
     qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1");
     if (qEnvironmentVariable("QT_QPA_PLATFORM") == QStringLiteral("offscreen")) {
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --no-sandbox --disable-dev-shm-usage");

@@ -283,6 +283,6 @@ QT_PREFIX=/path/to/Qt/6.12.0/macos scripts/package-macos.sh
 - 待办到期提醒目前是应用内 Toast；应用关闭时不会触发系统通知。
 - 附件可添加、移除并随信保存元数据；已有本地文件可打开，但没有拖放、预览与图片压缩。
 - Linux 内核邮件列表：已支持纯文本 inline 发送、Cc、回复列表（`Reply-To`/`List-Post`）、正文选中复制/等宽不折行、收信数量可调+加载更早邮件、Sent 目录追加、账户域名 Message-ID、列表邮件英文引用模板；仍缺 IDLE 实时推送、列表过滤规则/归档，剩余计划见 [docs/lkml.md](docs/lkml.md)。
-- 有 Qt WebEngine 时 HTML 正文按 Chromium 完整渲染（CSS/class/表格/远程图片），没有时退回 Qt 富文本子集；布局型 `role="presentation"` 表格和多层签名卡片只在回退路径拍平以避免压成竖排。远程图片默认加载（会加载跟踪像素）；脚本、事件属性、`@import` 会清洗，页面脚本只在高度测量窗口内开启 JS，随后关闭。
+- 有 Qt WebEngine 时 HTML 正文按 Chromium 完整渲染（CSS/class/表格/远程图片），没有时退回 Qt 富文本子集；布局型 `role="presentation"` 表格和多层签名卡片只在回退路径拍平以避免压成竖排。远程图片默认加载（会加载跟踪像素）；脚本、事件属性、`@import` 会在入库前清洗，页面无邮件脚本，WebEngine 的 JS 仅用于测量正文高度。
 - 签名为全局单份；过滤规则、地址簿、打印、系统级通知尚未实现（见 [docs/kmail-gap.md](docs/kmail-gap.md)）。
 - Agent 活动日志在应用会话内保存（撤销栈同样），重启后清空。

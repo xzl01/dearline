@@ -116,7 +116,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
-- HTML 正文优先用 Qt WebEngine（Chromium）渲染，完整支持邮件 CSS/class/表格/远程图片/链接；构建时没有同版本 WebEngine 模块则退回 Qt 富文本。远程图片默认加载（会加载跟踪像素）；脚本、事件属性、CSS `@import` 会清洗，页面脚本只在自动高度测量窗口内临时开启 JS，测量完即关闭。ad-hoc 分发的 Chromium helper 无法启用 macOS sandbox，因此 WebEngine 以 `QTWEBENGINE_DISABLE_SANDBOX=1` 运行（这是无 Developer ID 签名下的限制，内容仍经过清洗）。
+- HTML 正文优先用 Qt WebEngine（Chromium）渲染，完整支持邮件 CSS/class/表格/远程图片/链接；构建时没有同版本 WebEngine 模块则退回 Qt 富文本。远程图片默认加载（会加载跟踪像素）；脚本、事件属性、CSS `@import` 会在入库前清洗；页面没有邮件脚本，WebEngine 的 JS 仅用于测量正文高度。ad-hoc 分发的 Chromium helper 无法启用 macOS sandbox，因此 WebEngine 以 `QTWEBENGINE_DISABLE_SANDBOX=1` 运行（这是无 Developer ID 签名下的限制，内容仍经过清洗）。
 - HTML 发送由纯文本生成简单 HTML（段落、换行、自动链接），不是富文本编辑器。
 - 只支持手动配置的 IMAP/SMTP；Outlook/Microsoft 365 的 OAuth 登录不在范围内。
 - Linux kernel 列表：已支持 inline 纯文本、Cc、回复列表、正文复制/等宽不折行、收信数量可调/加载更早邮件、Sent 目录追加、账户域名 Message-ID、英文引用模板；仍缺 IDLE 实时推送、列表过滤规则/归档，见 [docs/lkml.md](lkml.md)。
