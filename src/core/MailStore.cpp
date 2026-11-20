@@ -178,6 +178,24 @@ bool MailStore::open(const QString &dataDir, QString *error)
     loadAccounts();
     loadSettings();
     loadAll();
+    loadSmtpAccepted();
+    // 上次 SMTP 已接收但状态没落盘的邮件：启动时补记为 sent，避免重复投递。
+    {
+        QSet<QString> stillPending;
+        for (const QString &id : std::as_const(m_smtpAccepted)) {
+            Mail *m = findMail(id);
+            if (!m)
+                continue;
+            if (m->smtpStatus != QStringLiteral("sent")) {
+                m->smtpStatus = QStringLiteral("sent");
+                m->smtpError.clear();
+                if (!saveMail(*m))
+                    stillPending.insert(id);
+            }
+        }
+        m_smtpAccepted = stillPending;
+        persistSmtpAccepted();
+    }
     if (m_demoSeed) {
         if (m_accounts.isEmpty()) {
             Account demo;
@@ -912,12 +930,61 @@ bool MailStore::accountUsesSmtp(const QString &accountId) const
         && !a.value(QStringLiteral("username")).toString().trimmed().isEmpty();
 }
 
+void MailStore::loadSmtpAccepted()
+{
+    m_smtpAccepted.clear();
+    QFile file(m_dataDir + QStringLiteral("/smtp-accepted.log"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;
+    while (!file.atEnd()) {
+        const QString id = QString::fromUtf8(file.readLine()).trimmed();
+        if (!id.isEmpty())
+            m_smtpAccepted.insert(id);
+    }
+}
+
+void MailStore::persistSmtpAccepted()
+{
+    const QString path = m_dataDir + QStringLiteral("/smtp-accepted.log");
+    if (m_smtpAccepted.isEmpty()) {
+        QFile::remove(path);
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+        return;
+    for (const QString &id : std::as_const(m_smtpAccepted))
+        file.write(id.toUtf8() + "\n");
+    file.close();
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+void MailStore::rememberSmtpAccepted(const QString &mailId)
+{
+    if (mailId.isEmpty() || m_smtpAccepted.contains(mailId))
+        return;
+    m_smtpAccepted.insert(mailId);
+    persistSmtpAccepted();
+    qWarning().noquote() << "SMTP 已接收但状态写盘失败，已记录兜底标记:" << mailId;
+}
+
+void MailStore::forgetSmtpAccepted(const QString &mailId)
+{
+    if (m_smtpAccepted.remove(mailId))
+        persistSmtpAccepted();
+}
+
 QVariantList MailStore::pendingOutbox() const
 {
     QVariantList out;
     for (const Mail &m : m_mails) {
-        if (m.smtpStatus == QStringLiteral("pending"))
-            out << mail(m.id);
+        // 只发真正的“已发送”文件夹里的 pending：撤销发送后恢复的草稿即使
+        // 带着旧状态也不能再投递。
+        if (m.smtpStatus != QStringLiteral("pending") || m.folder != QStringLiteral("sent"))
+            continue;
+        if (m_smtpAccepted.contains(m.id))
+            continue; // SMTP 已接收，只是本地状态没落盘
+        out << mail(m.id);
     }
     return out;
 }
@@ -939,7 +1006,13 @@ bool MailStore::setSmtpResult(const QString &id, const QString &status, const QS
         return false;
     m->smtpStatus = status;
     m->smtpError = error;
-    saveMail(*m);
+    const bool saved = saveMail(*m);
+    if (status == QStringLiteral("sent")) {
+        if (saved)
+            forgetSmtpAccepted(id);
+        else
+            rememberSmtpAccepted(id); // 服务器已接收，绝不能重启后再发一次
+    }
     emit mailUpdated(id);
     rebuild();
     notifyCounts();
@@ -951,7 +1024,7 @@ bool MailStore::setSmtpResult(const QString &id, const QString &status, const QS
         recordActivity(QStringLiteral("smtp"), QStringLiteral("smtp_failed"),
                        QStringLiteral("SMTP 发送失败「%1」：%2").arg(m->subject, error), false);
     }
-    return true;
+    return saved;
 }
 
 QVariantList MailStore::failedOutbox() const
@@ -1106,9 +1179,18 @@ bool MailStore::markTaskSyncedIfVersion(const QString &id, qint64 expectedUpdate
     if (!t)
         return false;
     // 用毫秒时间戳比较：ISO 字符串只到秒，同一秒内的新编辑会漏判。
-    if (expectedUpdatedMs > 0 && t->updated.toMSecsSinceEpoch() != expectedUpdatedMs)
-        return false; // 上传期间又被编辑过：保留 dirty，下一轮再传新版本
-    return markTaskSynced(id, etag, href);
+    const bool sameVersion =
+        expectedUpdatedMs <= 0 || t->updated.toMSecsSinceEpoch() == expectedUpdatedMs;
+    // 即使版本已变，服务器也刚创建/更新了资源：必须记录新 href/ETag，
+    // 否则下一轮带 If-None-Match:* 再创建，服务器会返回 412。
+    t->etag = etag;
+    t->href = href;
+    if (sameVersion)
+        t->dirty = false;
+    if (!saveTask(*t))
+        return false;
+    emit tasksChanged();
+    return sameVersion;
 }
 
 void MailStore::checkReminders(const QDateTime &now)
@@ -1131,20 +1213,36 @@ bool MailStore::saveMail(const Mail &mail)
         qWarning() << "保存邮件失败：数据库未打开" << mail.id;
         return false;
     }
+    // 元数据与原始 MIME 必须原子写入：原文写失败时不能留下“UID 已登记、
+    // 原文为空”的记录，否则后续增量同步会跳过它。
+    const bool useSavepoint = !mail.rawMime.isEmpty();
+    QSqlQuery savepoint(m_db);
+    if (useSavepoint)
+        savepoint.exec(QStringLiteral("SAVEPOINT dearline_save_mail"));
     QSqlQuery query(m_db);
     query.prepare(QStringLiteral("INSERT OR REPLACE INTO mails (id, data) VALUES (?, ?)"));
     query.addBindValue(mail.id);
     query.addBindValue(QString::fromUtf8(QJsonDocument(mail.toJson()).toJson(QJsonDocument::Compact)));
     if (!query.exec()) {
         qWarning().noquote() << "保存邮件失败:" << mail.id << query.lastError().text();
+        if (useSavepoint) {
+            savepoint.exec(QStringLiteral("ROLLBACK TO dearline_save_mail"));
+            savepoint.exec(QStringLiteral("RELEASE dearline_save_mail"));
+        }
         return false;
     }
-    if (!mail.rawMime.isEmpty()) {
+    if (useSavepoint) {
         QSqlQuery raw(m_db);
         raw.prepare(QStringLiteral("INSERT OR REPLACE INTO raw_mime (mail_id, data) VALUES (?, ?)"));
         raw.addBindValue(mail.id);
         raw.addBindValue(mail.rawMime);
-        raw.exec();
+        if (!raw.exec()) {
+            qWarning().noquote() << "保存原始 MIME 失败:" << mail.id << raw.lastError().text();
+            savepoint.exec(QStringLiteral("ROLLBACK TO dearline_save_mail"));
+            savepoint.exec(QStringLiteral("RELEASE dearline_save_mail"));
+            return false;
+        }
+        savepoint.exec(QStringLiteral("RELEASE dearline_save_mail"));
     }
     return true;
 }
@@ -1854,21 +1952,31 @@ int MailStore::upsertRemoteMails(const QList<Mail> &mails, QString *error)
     if (!changed)
         return 0;
 
+    // 同一批里可能有重复 Message-ID：后一条会合并进前一条的内存记录。
+    // 必须按“本地 ID 的最终状态”落库，否则用首次插入时的旧副本会覆盖新内容。
+    QSet<QString> persistIds;
+    for (const int index : touched)
+        persistIds.insert(m_mails.at(index).id);
+    for (const Mail &mail : inserted)
+        persistIds.insert(mail.id);
+    auto persistFinal = [this, &persistIds]() {
+        bool ok = true;
+        for (const QString &id : std::as_const(persistIds)) {
+            const Mail *current = findMail(id);
+            if (current)
+                ok = saveMail(*current) && ok;
+        }
+        return ok;
+    };
     bool saveOk = true;
-    if (touched.size() + inserted.size() > 1 && m_db.isOpen() && m_db.transaction()) {
-        for (const int index : touched)
-            saveOk = saveMail(m_mails.at(index)) && saveOk;
-        for (const Mail &mail : inserted)
-            saveOk = saveMail(mail) && saveOk;
+    if (persistIds.size() > 1 && m_db.isOpen() && m_db.transaction()) {
+        saveOk = persistFinal();
         if (saveOk)
             saveOk = m_db.commit();
         else
             m_db.rollback();
     } else {
-        for (const int index : touched)
-            saveOk = saveMail(m_mails.at(index)) && saveOk;
-        for (const Mail &mail : inserted)
-            saveOk = saveMail(mail) && saveOk;
+        saveOk = persistFinal();
     }
     if (!saveOk) {
         // 恢复内存里的旧状态，并把返回错误交给调用方（MailSyncService 会显示失败）。
@@ -1971,6 +2079,15 @@ bool MailStore::undoLast(const QString &actor, QString *summary)
             } else if (action == QStringLiteral("reply")) {
                 restored = *current;
                 restored.unread = m.unread;
+            } else if (action == QStringLiteral("send")) {
+                // 撤销 sendDraft：恢复发送前的草稿内容，但绝不能保留 pending，
+                // 否则发件箱会把旧收件人/旧正文再投递一次。
+                restored = m;
+                restored.messageId = current->messageId;
+                restored.remoteUid.clear();
+                restored.remoteFolder.clear();
+                restored.smtpStatus.clear();
+                restored.smtpError.clear();
             } else {
                 // draft 等整封编辑操作：正文恢复旧值，但投递/远端身份字段保留当前值。
                 restored.smtpStatus = current->smtpStatus;
@@ -1983,6 +2100,13 @@ bool MailStore::undoLast(const QString &actor, QString *summary)
         }
         if (record.action == QStringLiteral("delete") && !restored.remoteUid.isEmpty())
             removeDeletedRemoteUid(restored.accountId, restored.remoteFolder, restored.remoteUid);
+        if (restored.folder != QStringLiteral("sent")
+            && restored.smtpStatus == QStringLiteral("pending")) {
+            restored.smtpStatus.clear();
+            restored.smtpError.clear();
+        }
+        if (restored.rawMime.isEmpty() && record.rawBefore.contains(restored.id))
+            restored.rawMime = record.rawBefore.value(restored.id);
         upsertInMemory(restored);
         saveMail(restored);
         emit mailUpdated(restored.id);
@@ -2297,7 +2421,11 @@ bool MailStore::deleteForever(const QStringList &ids, const QString &actor)
     }
     if (before.isEmpty())
         return false;
+    QHash<QString, QByteArray> rawBefore;
     for (const Mail &m : before) {
+        const QByteArray raw = rawMime(m.id);
+        if (!raw.isEmpty())
+            rawBefore.insert(m.id, raw);
         // 服务器副本未删除时，记住 UID，避免下一次同步又把它下载回来。
         if (!m.remoteUid.isEmpty())
             addDeletedRemoteUid(m.accountId, m.remoteFolder, m.remoteUid);
@@ -2314,6 +2442,7 @@ bool MailStore::deleteForever(const QStringList &ids, const QString &actor)
     rec.actor = actor;
     rec.action = QStringLiteral("delete");
     rec.before = before;
+    rec.rawBefore = rawBefore;
     pushUndo(rec);
     rebuild();
     notifyCounts();
@@ -2350,7 +2479,14 @@ QString MailStore::buildSource(const Mail &m) const
 QString MailStore::source(const QString &id) const
 {
     const Mail *m = findMail(id);
-    return m ? buildSource(*m) : QString();
+    if (!m)
+        return {};
+    // 查看原文：优先返回收取时保存的完整 MIME（保留真实邮件头），
+    // 只有历史邮件没有原文时才退回本地重建。
+    const QByteArray raw = rawMime(id);
+    if (!raw.isEmpty())
+        return QString::fromUtf8(raw);
+    return buildSource(*m);
 }
 
 QList<Attachment> MailStore::materializeAttachments(const QString &mailId) const
@@ -2365,16 +2501,22 @@ QList<Attachment> MailStore::materializeAttachments(const QString &mailId) const
     const QString baseDir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
                                 .filePath(QStringLiteral("dearline-attachments/%1")
                                               .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
-    for (Attachment &attachment : out) {
+    QHash<QString, int> occurrences;
+    for (int index = 0; index < out.size(); ++index) {
+        Attachment &attachment = out[index];
+        const int occurrence = occurrences.value(attachment.name, 0);
+        occurrences.insert(attachment.name, occurrence + 1);
         QByteArray data;
-        if (!MimeParser::extractAttachment(raw, attachment.name, &data))
+        if (!MimeParser::extractAttachment(raw, attachment.name, &data, nullptr, occurrence))
             continue;
         if (!QDir().mkpath(baseDir))
             continue;
         QString safeName = attachment.name;
         safeName.replace(QLatin1Char('/'), QLatin1Char('_'));
         safeName.replace(QLatin1Char('\\'), QLatin1Char('_'));
-        const QString target = QDir(baseDir).filePath(safeName);
+        // 同名附件必须落到不同路径，否则第二份会覆盖第一份。
+        const QString target = QDir(baseDir).filePath(QStringLiteral("%1_%2")
+                                                          .arg(index).arg(safeName));
         QFile file(target);
         if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             file.write(data);
@@ -2408,8 +2550,13 @@ bool MailStore::exportEml(const QString &id, const QString &path, QString *error
     QByteArray payload = rawMime(id);
     if (payload.isEmpty()) {
         const QVariantMap sender = account(m->accountId);
-        payload = MimeParser::build(*m, sender.value(QStringLiteral("name")).toString(),
-                                    sender.value(QStringLiteral("email")).toString());
+        // 历史收件没有 raw_mime 时，From 必须用邮件自身保存的发件人，
+        // 不能拿本地账户身份重建。
+        const QString fromName = m->fromName.isEmpty()
+            ? sender.value(QStringLiteral("name")).toString() : m->fromName;
+        const QString fromEmail = m->fromEmail.isEmpty()
+            ? sender.value(QStringLiteral("email")).toString() : m->fromEmail;
+        payload = MimeParser::build(*m, fromName, fromEmail);
     }
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -2425,15 +2572,18 @@ bool MailStore::exportEml(const QString &id, const QString &path, QString *error
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
                         const QString &actor, QString *error, const QString &htmlBody,
                         const QStringList &cc, const QString &inReplyTo,
-                        const QStringList &references, const QString &threadId)
+                        const QStringList &references, const QString &threadId,
+                        const QString &accountId)
 {
-    return send(to, subject, body, {}, actor, error, htmlBody, cc, inReplyTo, references, threadId);
+    return send(to, subject, body, {}, actor, error, htmlBody, cc, inReplyTo, references, threadId,
+                accountId);
 }
 
 QString MailStore::send(const QStringList &to, const QString &subject, const QString &body,
                         const QList<Attachment> &attachments, const QString &actor, QString *error,
                         const QString &htmlBody, const QStringList &cc, const QString &inReplyTo,
-                        const QStringList &references, const QString &threadId)
+                        const QStringList &references, const QString &threadId,
+                        const QString &accountId)
 {
     QStringList recipients;
     for (const QString &r : to) {
@@ -2446,9 +2596,16 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
             *error = QStringLiteral("收件人不能为空");
         return {};
     }
-    if (m_currentAccountId.isEmpty()) {
+    const QString targetAccount =
+        accountId.isEmpty() ? m_currentAccountId : accountId;
+    if (targetAccount.isEmpty()) {
         if (error)
             *error = QStringLiteral("请先添加邮箱账户");
+        return {};
+    }
+    if (account(targetAccount).isEmpty()) {
+        if (error)
+            *error = QStringLiteral("找不到发信账户");
         return {};
     }
     for (const Attachment &attachment : cleanAttachments(attachments)) {
@@ -2464,12 +2621,12 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
 
     Mail m;
     m.id = newId(QStringLiteral("m"));
-    m.accountId = m_currentAccountId;
+    m.accountId = targetAccount;
     m.threadId = threadId.isEmpty() ? m.id : threadId;
     m.inReplyTo = inReplyTo;
     m.references = references;
     m.fromName = QStringLiteral("我");
-    const QVariantMap senderAccount = account(m_currentAccountId);
+    const QVariantMap senderAccount = account(targetAccount);
     m.fromEmail = senderAccount.value(QStringLiteral("email")).toString();
     if (m.fromEmail.isEmpty())
         m.fromEmail = QStringLiteral("me@dearline.app");
@@ -2485,7 +2642,8 @@ QString MailStore::send(const QStringList &to, const QString &subject, const QSt
         if (!r.trimmed().isEmpty() && !m.cc.contains(r.trimmed()))
             m.cc << r.trimmed();
     }
-    m.smtpStatus = accountUsesSmtp(m.accountId) ? QStringLiteral("pending") : QStringLiteral("local");
+    m.smtpStatus = accountUsesSmtp(targetAccount) ? QStringLiteral("pending")
+                                                    : QStringLiteral("local");
 
     // 先落库，失败就不要把“已发送”留在内存里误导界面。
     if (!saveMail(m)) {
@@ -2519,6 +2677,11 @@ QString MailStore::sendDraft(const QString &draftId, const QStringList &to, cons
     if (!draft) {
         if (error)
             *error = QStringLiteral("找不到草稿: %1").arg(draftId);
+        return {};
+    }
+    if (draft->folder != QStringLiteral("drafts")) {
+        if (error)
+            *error = QStringLiteral("只能发送草稿箱里的邮件");
         return {};
     }
     QStringList recipients;
@@ -2755,17 +2918,18 @@ QString MailStore::forward(const QString &id, const QStringList &to, const QStri
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QString &actor, const QString &htmlBody,
                              const QStringList &cc, const QString &inReplyTo,
-                             const QStringList &references, const QString &threadId)
+                             const QStringList &references, const QString &threadId,
+                             const QString &accountId)
 {
     return saveDraft(draftId, to, subject, body, {}, actor, htmlBody, cc, inReplyTo, references,
-                     threadId);
+                     threadId, accountId);
 }
 
 QString MailStore::saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                              const QString &body, const QList<Attachment> &attachments,
                              const QString &actor, const QString &htmlBody, const QStringList &cc,
                              const QString &inReplyTo, const QStringList &references,
-                             const QString &threadId)
+                             const QString &threadId, const QString &accountId)
 {
     Mail *existing = draftId.isEmpty() ? nullptr : findMail(draftId);
     if (existing && existing->folder == QStringLiteral("drafts")) {
@@ -2804,14 +2968,17 @@ QString MailStore::saveDraft(const QString &draftId, const QStringList &to, cons
         return existing->id;
     }
 
+    const QString targetAccount = accountId.isEmpty() ? m_currentAccountId : accountId;
+    if (targetAccount.isEmpty() || account(targetAccount).isEmpty())
+        return {};
     Mail m;
     m.id = newId(QStringLiteral("m"));
-    m.accountId = m_currentAccountId;
+    m.accountId = targetAccount;
     m.threadId = threadId.isEmpty() ? m.id : threadId;
     m.inReplyTo = inReplyTo;
     m.references = references;
     m.fromName = QStringLiteral("我");
-    m.fromEmail = account(m_currentAccountId).value(QStringLiteral("email")).toString();
+    m.fromEmail = account(targetAccount).value(QStringLiteral("email")).toString();
     if (m.fromEmail.isEmpty())
         m.fromEmail = QStringLiteral("me@dearline.app");
     m.to = to;

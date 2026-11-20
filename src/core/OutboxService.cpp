@@ -113,6 +113,20 @@ void OutboxService::sendPending()
                 break;
             Result result;
             result.id = job.mail.id;
+            // 发送前复核：用户在“加入发件箱”之后撤销/改回草稿时，不能
+            // 让已经排进本批次的旧内容继续投递。
+            if (guard) {
+                bool allowed = false;
+                QMetaObject::invokeMethod(guard, [guard, id = job.mail.id, &allowed]() {
+                    if (guard)
+                        allowed = guard->isJobSendable(id);
+                }, Qt::BlockingQueuedConnection);
+                if (!allowed) {
+                    result.skipped = true;
+                    results << result;
+                    continue;
+                }
+            }
             SmtpClient client;
             QString error;
             result.ok = client.send(job.account, job.mail, job.mime, &error);
@@ -157,6 +171,8 @@ void OutboxService::applyResults(const QVector<Result> &results)
     QString lastError;
     for (const Result &result : results) {
         // 结果已在每封发送成功后立即写库，这里只统计以更新界面。
+        if (result.skipped)
+            continue;
         if (result.ok)
             ++sent;
         else {
@@ -171,6 +187,15 @@ void OutboxService::applyResults(const QVector<Result> &results)
     emit finished(sent, failed, lastError);
     if (!m_store->pendingOutbox().isEmpty())
         QTimer::singleShot(0, this, &OutboxService::sendPending);
+}
+
+bool OutboxService::isJobSendable(const QString &id) const
+{
+    if (!m_store)
+        return false;
+    const QVariantMap mail = m_store->mail(id);
+    return mail.value(QStringLiteral("folder")).toString() == QStringLiteral("sent")
+        && mail.value(QStringLiteral("smtpStatus")).toString() == QStringLiteral("pending");
 }
 
 void OutboxService::recordMailResult(const QString &id, bool ok, const QString &error)

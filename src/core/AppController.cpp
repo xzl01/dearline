@@ -174,21 +174,41 @@ void AppController::pushStarState(const QString &mailId)
     const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
     if (uid.isEmpty())
         return; // 本地邮件，没有远端状态可同步
-    const Account account = Account::fromJson(QJsonObject::fromVariantMap(
-        m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+    const QString accountId = mail.value(QStringLiteral("accountId")).toString();
+    const Account account = Account::fromJson(
+        QJsonObject::fromVariantMap(m_store->accountConfig(accountId)));
     if (account.imapHost.isEmpty())
         return;
+    QString folder = mail.value(QStringLiteral("remoteFolder")).toString();
+    if (folder.isEmpty())
+        folder = QStringLiteral("INBOX");
+    const int validity = m_store->remoteUidValidity(accountId, folder);
     const bool starred = mail.value(QStringLiteral("starred")).toBool();
-    QThread *thread = QThread::create([account, uid, starred]() {
+    QPointer<AppController> guard(this);
+    QThread *thread = QThread::create([guard, account, accountId, folder, uid, starred, validity]() {
         ImapClient client;
         QString error;
-        if (!client.setFlag(account, uid.toInt(), QStringLiteral("\\Flagged"), starred, &error)) {
+        if (!client.setFlag(account, uid.toInt(), QStringLiteral("\\Flagged"), starred, &error,
+                            validity)) {
             AppLog::line(QStringLiteral("imap"),
                          QStringLiteral("星标状态回写失败（uid %1）：%2").arg(uid).arg(error));
+            if (guard && error.contains(QStringLiteral("UIDVALIDITY"))) {
+                QMetaObject::invokeMethod(guard, [guard, accountId, folder]() {
+                    if (guard)
+                        guard->resyncAfterUidValidity(accountId, folder);
+                }, Qt::QueuedConnection);
+            }
         }
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->start();
+}
+
+void AppController::resyncAfterUidValidity(const QString &accountId, const QString &folder)
+{
+    const int invalidated = m_store->invalidateRemoteMappings(accountId, folder);
+    showToast(QStringLiteral("服务器邮箱已重建（%1 封映射失效），正在重新收信").arg(invalidated), false);
+    syncMailAccount(accountId);
 }
 
 void AppController::pushReadState(const QString &mailId)
@@ -200,7 +220,10 @@ void AppController::pushReadStates(const QStringList &mailIds)
 {
     struct Pending {
         Account account;
+        QString accountId;
+        QString folder;
         int uid = 0;
+        int validity = 0;
         bool seen = false;
     };
     QList<Pending> pending;
@@ -209,11 +232,17 @@ void AppController::pushReadStates(const QStringList &mailIds)
         const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
         if (uid.isEmpty())
             continue; // 本地邮件，没有远端状态可同步
-        const Account account = Account::fromJson(QJsonObject::fromVariantMap(
-            m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+        const QString accountId = mail.value(QStringLiteral("accountId")).toString();
+        const Account account = Account::fromJson(
+            QJsonObject::fromVariantMap(m_store->accountConfig(accountId)));
         if (account.imapHost.isEmpty())
             continue;
-        pending.append({account, uid.toInt(), !mail.value(QStringLiteral("unread")).toBool()});
+        QString folder = mail.value(QStringLiteral("remoteFolder")).toString();
+        if (folder.isEmpty())
+            folder = QStringLiteral("INBOX");
+        pending.append({account, accountId, folder, uid.toInt(),
+                        m_store->remoteUidValidity(accountId, folder),
+                        !mail.value(QStringLiteral("unread")).toBool()});
     }
     // 一次标记太多封时跳过回写：逐封要各开一条 IMAP 连接，容易把服务器打满。
     constexpr int kBatchLimit = 20;
@@ -225,13 +254,22 @@ void AppController::pushReadStates(const QStringList &mailIds)
     }
     if (pending.isEmpty())
         return;
-    QThread *thread = QThread::create([pending]() {
+    QPointer<AppController> guard(this);
+    QThread *thread = QThread::create([guard, pending]() {
         for (const Pending &item : pending) {
             ImapClient client;
             QString error;
-            if (!client.markSeen(item.account, item.uid, item.seen, &error)) {
+            if (!client.markSeen(item.account, item.uid, item.seen, &error, item.validity)) {
                 AppLog::line(QStringLiteral("imap"),
                              QStringLiteral("已读状态回写失败（uid %1）：%2").arg(item.uid).arg(error));
+                if (guard && error.contains(QStringLiteral("UIDVALIDITY"))) {
+                    QMetaObject::invokeMethod(guard, [guard, accountId = item.accountId,
+                                                      folder = item.folder]() {
+                        if (guard)
+                            guard->resyncAfterUidValidity(accountId, folder);
+                    }, Qt::QueuedConnection);
+                }
+                continue;
             }
         }
     });
@@ -688,6 +726,7 @@ void AppController::openCompose(const QString &mode, const QString &id)
     data.insert(QStringLiteral("attachments"), QVariantList());
     data.insert(QStringLiteral("draftId"), QString());
     data.insert(QStringLiteral("format"), QStringLiteral("text"));
+    applyComposeAccount(&data, m_store->currentAccountId());
 
     const QString signature = m_store->signature();
     if (!signature.trimmed().isEmpty())
@@ -753,6 +792,7 @@ void AppController::openCompose(const QString &mode, const QString &id)
                         original.value(QStringLiteral("messageId")).toString());
             data.insert(QStringLiteral("references"),
                         original.value(QStringLiteral("references")).toList());
+            applyComposeAccount(&data, original.value(QStringLiteral("accountId")).toString());
             QString quoted;
             const QStringList lines = original.value(QStringLiteral("body")).toString().split(QLatin1Char('\n'));
             for (const QString &line : lines)
@@ -779,6 +819,7 @@ void AppController::openCompose(const QString &mode, const QString &id)
                 subject = QStringLiteral("Fwd: ") + subject;
             data.insert(QStringLiteral("subject"), subject);
             data.insert(QStringLiteral("forwarded"), original);
+            applyComposeAccount(&data, original.value(QStringLiteral("accountId")).toString());
             QVariantList forwardedAttachments;
             for (const Attachment &attachment : m_store->materializeAttachments(id))
                 forwardedAttachments << attachment.toJson().toVariantMap();
@@ -797,6 +838,11 @@ void AppController::openDraft(const QString &id)
     if (!m_store->contains(id))
         return;
     const QVariantMap draft = m_store->mail(id);
+    // 只允许打开草稿箱里的邮件，避免 Agent 把收件箱原件当草稿发送。
+    if (draft.value(QStringLiteral("folder")).toString() != QStringLiteral("drafts")) {
+        showToast(QStringLiteral("只能编辑草稿箱里的邮件"), false);
+        return;
+    }
     QVariantMap data;
     data.insert(QStringLiteral("mode"), QStringLiteral("draft"));
     data.insert(QStringLiteral("mailId"), id);
@@ -813,6 +859,7 @@ void AppController::openDraft(const QString &id)
     data.insert(QStringLiteral("threadId"), draft.value(QStringLiteral("threadId")));
     data.insert(QStringLiteral("inReplyTo"), draft.value(QStringLiteral("inReplyTo")));
     data.insert(QStringLiteral("references"), draft.value(QStringLiteral("references")));
+    applyComposeAccount(&data, draft.value(QStringLiteral("accountId")).toString());
     m_composeData = data;
     m_composeVisible = true;
     ++m_composeRevision;
@@ -831,6 +878,7 @@ void AppController::openComposeWith(const QString &to, const QString &subject, c
     data.insert(QStringLiteral("attachments"), QVariantList());
     data.insert(QStringLiteral("draftId"), QString());
     data.insert(QStringLiteral("format"), QStringLiteral("text"));
+    applyComposeAccount(&data, m_store->currentAccountId());
     m_composeData = data;
     m_composeVisible = true;
     ++m_composeRevision;
@@ -863,7 +911,7 @@ void AppController::closeComposeInternal(bool keepDraft)
                 m_store->saveDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
                                    QStringLiteral("ui"), htmlBody,
                                    splitRecipients(m_composeData.value(QStringLiteral("cc")).toString()),
-                                   inReplyTo, references, threadId);
+                                   inReplyTo, references, threadId, composeAccountId());
             if (savedId.isEmpty()) {
                 // 保存失败时不能把窗口关掉，否则用户输入直接丢失。
                 showToast(QStringLiteral("草稿保存失败，请检查磁盘或数据库权限"), false);
@@ -928,6 +976,24 @@ void AppController::updateComposeField(const QString &field, const QString &valu
     m_composeData.insert(field, value);
 }
 
+QString AppController::composeAccountId() const
+{
+    const QString id = m_composeData.value(QStringLiteral("accountId")).toString();
+    return id.isEmpty() ? m_store->currentAccountId() : id;
+}
+
+void AppController::applyComposeAccount(QVariantMap *data, const QString &accountId) const
+{
+    const QString target = accountId.isEmpty() ? m_store->currentAccountId() : accountId;
+    const QVariantMap account = m_store->account(target);
+    data->insert(QStringLiteral("accountId"), target);
+    data->insert(QStringLiteral("accountName"), account.value(QStringLiteral("name")).toString());
+    QString email = account.value(QStringLiteral("email")).toString();
+    if (email.isEmpty())
+        email = QStringLiteral("me@dearline.app");
+    data->insert(QStringLiteral("fromEmail"), email);
+}
+
 void AppController::composeThreadingContext(QString *threadId, QString *inReplyTo,
                                             QStringList *references) const
 {
@@ -985,7 +1051,7 @@ bool AppController::sendCompose(const QString &to, const QString &cc, const QStr
     const QString id = draftId.isEmpty()
         ? m_store->send(splitRecipients(to), subject, body, composeAttachments(),
                         QStringLiteral("ui"), &error, htmlBody, ccList, inReplyTo, references,
-                        threadId)
+                        threadId, composeAccountId())
         : m_store->sendDraft(draftId, splitRecipients(to), subject, body, composeAttachments(),
                              QStringLiteral("ui"), &error, htmlBody, ccList, inReplyTo, references,
                              threadId);
@@ -1022,7 +1088,7 @@ bool AppController::sendOpenCompose(const QString &actor)
         ? m_store->send(splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                         m_composeData.value(QStringLiteral("subject")).toString(),
                         body, composeAttachments(), actor, &error, htmlBody, ccList, inReplyTo,
-                        references, threadId)
+                        references, threadId, composeAccountId())
         : m_store->sendDraft(draftId,
                              splitRecipients(m_composeData.value(QStringLiteral("to")).toString()),
                              m_composeData.value(QStringLiteral("subject")).toString(),
@@ -1058,7 +1124,8 @@ QString AppController::saveDraftCompose(const QString &to, const QString &cc,
     composeThreadingContext(&threadId, &inReplyTo, &references);
     const QString id = m_store->saveDraft(draftId, splitRecipients(to), subject, body,
                                           composeAttachments(), QStringLiteral("ui"), htmlBody,
-                                          splitRecipients(cc), inReplyTo, references, threadId);
+                                          splitRecipients(cc), inReplyTo, references, threadId,
+                                          composeAccountId());
     if (id.isEmpty()) {
         showToast(QStringLiteral("草稿保存失败：数据库写入失败，内容仍保留在编辑器"), false);
         return {};
@@ -1122,25 +1189,37 @@ void AppController::openAttachment(const QString &mailId, int index)
         showToast(QStringLiteral("这个附件没有可下载的内容"), false);
         return;
     }
-    const Account account = Account::fromJson(QJsonObject::fromVariantMap(
-        m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+    const QString accountId = mail.value(QStringLiteral("accountId")).toString();
+    const Account account = Account::fromJson(
+        QJsonObject::fromVariantMap(m_store->accountConfig(accountId)));
     if (account.imapHost.isEmpty()) {
         showToast(QStringLiteral("该账户没有配置 IMAP，无法下载附件"), false);
         return;
+    }
+    QString folder = mail.value(QStringLiteral("remoteFolder")).toString();
+    if (folder.isEmpty())
+        folder = QStringLiteral("INBOX");
+    const int validity = m_store->remoteUidValidity(accountId, folder);
+    int occurrence = 0;
+    for (int i = 0; i < index; ++i) {
+        if (attachments.at(i).toMap().value(QStringLiteral("name")).toString() == name)
+            ++occurrence;
     }
 
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
         + QStringLiteral("/dearline-attachments");
     QDir().mkpath(dir);
-    const QString target = dir + QLatin1Char('/') + QFileInfo(name).fileName();
+    const QString target = dir + QLatin1Char('/')
+        + QStringLiteral("%1_").arg(index) + QFileInfo(name).fileName();
     showToast(QStringLiteral("正在下载附件 %1…").arg(name), false);
 
     QPointer<AppController> guard(this);
-    QThread *thread = QThread::create([guard, account, uid, name, target]() {
+    QThread *thread = QThread::create([guard, account, uid, name, target, validity, occurrence]() {
         ImapClient client;
         QByteArray data;
         QString error;
-        const bool fetched = client.fetchAttachment(account, uid.toInt(), name, &data, &error);
+        const bool fetched = client.fetchAttachment(account, uid.toInt(), name, &data, &error,
+                                                    validity, occurrence);
         bool saved = false;
         if (fetched) {
             QFile file(target);

@@ -68,7 +68,7 @@
 | `mail.list` | `folder`, `unread`, `query`, `limit`, `offset`, `account` | 列表（不含正文；每行带 `threadCount` / `threadUnread`；`account` 省略为当前账户） |
 | `mail.get` | `id` | 单封邮件（含正文、附件元数据） |
 | `mail.thread` | `id` | 同一会话的全部邮件 |
-| `mail.source` | `id` | 原始邮件（头信息 + 正文） |
+| `mail.source` | `id` | 查看原文：优先返回收取时保存的完整原始 MIME（保留真实邮件头），历史邮件缺少原文时才由本地数据重建 |
 | `mail.export` | `id`, `path` | 导出 `.eml` |
 | `mail.search` | `query`, `limit`, `account` | 全局搜索（支持语法，见下） |
 | `mail.send` | `to`, `subject`, `body`, `attachments`, `html?`, `cc?` | 发信；附件为 `[{name,mime,size,path}]` 或路径数组，**每个附件必须有可读的 `path`**（缺路径/读不到会返回错误、不进入 SMTP，避免发出同名 0 字节文件）；`html:true` 时用 multipart/alternative 同时发送 HTML 版本；`cc` 支持字符串或数组；纯文本正文以 inline 7bit/quoted-printable 发送；配置 SMTP 时进入后台发件箱 |
@@ -100,7 +100,7 @@
 | `todo.update` | `id`, `title?`, `due?`, `notes?`, `priority?`, `completed?`, `mailId?`, `account?` | 修改待办 |
 | `todo.complete` | `id`, `completed?` | 完成 / 重新打开 |
 | `todo.delete` | `id` | 删除待办 |
-| `draft.save` | `id?`, `to`, `subject`, `body`, `attachments`, `html?`, `cc?` | 新建或更新草稿；`html:true` 保存 HTML 格式草稿；`cc` 支持字符串或数组 |
+| `draft.save` | `id?`, `to`, `subject`, `body`, `attachments`, `html?`, `cc?` | 新建或更新草稿；`html:true` 保存 HTML 格式草稿；`cc` 支持字符串或数组；数据库写入失败时返回 JSON-RPC 错误而不是成功 + 空 id |
 | `settings.get` | — | 签名、会话视图、排序、自动收信、`richText`/`monospace`/`noWrap`（阅读区选项）、`syncLimit`（每次收信数量）、标签 |
 | `settings.set` | `signature?`, `threaded?`, `sort?`, `autoSync?`, `richText?`, `monospace?`, `noWrap?`, `syncLimit?` | 修改设置（`richText` 阅读区 HTML 排版、`monospace` 等宽字体、`noWrap` 不自动换行、`syncLimit` 每次收信数量 10–500） |
 | `ui.state` | — | 当前文件夹、搜索、选中邮件、会话、浮层状态；含 `mailAutoSync`、`mailRichText`、`mailSyncing`、`mailSyncError`、`smtpSending`、`pendingOutbox`、`failedSends` 便于判断收发是否在进行 |
@@ -110,7 +110,7 @@
 | `ui.view` | `threaded?`, `sort?` | 会话聚合与排序（0 日期↓ / 1 日期↑ / 2 发件人 / 3 主题） |
 | `ui.compose` | `to`, `subject`, `body` | 打开写邮件窗口并预填 |
 | `ui.attachCompose` | `path` | 给当前写邮件窗口添加附件 |
-| `ui.openDraft` | `id` | 在写邮件窗口续写草稿 |
+| `ui.openDraft` | `id` | 在写邮件窗口续写草稿；只能打开 `drafts` 文件夹里的邮件，收件箱等原件会被拒绝（防止 Agent 把原件原地发送） |
 | `ui.labels` | `open` | 打开/关闭标签面板 |
 | `ui.sendCompose` | — | 发送当前写邮件窗口中预填的内容 |
 | `ui.dismiss` | — | 关闭所有浮层 |

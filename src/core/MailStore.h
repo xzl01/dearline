@@ -162,12 +162,13 @@ public:
                  const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
                  const QString &htmlBody = QString(), const QStringList &cc = {},
                  const QString &inReplyTo = {}, const QStringList &references = {},
-                 const QString &threadId = {});
+                 const QString &threadId = {}, const QString &accountId = {});
     QString send(const QStringList &to, const QString &subject, const QString &body,
                  const QList<Attachment> &attachments, const QString &actor = QStringLiteral("ui"),
                  QString *error = nullptr, const QString &htmlBody = QString(),
                  const QStringList &cc = {}, const QString &inReplyTo = {},
-                 const QStringList &references = {}, const QString &threadId = {});
+                 const QStringList &references = {}, const QString &threadId = {},
+                 const QString &accountId = {});
     QString sendDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QList<Attachment> &attachments,
                       const QString &actor = QStringLiteral("ui"), QString *error = nullptr,
@@ -183,13 +184,13 @@ public:
                       const QString &body, const QString &actor = QStringLiteral("ui"),
                       const QString &htmlBody = QString(), const QStringList &cc = {},
                       const QString &inReplyTo = {}, const QStringList &references = {},
-                      const QString &threadId = {});
+                      const QString &threadId = {}, const QString &accountId = {});
     QString saveDraft(const QString &draftId, const QStringList &to, const QString &subject,
                       const QString &body, const QList<Attachment> &attachments,
                       const QString &actor = QStringLiteral("ui"),
                       const QString &htmlBody = QString(), const QStringList &cc = {},
                       const QString &inReplyTo = {}, const QStringList &references = {},
-                      const QString &threadId = {});
+                      const QString &threadId = {}, const QString &accountId = {});
 
     bool canUndo() const { return !m_undo.isEmpty(); }
     QString undoLabel() const;
@@ -218,6 +219,7 @@ private:
         QString actor;
         QString action;
         QVector<Mail> before;
+        QHash<QString, QByteArray> rawBefore; // 撤销永久删除时恢复原始 MIME
         QStringList created;
         QVector<Task> tasksBefore;
         QStringList tasksCreated;
@@ -255,6 +257,12 @@ private:
     QVariantMap enrich(QVariantMap map, const Mail &mail) const;
     QString buildSource(const Mail &mail) const;
     void notifyCounts();
+    // SMTP 已经被服务器接收、但本地状态写盘失败时的兜底记录：
+    // 防止重启后仍把 pending 邮件再投递一次。
+    void loadSmtpAccepted();
+    void persistSmtpAccepted();
+    void rememberSmtpAccepted(const QString &mailId);
+    void forgetSmtpAccepted(const QString &mailId);
 
     MailListModel *m_model = nullptr;
     QVector<Mail> m_mails;
@@ -275,6 +283,7 @@ private:
     QVector<QPair<QString, QString>> m_labels; // id, name
     QTimer m_reminderTimer;
     bool m_demoSeed = false;
+    QSet<QString> m_smtpAccepted;
     int m_activitySeq = 0;
 };
 

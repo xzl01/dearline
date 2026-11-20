@@ -49,6 +49,18 @@ QDateTime variantTime(const QVariant &value)
     return QDateTime::fromString(value.toString(), Qt::ISODate);
 }
 
+bool sameOrigin(const QUrl &url, const QUrl &base);
+
+bool sameCollection(const QUrl &url, const QUrl &base)
+{
+    if (!sameOrigin(url, base))
+        return false;
+    QString basePath = base.path();
+    if (!basePath.endsWith(QLatin1Char('/')))
+        basePath += QLatin1Char('/');
+    return url.path().startsWith(basePath);
+}
+
 bool sameOrigin(const QUrl &url, const QUrl &base)
 {
     if (!url.isValid() || !base.isValid() || url.host().isEmpty() || base.host().isEmpty())
@@ -233,9 +245,9 @@ void TaskSync::uploadNext()
     const QString existingHref = task.value(QStringLiteral("href")).toString();
     const QUrl existingUrl = existingHref.isEmpty() ? QUrl()
                                                     : base.resolved(QUrl(existingHref));
-    // 历史 href 可能指向别的服务器（用户换过 CalDAV 地址）。绝不能把当前账户
-    // 的 Authorization 发到其他 origin；换机时按新集合重新关联资源。
-    const bool existingUsable = sameOrigin(existingUrl, base);
+    // 历史 href 可能指向别的服务器或同一服务器下的旧日历（用户换过 CalDAV
+    // 地址/集合）。不能把当前凭据发到其他 origin，也不能把任务写回旧日历。
+    const bool existingUsable = sameCollection(existingUrl, base);
     if (!existingHref.isEmpty() && !existingUsable)
         qWarning().noquote() << "忽略不属于当前 CalDAV 集合的旧 href:" << existingHref;
     const QUrl url = existingUsable ? existingUrl : base.resolved(QUrl(uid + QStringLiteral(".ics")));

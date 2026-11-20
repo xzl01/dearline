@@ -217,6 +217,7 @@ public slots:
     void startNextSyncInQueue();
     void pushReadState(const QString &mailId);
     void pushStarState(const QString &mailId);
+    void resyncAfterUidValidity(const QString &accountId, const QString &folder);
     QString composeHtmlBody() const;
     void pushReadStates(const QStringList &mailIds);
 
@@ -262,6 +263,8 @@ private:
     QList<Attachment> composeAttachments() const;
     void composeThreadingContext(QString *threadId, QString *inReplyTo,
                                  QStringList *references) const;
+    QString composeAccountId() const;
+    void applyComposeAccount(QVariantMap *data, const QString &accountId) const;
 
     MailStore *m_store = nullptr;
     QVariantMap m_selected;

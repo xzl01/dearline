@@ -119,7 +119,9 @@ Item {
             // 多账户时明确告诉用户这封信会从哪个身份发出。
             x: 30
             y: 50
-            text: "发件：" + store.currentAccountName + " · " + store.currentAccountEmail
+            // 绑定打开写信窗口时的账户身份；Agent 中途切换账户不能让显示/投递身份漂移。
+            text: "发件：" + (app.composeData.accountName || store.currentAccountName)
+                  + " · " + (app.composeData.fromEmail || store.currentAccountEmail)
             color: root.theme.textMuted
             font.family: root.theme.fontFamily
             font.pixelSize: 11

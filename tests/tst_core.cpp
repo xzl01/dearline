@@ -812,6 +812,232 @@ void composeCloseSavesDraft()
         QVERIFY(!m_app->composeVisible());
     }
 
+    void undoSendRestoresDraftWithoutQueue()
+    {
+        const QString accountId = m_store->currentAccountId();
+        QVERIFY(m_store->updateAccount(accountId,
+                                       QVariantMap{{QStringLiteral("smtpHost"), QStringLiteral("127.0.0.1")},
+                                                   {QStringLiteral("smtpPort"), 1},
+                                                   {QStringLiteral("smtpSecurity"), QStringLiteral("none")},
+                                                   {QStringLiteral("username"), QStringLiteral("user")},
+                                                   {QStringLiteral("password"), QStringLiteral("pass")}}));
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("a@example.com")},
+                                                   QStringLiteral("旧主题"), QStringLiteral("旧正文"));
+        QVERIFY(!draftId.isEmpty());
+        const QString sentId = m_store->sendDraft(draftId, {QStringLiteral("b@example.com")},
+                                                  QStringLiteral("新主题"), QStringLiteral("新正文"),
+                                                  {}, QStringLiteral("ui"));
+        QCOMPARE(sentId, draftId);
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("pending"));
+        QCOMPARE(m_store->pendingOutbox().size(), 1);
+
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        const QVariantMap restored = m_store->mail(draftId);
+        QCOMPARE(restored.value(QStringLiteral("folder")).toString(), QStringLiteral("drafts"));
+        QCOMPARE(restored.value(QStringLiteral("subject")).toString(), QStringLiteral("旧主题"));
+        QCOMPARE(restored.value(QStringLiteral("body")).toString(), QStringLiteral("旧正文"));
+        QVERIFY(restored.value(QStringLiteral("smtpStatus")).toString() != QStringLiteral("pending"));
+        QVERIFY(m_store->pendingOutbox().isEmpty());
+    }
+
+    void deleteUndoRestoresRawMimeAfterRestart()
+    {
+        const QByteArray raw =
+            "From: Alice <alice@example.com>\r\n"
+            "To: me@example.com\r\n"
+            "Subject: keep raw\r\n"
+            "Message-ID: <keep-raw@example.com>\r\n"
+            "X-Custom-Header: hello\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "original body\r\n";
+        Mail parsed = MimeParser::parse(raw, m_store->currentAccountId(),
+                                        QStringLiteral("inbox"));
+        parsed.id = QStringLiteral("m-raw-keep");
+        parsed.remoteUid = QStringLiteral("123");
+        parsed.remoteFolder = QStringLiteral("INBOX");
+        parsed.rawMime = raw;
+        QVERIFY(m_store->upsertRemoteMail(parsed));
+        // 模拟重启：关闭再打开，内存 Mail 不再带 rawMime。
+        QString error;
+        m_store->close();
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        QVERIFY(m_store->rawMime(QStringLiteral("m-raw-keep")) == raw);
+
+        QVERIFY(m_store->deleteForever({QStringLiteral("m-raw-keep")}));
+        QVERIFY(m_store->rawMime(QStringLiteral("m-raw-keep")).isEmpty());
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        QCOMPARE(m_store->rawMime(QStringLiteral("m-raw-keep")), raw);
+        QVERIFY(m_store->source(QStringLiteral("m-raw-keep"))
+                    .contains(QStringLiteral("X-Custom-Header: hello")));
+    }
+
+    void duplicateAttachmentNamesStayDistinct()
+    {
+        const QByteArray raw =
+            "From: Alice <alice@example.com>\r\n"
+            "To: me@example.com\r\n"
+            "Subject: dup attachments\r\n"
+            "Message-ID: <dup-attach@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"DUP1\"\r\n\r\n"
+            "--DUP1\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "body\r\n"
+            "--DUP1\r\n"
+            "Content-Type: text/plain; name=\"note.txt\"\r\n"
+            "Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "Zmlyc3Q=\r\n"
+            "--DUP1\r\n"
+            "Content-Type: text/plain; name=\"note.txt\"\r\n"
+            "Content-Disposition: attachment; filename=\"note.txt\"\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "c2Vjb25k\r\n"
+            "--DUP1--\r\n";
+        Mail parsed = MimeParser::parse(raw, m_store->currentAccountId(),
+                                        QStringLiteral("inbox"));
+        parsed.id = QStringLiteral("m-dup-attach");
+        parsed.remoteUid = QStringLiteral("124");
+        parsed.remoteFolder = QStringLiteral("INBOX");
+        parsed.rawMime = raw;
+        QVERIFY(m_store->upsertRemoteMail(parsed));
+        QCOMPARE(m_store->mail(parsed.id).value(QStringLiteral("attachments")).toList().size(), 2);
+
+        const QString fwdId = m_store->forward(parsed.id, {QStringLiteral("bob@example.com")},
+                                               QStringLiteral("FYI"));
+        QVERIFY(!fwdId.isEmpty());
+        const QVariantList attachments =
+            m_store->mail(fwdId).value(QStringLiteral("attachments")).toList();
+        QCOMPARE(attachments.size(), 2);
+        const QString path0 = attachments.at(0).toMap().value(QStringLiteral("path")).toString();
+        const QString path1 = attachments.at(1).toMap().value(QStringLiteral("path")).toString();
+        QVERIFY(!path0.isEmpty());
+        QVERIFY(!path1.isEmpty());
+        QVERIFY(path0 != path1);
+        QFile f0(path0);
+        QFile f1(path1);
+        QVERIFY(f0.open(QIODevice::ReadOnly));
+        QVERIFY(f1.open(QIODevice::ReadOnly));
+        QCOMPARE(f0.readAll(), QByteArray("first"));
+        QCOMPARE(f1.readAll(), QByteArray("second"));
+    }
+
+    void duplicateMessageIdBatchPersistsFinalState()
+    {
+        Mail first;
+        first.id = QStringLiteral("m-dup-a");
+        first.accountId = m_store->currentAccountId();
+        first.fromName = QStringLiteral("A");
+        first.fromEmail = QStringLiteral("a@example.com");
+        first.to = {m_store->currentAccountEmail()};
+        first.subject = QStringLiteral("旧主题");
+        first.body = QStringLiteral("old");
+        first.date = QDateTime::currentDateTime();
+        first.remoteUid = QStringLiteral("31");
+        first.remoteFolder = QStringLiteral("INBOX");
+        first.messageId = QStringLiteral("dup@example.com");
+        Mail second = first;
+        second.id.clear();
+        second.remoteUid = QStringLiteral("32");
+        second.subject = QStringLiteral("新主题");
+        second.body = QStringLiteral("new");
+        QCOMPARE(m_store->upsertRemoteMails({first, second}), 1);
+        QString id;
+        for (const QVariant &v : m_store->list(QStringLiteral("inbox"), false, QString(), 100, 0)) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("messageId")).toString() == QStringLiteral("dup@example.com"))
+                id = m.value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(m_store->mail(id).value(QStringLiteral("remoteUid")).toString(),
+                 QStringLiteral("32"));
+        QCOMPARE(m_store->mail(id).value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("新主题"));
+
+        QString error;
+        m_store->close();
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        QCOMPARE(m_store->mail(id).value(QStringLiteral("remoteUid")).toString(),
+                 QStringLiteral("32"));
+        QCOMPARE(m_store->mail(id).value(QStringLiteral("subject")).toString(),
+                 QStringLiteral("新主题"));
+    }
+
+    void exportWithoutRawKeepsOriginalSender()
+    {
+        Mail mail;
+        mail.id = QStringLiteral("m-local-sender");
+        mail.accountId = m_store->currentAccountId();
+        mail.fromName = QStringLiteral("Sender Name");
+        mail.fromEmail = QStringLiteral("sender@example.invalid");
+        mail.to = {m_store->currentAccountEmail()};
+        mail.subject = QStringLiteral("历史草稿");
+        mail.body = QStringLiteral("body");
+        mail.date = QDateTime::currentDateTime();
+        QVERIFY(m_store->upsertRemoteMail(mail));
+        const QString path = m_dir.path() + QStringLiteral("/local-sender.eml");
+        QString error;
+        QVERIFY2(m_store->exportEml(mail.id, path, &error), qPrintable(error));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray payload = file.readAll();
+        const Mail reparsed = MimeParser::parse(payload, m_store->currentAccountId(),
+                                                QStringLiteral("sent"));
+        QCOMPARE(reparsed.fromName, QStringLiteral("Sender Name"));
+        QCOMPARE(reparsed.fromEmail, QStringLiteral("sender@example.invalid"));
+    }
+
+    void smtpResultPersistenceFallback()
+    {
+        const QString accountId = m_store->currentAccountId();
+        QVERIFY(m_store->updateAccount(accountId,
+                                       QVariantMap{{QStringLiteral("smtpHost"), QStringLiteral("127.0.0.1")},
+                                                   {QStringLiteral("smtpPort"), 1},
+                                                   {QStringLiteral("smtpSecurity"), QStringLiteral("none")},
+                                                   {QStringLiteral("username"), QStringLiteral("user")},
+                                                   {QStringLiteral("password"), QStringLiteral("pass")}}));
+        const QString id = m_store->send({QStringLiteral("a@example.com")},
+                                         QStringLiteral("SMTP 已接收但写盘失败"),
+                                         QStringLiteral("body"));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(m_store->pendingOutbox().size(), 1);
+
+        m_store->close();
+        // 本地数据库不可写：结果保存失败，但服务器已经接收，不能再次入队。
+        QVERIFY(!m_store->setSmtpResult(id, QStringLiteral("sent"), QString()));
+        QVERIFY(m_store->pendingOutbox().isEmpty());
+
+        QString error;
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        QCOMPARE(m_store->mail(id).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("sent"));
+    }
+
+    void composeIdentityFollowsDraftAccount()
+    {
+        const QString accountA = m_store->currentAccountId();
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("dest@example.com")},
+                                                   QStringLiteral("A 的草稿"),
+                                                   QStringLiteral("正文"));
+        QVERIFY(!draftId.isEmpty());
+        const QString accountB = m_store->createAccount(QStringLiteral("B"),
+                                                         QStringLiteral("b@example.com"), QString());
+        QVERIFY(m_store->setCurrentAccount(accountB));
+        m_app->openDraft(draftId);
+        QCOMPARE(m_app->composeData().value(QStringLiteral("accountId")).toString(), accountA);
+        QCOMPARE(m_app->composeData().value(QStringLiteral("fromEmail")).toString(),
+                 m_store->account(accountA).value(QStringLiteral("email")).toString());
+        QVERIFY(m_app->sendOpenCompose(QStringLiteral("ui")));
+        const QVariantMap sent = m_store->mail(draftId);
+        QCOMPARE(sent.value(QStringLiteral("folder")).toString(), QStringLiteral("sent"));
+        QCOMPARE(sent.value(QStringLiteral("accountId")).toString(), accountA);
+        QCOMPARE(sent.value(QStringLiteral("fromEmail")).toString(),
+                 m_store->account(accountA).value(QStringLiteral("email")).toString());
+    }
+
     void deleteConfirmBindsOriginalMail()
     {
         m_app->selectMail(QStringLiteral("m-1001"));
@@ -940,6 +1166,8 @@ void composeCloseSavesDraft()
         parsed.rawMime = raw;
         QVERIFY(m_store->upsertRemoteMail(parsed));
         QCOMPARE(m_store->rawMime(QStringLiteral("m-raw")), raw);
+        QVERIFY(m_store->source(QStringLiteral("m-raw"))
+                    .contains(QStringLiteral("orig-99@example.com")));
 
         const QString emlPath = m_dir.path() + QStringLiteral("/raw.eml");
         QString error;
@@ -1958,6 +2186,28 @@ void composeCloseSavesDraft()
                           QJsonObject{{QStringLiteral("id"), QStringLiteral("m-1001")}},
                           &code, &message);
         QCOMPARE(code, -32602);
+    }
+
+    void agentDraftGuardAndSaveFailure()
+    {
+        int code = 0;
+        QString message;
+        m_agent->dispatch(QStringLiteral("ui.openDraft"),
+                          QJsonObject{{QStringLiteral("id"), QStringLiteral("m-1001")}},
+                          &code, &message);
+        QVERIFY(code != 0);
+        m_agent->dispatch(QStringLiteral("ui.sendCompose"), {}, &code, &message);
+        QCOMPARE(code, 409);
+
+        // 数据库不可写时 draft.save 必须返回错误，而不是成功 + 空 id。
+        m_store->close();
+        m_agent->dispatch(QStringLiteral("draft.save"),
+                          QJsonObject{{QStringLiteral("to"), QJsonArray{QStringLiteral("a@example.com")}},
+                                      {QStringLiteral("subject"), QStringLiteral("失败草稿")},
+                                      {QStringLiteral("body"), QStringLiteral("body")}},
+                          &code, &message);
+        QCOMPARE(code, -32602);
+        QVERIFY(message.contains(QStringLiteral("保存草稿失败")));
     }
 
     void agentUndoAndAttachmentMetadata()

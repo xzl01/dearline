@@ -112,7 +112,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 
 - IMAP 只同步 INBOX 最近 30 封；不含 IDLE 实时推送、POP3、OAuth2（只支持密码/应用专用密码）。
 - 本地删除/归档/移动/星标中，已读与星标会回写服务器；**删除与移动不会传播到服务器**（服务器上仍保留原邮件，本地会记录删除墓碑避免重新下载）。
-- SMTP 失败不会自动重试，UI 提供「重试发送」（Message-ID 固定，重试不会产生重复邮件）。
+- SMTP 失败不会自动重试，UI 提供「重试发送」（Message-ID 固定，重试不会产生重复邮件）。发件箱只投递 `smtpStatus=pending` 且仍在「已发送」文件夹的邮件；SMTP 已接收但本地状态写盘失败时会在数据目录写 `smtp-accepted.log`，重启后补记 sent，避免重复投递。
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。

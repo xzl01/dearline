@@ -831,7 +831,7 @@ QString htmlFromPlainText(const QString &text)
 }
 
 bool collectAttachment(const Part &part, int depth, const QString &name, QByteArray *data,
-                         QString *mime)
+                         QString *mime, int occurrence, int *matched)
 {
     if (depth > 6)
         return false;
@@ -862,7 +862,7 @@ bool collectAttachment(const Part &part, int depth, const QString &name, QByteAr
             Part child;
             child.headers = parseHeaders(header);
             child.body = body;
-            if (collectAttachment(child, depth + 1, name, data, mime))
+            if (collectAttachment(child, depth + 1, name, data, mime, occurrence, matched))
                 return true;
         }
         return false;
@@ -874,6 +874,9 @@ bool collectAttachment(const Part &part, int depth, const QString &name, QByteAr
         filename = decodedParamValue(part.headers.value(QStringLiteral("content-type")),
                                      QStringLiteral("name"));
     if (filename != name)
+        return false;
+    ++(*matched);
+    if (*matched <= occurrence)
         return false;
     *data = decoded;
     if (mime)
@@ -1079,9 +1082,9 @@ QByteArray MimeParser::build(const Mail &mail, const QString &fromName,
 }
 
 bool MimeParser::extractAttachment(const QByteArray &raw, const QString &name,
-                                   QByteArray *data, QString *mime)
+                                   QByteArray *data, QString *mime, int occurrence)
 {
-    if (!data)
+    if (!data || occurrence < 0)
         return false;
     data->clear();
     QByteArray header;
@@ -1090,7 +1093,8 @@ bool MimeParser::extractAttachment(const QByteArray &raw, const QString &name,
     Part root;
     root.headers = parseHeaders(header);
     root.body = body;
-    return collectAttachment(root, 0, name, data, mime);
+    int matched = 0;
+    return collectAttachment(root, 0, name, data, mime, occurrence, &matched);
 }
 
 

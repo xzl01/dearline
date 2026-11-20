@@ -279,9 +279,69 @@ private slots:
         QVERIFY(m_store->updateTask(taskId, QVariantMap{{QStringLiteral("notes"),
                                                           QStringLiteral("上传期间的新编辑")}}));
         QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
-        QVERIFY(m_store->task(taskId).value(QStringLiteral("dirty")).toBool());
-        QCOMPARE(m_store->task(taskId).value(QStringLiteral("notes")).toString(),
+        const QVariantMap afterFirst = m_store->task(taskId);
+        QVERIFY(afterFirst.value(QStringLiteral("dirty")).toBool());
+        QCOMPARE(afterFirst.value(QStringLiteral("notes")).toString(),
                  QStringLiteral("上传期间的新编辑"));
+        // 服务器已确认的 href/ETag 仍要保存，下一次带 If-Match 更新，而不是
+        // 继续用 If-None-Match:* 触发 412。
+        QVERIFY(!afterFirst.value(QStringLiteral("href")).toString().isEmpty());
+        QCOMPARE(afterFirst.value(QStringLiteral("etag")).toString(), QStringLiteral("\"e3\""));
+
+        m_server->putDelayMs = 0;
+        m_server->methods.clear();
+        m_server->paths.clear();
+        finished.clear();
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        QVERIFY(!m_store->task(taskId).value(QStringLiteral("dirty")).toBool());
+        QVERIFY(m_server->methods.contains(QStringLiteral("PUT")));
+    }
+
+    void caldavCollectionChangeRebindsTask()
+    {
+        Task task;
+        task.accountId = m_accountId;
+        task.uid = QStringLiteral("collection-1");
+        task.title = QStringLiteral("换日历");
+        task.href = QStringLiteral("http://127.0.0.1:%1/personal/collection-1.ics")
+                        .arg(m_server->serverPort());
+        task.updated = QDateTime::currentDateTime();
+        task.created = task.updated;
+        task.dirty = false;
+        QVERIFY(m_store->applyRemoteTask(task));
+        QString taskId;
+        for (const QVariant &v : m_store->taskList(m_accountId)) {
+            if (v.toMap().value(QStringLiteral("uid")).toString() == QStringLiteral("collection-1"))
+                taskId = v.toMap().value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!taskId.isEmpty());
+        QVERIFY(m_store->updateTask(taskId, QVariantMap{{QStringLiteral("notes"),
+                                                          QStringLiteral("改到新日历")}}));
+        QString error;
+        QVERIFY2(m_store->updateAccount(m_accountId,
+                                        QVariantMap{{QStringLiteral("syncUrl"),
+                                                     QStringLiteral("http://127.0.0.1:%1/work/")
+                                                         .arg(m_server->serverPort())}}),
+                 qPrintable(error));
+
+        m_server->methods.clear();
+        m_server->paths.clear();
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        // 新日历集合：PUT 只能写到 /work/，不能回写旧 /personal/。
+        bool wroteNewCollection = false;
+        for (const QString &path : m_server->paths) {
+            if (path.contains(QStringLiteral("/personal/")))
+                QFAIL("不应写回旧日历集合");
+            if (path.endsWith(QStringLiteral("/work/collection-1.ics")))
+                wroteNewCollection = true;
+        }
+        QVERIFY(wroteNewCollection);
     }
 };
 

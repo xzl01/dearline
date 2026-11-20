@@ -354,7 +354,8 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
     Mail parsed = MimeParser::parse(raw, account.id, QStringLiteral("inbox"), error);
     parsed.rawMime = raw;
     parsed.remoteUid = QString::number(uid);
-    parsed.remoteFolder = account.imapFolder;
+    parsed.remoteFolder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
+                                                       : account.imapFolder;
     static const QRegularExpression flagsRe(QStringLiteral("FLAGS \\(([^)]*)\\)"));
     const auto flagsMatch = flagsRe.match(QString::fromLatin1(metadata));
     if (flagsMatch.hasMatch()) {
@@ -375,7 +376,8 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
 }
 
 bool ImapClient::fetchAttachment(const Account &account, int uid, const QString &name,
-                                 QByteArray *data, QString *error)
+                                 QByteArray *data, QString *error, int expectedUidValidity,
+                                 int occurrence)
 {
     if (!data)
         return false;
@@ -391,12 +393,20 @@ bool ImapClient::fetchAttachment(const Account &account, int uid, const QString 
         logout();
         return false;
     }
+    if (expectedUidValidity > 0 && m_uidValidity > 0
+        && expectedUidValidity != m_uidValidity) {
+        if (error)
+            *error = QStringLiteral("邮箱 UIDVALIDITY 已变化（%1 → %2），附件读取取消，请重新收信")
+                         .arg(expectedUidValidity).arg(m_uidValidity);
+        logout();
+        return false;
+    }
     QByteArray raw;
     const bool fetched = fetchRaw(uid, account, &raw, nullptr, error);
     logout();
     if (!fetched)
         return false;
-    if (!MimeParser::extractAttachment(raw, name, data)) {
+    if (!MimeParser::extractAttachment(raw, name, data, nullptr, occurrence)) {
         if (error)
             *error = QStringLiteral("邮件里找不到附件：%1").arg(name);
         return false;
@@ -461,7 +471,8 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
         Mail parsed = MimeParser::parse(raw, account.id, QStringLiteral("inbox"), nullptr);
         parsed.rawMime = raw;
         parsed.remoteUid = remoteUid;
-        parsed.remoteFolder = account.imapFolder;
+        parsed.remoteFolder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
+                                                           : account.imapFolder;
         static const QRegularExpression flagsRe(QStringLiteral("FLAGS \\(([^)]*)\\)"));
         const auto flagsMatch = flagsRe.match(QString::fromLatin1(metadata));
         if (flagsMatch.hasMatch()) {
@@ -483,9 +494,10 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
     return true;
 }
 
-bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *error)
+bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *error,
+                           int expectedUidValidity)
 {
-    return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error);
+    return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error, expectedUidValidity);
 }
 
 bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QString *error)
@@ -600,7 +612,7 @@ bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QSt
 }
 
 bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, bool on,
-                         QString *error)
+                         QString *error, int expectedUidValidity)
 {
     if (!connectToServer(account, error))
         return false;
@@ -611,6 +623,16 @@ bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, b
     const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX")
                                                         : account.imapFolder;
     if (!selectFolder(folder, error)) {
+        logout();
+        return false;
+    }
+    // UID 只在同一 UIDVALIDITY 下有效；邮箱重建后按旧 UID 写标志会作用到
+    // 服务器上另一封信。变化时拒绝回写，由界面触发重新同步。
+    if (expectedUidValidity > 0 && m_uidValidity > 0
+        && expectedUidValidity != m_uidValidity) {
+        if (error)
+            *error = QStringLiteral("邮箱 UIDVALIDITY 已变化（%1 → %2），状态回写取消，请重新收信")
+                         .arg(expectedUidValidity).arg(m_uidValidity);
         logout();
         return false;
     }

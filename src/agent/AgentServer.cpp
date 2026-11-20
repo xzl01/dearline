@@ -901,6 +901,8 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QString id = m_store->saveDraft(draftId, to, subject, body,
                                               attachmentsFromJson(params.value(QStringLiteral("attachments"))),
                                               QStringLiteral("agent"), htmlBody, cc);
+        if (id.isEmpty())
+            return fail(-32602, QStringLiteral("保存草稿失败：数据库写入失败"));
         return ok(QJsonObject{{QStringLiteral("id"), id}});
     }
     if (methodName == QStringLiteral("settings.get")) {
@@ -1021,6 +1023,10 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         const QString id = params.value(QStringLiteral("id")).toString();
         if (!m_store->contains(id))
             return fail(404, QStringLiteral("找不到草稿: %1").arg(id));
+        if (m_store->mail(id).value(QStringLiteral("folder")).toString()
+            != QStringLiteral("drafts")) {
+            return fail(-32602, QStringLiteral("只能编辑草稿箱里的邮件"));
+        }
         m_app->openDraft(id);
         return ok(QJsonObject{{QStringLiteral("composeOpen"), true},
                               {QStringLiteral("draftId"), id}});

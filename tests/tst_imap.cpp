@@ -301,6 +301,35 @@ private slots:
         QVERIFY(server.wait(3000));
     }
 
+    void flagWriteRejectedAfterUidValidityChange()
+    {
+        MockImapThread server;
+        server.uidValidity = 7;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.imapFolder = QStringLiteral("INBOX");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QString error;
+        // 本地记录的 UIDVALIDITY 是 8，服务器实际是 7：拒绝 STORE，不能把
+        // 标志写到另一个邮箱实例的 UID 上。
+        QVERIFY(!client.setFlag(account, 10, QStringLiteral("\\Flagged"), true, &error, 8));
+        QVERIFY2(error.contains(QStringLiteral("UIDVALIDITY")), qPrintable(error));
+        QVERIFY(server.seenStoreCommands.isEmpty());
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
     void plainAuthFallback()
     {
         MockImapThread server;

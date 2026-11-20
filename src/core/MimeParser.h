@@ -19,8 +19,9 @@ public:
     static QString textToHtml(const QString &text);
 
     // 从原始邮件里取出指定文件名的附件内容（按文件名精确匹配）。
+    // occurrence 用于同名附件：0 是第一个，1 是第二个……
     static bool extractAttachment(const QByteArray &raw, const QString &name, QByteArray *data,
-                                  QString *mime = nullptr);
+                                  QString *mime = nullptr, int occurrence = 0);
 };
 
 } // namespace Dearline
