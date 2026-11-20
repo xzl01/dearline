@@ -966,6 +966,39 @@ void composeCloseSavesDraft()
                  QStringLiteral("新主题"));
     }
 
+    void htmlSignatureMigrationFlattensOnReopen()
+    {
+        Mail mail;
+        mail.id = QStringLiteral("m-sig-migrate");
+        mail.accountId = m_store->currentAccountId();
+        mail.fromName = QStringLiteral("张宇");
+        mail.fromEmail = QStringLiteral("zhangyu@example.com");
+        mail.to = {m_store->currentAccountEmail()};
+        mail.subject = QStringLiteral("签名迁移");
+        mail.body = QStringLiteral("body");
+        mail.date = QDateTime::currentDateTime();
+        mail.bodyHtml = QStringLiteral(
+            "<div class=\"qqmail_sign\" id=\"wemailsigcontent\">"
+            "<table class=\"wecomOutCardWrap\"><tbody><tr><td>"
+            "<hr><a href=\"https://work.weixin.qq.com/\">"
+            "<table class=\"wecom_custom_card_table_main\"><tbody><tr><td><span>万莫斯</span></td></tr></tbody></table>"
+            "</a><a href=\"https://work.weixin.qq.com/\">"
+            "<table class=\"wecom_custom_card_table_sub\"><tbody><tr><td><span>张宇</span></td></tr></tbody></table>"
+            "</a></td></tr></tbody></table></div>");
+        QVERIFY(m_store->upsertRemoteMail(mail));
+        // 本测试的首次 open 已把迁移标记写成 1；清掉以模拟“旧版本升级”。
+        m_store->setMeta(QStringLiteral("htmlLayoutVersion"), QString());
+        QString error;
+        m_store->close();
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        const QVariantMap migrated = m_store->mail(mail.id);
+        const QString html = migrated.value(QStringLiteral("bodyHtml")).toString();
+        QVERIFY(html.contains(QStringLiteral("万莫斯")));
+        QVERIFY(html.contains(QStringLiteral("张宇")));
+        QVERIFY(!html.contains(QStringLiteral("wecomOutCardWrap")));
+        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("2"));
+    }
+
     void exportWithoutRawKeepsOriginalSender()
     {
         Mail mail;

@@ -325,6 +325,65 @@ QString decodedParamValue(const QString &header, const QString &name)
 
 // 阅读区用 Qt 富文本渲染 HTML，这里做最小限度清洗：脚本/样式/框架/事件属性/危险协议全部去掉，
 // 远程图片不加载（QML Text 也取不到），避免“破图”和潜在隐私问题。
+QString flattenSignatureCardsImpl(const QString &html)
+{
+    static const QRegularExpression sigStart(
+        QStringLiteral("<div[^>]*(?:class=\"[^\"]*qqmail_sign[^\"]*\"|id=\"wemailsigcontent\")[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch sigMatch = sigStart.match(html);
+    if (!sigMatch.hasMatch())
+        return html;
+    const int start = sigMatch.capturedStart();
+    // 按 div 深度找到签名容器的闭合位置；不能用“到邮件结尾”的粗略范围，
+    // 否则签名后面的普通表格也会被拍平。
+    int end = -1;
+    int depth = 0;
+    static const QRegularExpression divTag(
+        QStringLiteral("<\\s*(/?)\\s*div\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
+    auto divIt = divTag.globalMatch(html, start);
+    while (divIt.hasNext()) {
+        const auto div = divIt.next();
+        if (div.captured(1) == QStringLiteral("/")) {
+            if (depth > 0)
+                --depth;
+            if (depth == 0) {
+                end = div.capturedEnd();
+                break;
+            }
+        } else {
+            ++depth;
+        }
+    }
+    if (end < 0) {
+        end = html.indexOf(QStringLiteral("mailplugin_quote"), start);
+        if (end < 0)
+            end = html.size();
+    }
+    QString region = html.mid(start, end - start);
+    if (!region.contains(QStringLiteral("wecomOutCard"), Qt::CaseInsensitive)
+        && !region.contains(QStringLiteral("wecom_custom_card"), Qt::CaseInsensitive)) {
+        return html; // 普通签名可能还依赖表格，不贸然拍平
+    }
+    // 每个签名卡片是一行 <tr>：把行结束换成换行，其余表格/链接标签去掉。
+    static const QRegularExpression rowEnd(QStringLiteral("</\\s*tr\\s*>"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    region.replace(rowEnd, QStringLiteral("<br>"));
+    static const QRegularExpression tableTags(
+        QStringLiteral("<\\s*/?\\s*(?:table|tbody|thead|tfoot|tr|td|th|a)\\b[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    region.replace(tableTags, QString());
+    region.replace(QRegularExpression(QStringLiteral("(<br\\s*/?>\\s*){3,}"),
+                                      QRegularExpression::CaseInsensitiveOption),
+                   QStringLiteral("<br><br>"));
+    // 签名分隔线原本在 350px 卡片里；拍平后 Qt 会把 <hr> 画满整行，
+    // 改成 180px 左对齐的细线，接近原卡片观感。
+    region.replace(QRegularExpression(QStringLiteral("<hr\\b[^>]*>"),
+                                      QRegularExpression::CaseInsensitiveOption),
+                   QStringLiteral("<hr style=\"width:180px;margin-left:0;margin-right:auto;"
+                                  "border:none;background:#E5E8EF;height:1px\">"));
+    return html.left(start) + region + html.mid(end);
+}
+
 QString sanitizeHtml(const QString &html)
 {
     QString text = html;
@@ -439,6 +498,7 @@ QString sanitizeHtml(const QString &html)
     text.replace(QRegularExpression(QStringLiteral("</\\s*ins\\s*>"),
                                     QRegularExpression::CaseInsensitiveOption),
                  QStringLiteral("</u>"));
+    text = flattenSignatureCardsImpl(text);
     // 只保留 http/https/mailto 链接，其它 href 去掉
     static const QRegularExpression hrefRe(
         QStringLiteral("href\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
@@ -789,6 +849,10 @@ EncodedTextPart encodeTextPart(const QString &text)
 
 } // namespace
 
+QString MimeParser::flattenSignatureCards(const QString &html)
+{
+    return flattenSignatureCardsImpl(html);
+}
 
 QString escapeHtmlText(const QString &text)
 {

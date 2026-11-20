@@ -260,6 +260,7 @@ private:
     // SMTP 已经被服务器接收、但本地状态写盘失败时的兜底记录：
     // 防止重启后仍把 pending 邮件再投递一次。
     void loadSmtpAccepted();
+    void migrateHtmlLayouts();
     void persistSmtpAccepted();
     void rememberSmtpAccepted(const QString &mailId);
     void forgetSmtpAccepted(const QString &mailId);

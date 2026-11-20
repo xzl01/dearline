@@ -345,6 +345,33 @@ private slots:
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("<u>")));
     }
 
+    void wecomSignatureCardIsFlattened()
+    {
+        const QByteArray raw =
+            "Subject: signature\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<div class=\"content\"><p>hello</p>"
+            "<div class=\"qqmail_sign\" id=\"wemailsigcontent\">"
+            "<table class=\"wecomOutCardWrap\"><tbody><tr><td>"
+            "<hr width=\"100%\">"
+            "<a href=\"https://work.weixin.qq.com/\"><table class=\"wecom_custom_card_table_main\">"
+            "<tbody><tr><td><span>万莫斯</span></td><td></td><td></td></tr></tbody></table></a>"
+            "<a href=\"https://work.weixin.qq.com/\"><table class=\"wecom_custom_card_table_sub\">"
+            "<tbody><tr><td><span>张宇</span></td><td></td><td></td></tr></tbody></table></a>"
+            "</td></tr></tbody></table></div>"
+            "<table class=\"normal\"><tr><td>普通表格</td></tr></table>"
+            "</div>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY2(mail.bodyHtml.contains(QStringLiteral("万莫斯")), qPrintable(mail.bodyHtml));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("张宇")));
+        // 签名卡片表格被拍平，不再出现多层 table；普通表格保持原样。
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecomOutCardWrap")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecom_custom_card_table_main")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("普通表格")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<table"), Qt::CaseInsensitive));
+    }
+
     void multipartAlternativeKeepsHtmlBody()
     {
         const QByteArray raw =

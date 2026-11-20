@@ -179,6 +179,7 @@ bool MailStore::open(const QString &dataDir, QString *error)
     loadSettings();
     loadAll();
     loadSmtpAccepted();
+    migrateHtmlLayouts();
     // 上次 SMTP 已接收但状态没落盘的邮件：启动时补记为 sent，避免重复投递。
     {
         QSet<QString> stillPending;
@@ -928,6 +929,35 @@ bool MailStore::accountUsesSmtp(const QString &accountId) const
     const QVariantMap a = account(accountId);
     return !a.value(QStringLiteral("smtpHost")).toString().trimmed().isEmpty()
         && !a.value(QStringLiteral("username")).toString().trimmed().isEmpty();
+}
+
+void MailStore::migrateHtmlLayouts()
+{
+    // 旧数据里的企微/QQ 签名卡片仍是多层表格，Qt 富文本会压成竖排。
+    // 一次性拍平并落库；版本号避免每次启动重复扫描。
+    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("2"))
+        return;
+    bool changed = false;
+    bool saved = true;
+    for (Mail &mail : m_mails) {
+        if (mail.bodyHtml.isEmpty())
+            continue;
+        if (!mail.bodyHtml.contains(QStringLiteral("qqmail_sign"), Qt::CaseInsensitive)
+            && !mail.bodyHtml.contains(QStringLiteral("wecomOutCard"), Qt::CaseInsensitive)) {
+            continue;
+        }
+        const QString flattened = MimeParser::flattenSignatureCards(mail.bodyHtml);
+        if (flattened == mail.bodyHtml)
+            continue;
+        mail.bodyHtml = flattened;
+        changed = true;
+        if (!saveMail(mail))
+            saved = false;
+    }
+    if (changed && saved)
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("2"));
+    else if (!changed)
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("2"));
 }
 
 void MailStore::loadSmtpAccepted()
