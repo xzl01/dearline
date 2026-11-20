@@ -2,10 +2,12 @@
 
 #include "core/MimeParser.h"
 
+#include <QCryptographicHash>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QUrl>
 
 #include "core/MimeParser.h"
@@ -626,6 +628,70 @@ QString AppController::webHtml() const
         html = m_selected.value(QStringLiteral("bodyHtml")).toString();
     m_webHtmlCache.insert(m_selectedId, html);
     return html;
+}
+
+QString AppController::webBaseCss() const
+{
+    return QStringLiteral(
+        "html,body{margin:0;padding:0;background:#fff;height:auto!important;min-height:0!important;}"
+        "body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',sans-serif;"
+        "font-size:20px;line-height:1.5;color:#14181F;overflow-wrap:anywhere;}"
+        "img{max-width:100%;height:auto;}"
+        "table{max-width:100%;border-collapse:collapse;}"
+        "pre,code{font-family:Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre-wrap;}"
+        // 长回复会有几十层 blockquote；每层 border-left + margin/padding 叠起来
+        // 会把正文推到视口外，并形成满屏黑色竖线。拍平引用缩进，正文保持可读。
+        "blockquote{margin:0!important;padding:0!important;border:0!important;}"
+        "a{color:#2563EB;}"
+        "::-webkit-scrollbar{display:none;}");
+}
+
+QString AppController::webHtmlUrl() const
+{
+    if (m_selectedId.isEmpty())
+        return {};
+    if (m_webHtmlFileId == m_selectedId)
+        return m_webHtmlFileUrl;
+    m_webHtmlFileId = m_selectedId;
+    m_webHtmlFileUrl.clear();
+    const QString html = webHtml();
+    // QtWebEngineView.loadHtml 底层是 data URL，超过约 2MB 会加载失败；
+    // 内嵌终端截图的长回复（3MB+）必须走临时 html 文件。
+    constexpr int kInlineLimit = 1536 * 1024;
+    if (html.size() < kInlineLimit)
+        return {};
+    QString document;
+    const QString css = QStringLiteral("<style>") + webBaseCss() + QStringLiteral("</style>");
+    if (html.contains(QStringLiteral("<html"), Qt::CaseInsensitive))
+        document = css + html;
+    else
+        document = QStringLiteral("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>")
+            + css + html + QStringLiteral("</body></html>");
+    const QByteArray bytes = document.toUtf8();
+    const QByteArray hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha1).toHex();
+    // 不用 CacheLocation：某些运行环境（包括被沙箱启动的进程）对
+    // ~/Library/Caches 没有写权限。临时目录对当前用户始终可写。
+    const QString dir = QDir::tempPath() + QStringLiteral("/dearline-webmail");
+    if (!QDir().mkpath(dir)) {
+        qWarning("webHtmlUrl mkpath failed: %s", qPrintable(dir));
+        return {};
+    }
+    QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                   | QFileDevice::ExeOwner);
+    const QString path = dir + QLatin1Char('/') + QString::fromLatin1(hash)
+        + QStringLiteral(".html");
+    if (!QFileInfo::exists(path)) {
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) {
+            qWarning("webHtmlUrl open failed: %s", qPrintable(file.errorString()));
+            return {};
+        }
+        if (file.write(bytes) != bytes.size() || !file.commit())
+            return {};
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
+    m_webHtmlFileUrl = QUrl::fromLocalFile(path).toString();
+    return m_webHtmlFileUrl;
 }
 
 QString AppController::readerHtml() const

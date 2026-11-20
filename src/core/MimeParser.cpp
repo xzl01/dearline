@@ -456,7 +456,7 @@ QString flattenSignatureCardsImpl(const QString &html)
     return out;
 }
 
-QString sanitizeHtmlImpl(const QString &html, bool flattenLayout)
+QString sanitizeHtmlImpl(const QString &html, bool flattenLayout, int maxHtml)
 {
     QString text = html;
     static const QRegularExpression dangerous(
@@ -633,21 +633,27 @@ QString sanitizeHtmlImpl(const QString &html, bool flattenLayout)
         last = match.capturedEnd();
     }
     out += text.mid(last);
-    // 内存里不保留超大 HTML（正常邮件远小于 256 KB）
-    constexpr int kMaxHtml = 256 * 1024;
-    if (out.size() > kMaxHtml)
-        out.truncate(kMaxHtml);
+    // Qt TextEdit 路径限制在 256 KB；WebEngine 路径允许较大的内嵌截图，
+    // 但要避免无限膨胀。截断时尽量落在完整标签边界，避免留下半个标签。
+    if (out.size() > maxHtml) {
+        int cut = out.lastIndexOf(QLatin1Char('>'), maxHtml);
+        if (cut < maxHtml / 2)
+            cut = maxHtml - 1;
+        out.truncate(cut + 1);
+    }
     return out;
 }
 
 QString sanitizeHtml(const QString &html)
 {
-    return sanitizeHtmlImpl(html, true);
+    return sanitizeHtmlImpl(html, true, 256 * 1024);
 }
 
 QString sanitizeHtmlForWeb(const QString &html)
 {
-    return sanitizeHtmlImpl(html, false);
+    // KC 认证这类带内嵌终端截图的长回复，原始 HTML 约 3 MB；QtWebEngine
+    // 需要完整结构（尤其闭合 blockquote），否则会渲染出长竖线和错位。
+    return sanitizeHtmlImpl(html, false, 16 * 1024 * 1024);
 }
 
 QString contentTypeOf(const QHash<QString, QString> &headers)

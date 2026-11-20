@@ -7,13 +7,18 @@ Item {
     id: root
 
     property string html: ""
+    property string sourceUrl: ""
     property var theme
+    // 长回复/长引用可能有几万像素高，不能把整个文档高度都塞进 WebEngine
+    // surface（Chromium 会在 >16k 时丢内容甚至崩溃）；超过这个高度就让
+    // WebEngine 内部滚动，外层只滚动到附件/按钮。
+    property int maxViewportHeight: 600
     property var outerScroller: null
     property real contentHeight: 140
     property bool loading: false
     property bool failed: false
 
-    implicitHeight: contentHeight
+    implicitHeight: Math.min(contentHeight, maxViewportHeight)
     clip: true
 
     WebEngineProfile {
@@ -28,7 +33,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Math.max(80, root.contentHeight)
+        height: Math.max(80, Math.min(root.contentHeight, root.maxViewportHeight))
         profile: mailProfile
         backgroundColor: "#ffffff"
 
@@ -39,6 +44,8 @@ Item {
         settings.webGLEnabled: false
         settings.javascriptCanOpenWindows: false
         settings.hyperlinkAuditingEnabled: false
+        // 大 HTML 通过 file:// 临时文件加载，允许页面里的远程图片。
+        settings.localContentCanAccessRemoteUrls: true
 
         onLoadingChanged: function(info) {
             root.loading = info.status === WebEngineView.LoadStartedStatus
@@ -87,6 +94,9 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
+        // 只有正文完全放得进 WebEngine 时才把滚轮转给外层；长正文让 WebEngine
+        // 自己滚，避免同时抢走外层滚动。
+        visible: root.contentHeight <= root.height + 1
         onWheel: function(wheel) {
             if (!root.outerScroller || wheel.angleDelta.y === 0)
                 return
@@ -121,16 +131,7 @@ Item {
     }
 
     function composeDocument(source) {
-        const base = "<style>"
-            + "html,body{margin:0;padding:0;background:#fff;height:auto!important;min-height:0!important;}"
-            + "body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans CJK SC',sans-serif;"
-            + "font-size:20px;line-height:1.5;color:#14181F;overflow-wrap:anywhere;}"
-            + "img{max-width:100%;height:auto;}"
-            + "table{max-width:100%;border-collapse:collapse;}"
-            + "pre,code{font-family:Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre-wrap;}"
-            + "a{color:#2563EB;}"
-            + "::-webkit-scrollbar{display:none;}"
-            + "</style>"
+        const base = "<style>" + app.webBaseCss + "</style>"
         const lower = source.toLowerCase()
         if (lower.indexOf("<html") >= 0)
             return base + source
@@ -138,15 +139,27 @@ Item {
             + base + source + "</body></html>"
     }
 
-    onHtmlChanged: {
-        if (html.length === 0) {
-            view.loadHtml("", "about:blank")
-            contentHeight = 140
-            return
-        }
+    function reload() {
         contentHeight = 140
         measureTicks = 0
-        view.loadHtml(composeDocument(html), "about:blank")
+        if (sourceUrl.length > 0) {
+            view.url = sourceUrl
+        } else if (html.length > 0) {
+            view.loadHtml(composeDocument(html), "about:blank")
+        } else {
+            view.loadHtml("", "about:blank")
+            return
+        }
         measureTimer.restart()
     }
+
+    // 选中邮件时 html / sourceUrl 可能分两次更新，合并到事件循环末尾只加载一次。
+    Timer {
+        id: reloadTimer
+        interval: 0
+        onTriggered: root.reload()
+    }
+
+    onHtmlChanged: reloadTimer.restart()
+    onSourceUrlChanged: reloadTimer.restart()
 }

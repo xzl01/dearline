@@ -422,13 +422,15 @@ Rectangle {
                 id: webLoader
                 objectName: "readerWeb"
                 width: Math.min(parent.width, 900)
-                height: active ? Math.max(120, item ? item.contentHeight : 120) : 0
+                height: active ? Math.max(120, item ? item.implicitHeight : 120) : 0
                 active: bodyText.showRich && app.webEngineAvailable
                 source: "WebMailView.qml"
 
                 onLoaded: {
                     item.theme = root.theme
                     item.outerScroller = scroller
+                    item.maxViewportHeight = Math.max(240, Math.min(720, root.height - 430))
+                    item.sourceUrl = Qt.binding(function() { return app.webHtmlUrl || "" })
                     item.html = Qt.binding(function() { return app.webHtml || root.mail.bodyHtml || "" })
                 }
             }

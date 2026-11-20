@@ -30,6 +30,9 @@ public:
     Q_PROPERTY(QString readerHtml READ readerHtml NOTIFY readerHtmlChanged)
     // WebEngine 用的 HTML：保留原始布局/签名，不做拍平。
     Q_PROPERTY(QString webHtml READ webHtml NOTIFY selectedChanged)
+    // 大 HTML（内嵌截图超过 WebEngine loadHtml 的 2MB 限制）落盘后给 file URL。
+    Q_PROPERTY(QString webHtmlUrl READ webHtmlUrl NOTIFY selectedChanged)
+    Q_PROPERTY(QString webBaseCss READ webBaseCss CONSTANT)
     // 编译时是否带 Qt WebEngine；没有时 QML 走 TextEdit 富文本。
     Q_PROPERTY(bool webEngineAvailable READ webEngineAvailable CONSTANT)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
@@ -84,6 +87,8 @@ public:
     QVariantMap selectedMail() const { return m_selected; }
     QString readerHtml() const;
     QString webHtml() const;
+    QString webHtmlUrl() const;
+    QString webBaseCss() const;
     bool webEngineAvailable() const;
     QString selectedId() const { return m_selectedId; }
     bool hasSelection() const { return !m_selectedId.isEmpty(); }
@@ -326,6 +331,8 @@ private:
     QSet<QString> m_imagePending;
     QSet<QString> m_imageFailed;
     mutable QHash<QString, QString> m_webHtmlCache;
+    mutable QString m_webHtmlFileId;
+    mutable QString m_webHtmlFileUrl;
 };
 
 } // namespace Dearline

@@ -996,7 +996,7 @@ void composeCloseSavesDraft()
         QVERIFY(html.contains(QStringLiteral("万莫斯")));
         QVERIFY(html.contains(QStringLiteral("张宇")));
         QVERIFY(!html.contains(QStringLiteral("wecomOutCardWrap")));
-        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("6"));
+        QCOMPARE(m_store->meta(QStringLiteral("htmlLayoutVersion")), QStringLiteral("7"));
     }
 
     void htmlMigrationRestoresImagesFromRaw()
