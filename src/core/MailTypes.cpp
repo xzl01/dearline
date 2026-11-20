@@ -124,6 +124,8 @@ QJsonObject Mail::toJson() const
         o.insert(QStringLiteral("references"), QJsonArray::fromStringList(references));
     o.insert(QStringLiteral("smtpStatus"), smtpStatus);
     o.insert(QStringLiteral("smtpError"), smtpError);
+    if (!smtpAttempt.isEmpty())
+        o.insert(QStringLiteral("smtpAttempt"), smtpAttempt);
     o.insert(QStringLiteral("threadId"), threadId);
     o.insert(QStringLiteral("fromName"), fromName);
     o.insert(QStringLiteral("fromEmail"), fromEmail);
@@ -175,6 +177,7 @@ Mail Mail::fromJson(const QJsonObject &obj)
         m.references << v.toString();
     m.smtpStatus = obj.value(QStringLiteral("smtpStatus")).toString();
     m.smtpError = obj.value(QStringLiteral("smtpError")).toString();
+    m.smtpAttempt = obj.value(QStringLiteral("smtpAttempt")).toString();
     m.threadId = obj.value(QStringLiteral("threadId")).toString();
     m.fromName = obj.value(QStringLiteral("fromName")).toString();
     m.fromEmail = obj.value(QStringLiteral("fromEmail")).toString();

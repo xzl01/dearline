@@ -41,7 +41,7 @@ void MailSyncService::syncAccount(const QString &accountId)
     }
     const QString folder = account.imapFolder.isEmpty() ? QStringLiteral("INBOX") : account.imapFolder;
     const QSet<QString> known = m_store->knownRemoteUids(account.id, folder);
-    const int expectedUidValidity = m_store->remoteUidValidity(account.id, folder);
+    const quint32 expectedUidValidity = m_store->remoteUidValidity(account.id, folder);
 
     m_busy = true;
     m_accountId = accountId;
@@ -61,7 +61,7 @@ void MailSyncService::syncAccount(const QString &accountId)
         QList<Mail> mails;
         QString error;
         ImapClient client;
-        int serverUidValidity = 0;
+        quint32 serverUidValidity = 0;
         bool uidValidityChanged = false;
         const bool ok = client.fetchInbox(account, &mails, &error, limit, known,
                                           expectedUidValidity, &serverUidValidity,
@@ -84,7 +84,7 @@ void MailSyncService::syncAccount(const QString &accountId)
 
 void MailSyncService::applyResult(const Account &account, const QString &folder, bool ok,
                                   const QList<Mail> &mails, const QString &error,
-                                  int serverUidValidity, bool uidValidityChanged)
+                                  quint32 serverUidValidity, bool uidValidityChanged)
 {
     if (!ok) {
         const QString reason = error.isEmpty() ? QStringLiteral("IMAP 同步失败") : error;

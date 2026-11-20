@@ -1071,6 +1071,135 @@ void composeCloseSavesDraft()
                  m_store->account(accountA).value(QStringLiteral("email")).toString());
     }
 
+    void undoDeleteAfterUidValidityChangeDropsRemoteUid()
+    {
+        Mail mail;
+        mail.id = QStringLiteral("m-reval");
+        mail.accountId = m_store->currentAccountId();
+        mail.fromName = QStringLiteral("A");
+        mail.fromEmail = QStringLiteral("a@example.com");
+        mail.to = {m_store->currentAccountEmail()};
+        mail.subject = QStringLiteral("代次测试");
+        mail.body = QStringLiteral("body");
+        mail.date = QDateTime::currentDateTime();
+        mail.remoteUid = QStringLiteral("1");
+        mail.remoteFolder = QStringLiteral("INBOX");
+        QVERIFY(m_store->upsertRemoteMail(mail));
+        m_store->setRemoteUidValidity(mail.accountId, QStringLiteral("INBOX"), 7);
+
+        QVERIFY(m_store->deleteForever({mail.id}));
+        m_store->setRemoteUidValidity(mail.accountId, QStringLiteral("INBOX"), 8);
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        const QVariantMap restored = m_store->mail(mail.id);
+        QVERIFY(restored.value(QStringLiteral("remoteUid")).toString().isEmpty());
+        QVERIFY(restored.value(QStringLiteral("remoteFolder")).toString().isEmpty());
+    }
+
+    void replyAndForwardFailWhenDatabaseClosed()
+    {
+        m_store->close();
+        QString error;
+        const QString replyId = m_store->reply(QStringLiteral("m-1001"),
+                                              QStringLiteral("reply body"), false,
+                                              QStringLiteral("agent"), &error);
+        QVERIFY(replyId.isEmpty());
+        QVERIFY2(error.contains(QStringLiteral("保存回复失败")), qPrintable(error));
+
+        error.clear();
+        const QString fwdId = m_store->forward(QStringLiteral("m-1001"),
+                                               {QStringLiteral("b@example.com")},
+                                               QStringLiteral("fwd"), QStringLiteral("agent"),
+                                               &error);
+        QVERIFY(fwdId.isEmpty());
+        QVERIFY2(error.contains(QStringLiteral("保存转发失败")), qPrintable(error));
+    }
+
+    void undoTaskEditBecomesDirty()
+    {
+        const QString id = m_store->createTask(QStringLiteral("原标题"), QDateTime(),
+                                                QString(), QString(), 1,
+                                                m_store->currentAccountId());
+        QVERIFY(!id.isEmpty());
+        QVERIFY(m_store->markTaskSynced(id, QStringLiteral("\"e1\""),
+                                        QStringLiteral("http://cal/task.ics")));
+        QVERIFY(!m_store->task(id).value(QStringLiteral("dirty")).toBool());
+        QVERIFY(m_store->updateTask(id, QVariantMap{{QStringLiteral("title"),
+                                                      QStringLiteral("新标题")}}));
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        const QVariantMap task = m_store->task(id);
+        QCOMPARE(task.value(QStringLiteral("title")).toString(), QStringLiteral("原标题"));
+        QVERIFY(task.value(QStringLiteral("dirty")).toBool());
+        QCOMPARE(task.value(QStringLiteral("etag")).toString(), QStringLiteral("\"e1\""));
+    }
+
+    void outboxAttemptPreventsStaleResult()
+    {
+        const QString accountId = m_store->currentAccountId();
+        QVERIFY(m_store->updateAccount(accountId,
+                                       QVariantMap{{QStringLiteral("smtpHost"), QStringLiteral("127.0.0.1")},
+                                                   {QStringLiteral("smtpPort"), 1},
+                                                   {QStringLiteral("smtpSecurity"), QStringLiteral("none")},
+                                                   {QStringLiteral("username"), QStringLiteral("user")},
+                                                   {QStringLiteral("password"), QStringLiteral("pass")}}));
+        const QString draftId = m_store->saveDraft(QString(), {QStringLiteral("a@example.com")},
+                                                   QStringLiteral("主题"), QStringLiteral("正文"));
+        QVERIFY(!draftId.isEmpty());
+        QVERIFY(!m_store->sendDraft(draftId, {QStringLiteral("a@example.com")},
+                                    QStringLiteral("主题"), QStringLiteral("正文"),
+                                    {}, QStringLiteral("ui")).isEmpty());
+        const QString firstAttempt = m_store->mail(draftId)
+                                         .value(QStringLiteral("smtpAttempt")).toString();
+        QVERIFY(!firstAttempt.isEmpty());
+        QString summary;
+        QVERIFY(m_store->undoLast(QStringLiteral("ui"), &summary));
+        QVERIFY(m_store->mail(draftId).value(QStringLiteral("smtpAttempt")).toString().isEmpty());
+
+        QVERIFY(!m_store->sendDraft(draftId, {QStringLiteral("b@example.com")},
+                                    QStringLiteral("主题"), QStringLiteral("新正文"),
+                                    {}, QStringLiteral("ui")).isEmpty());
+        const QString secondAttempt = m_store->mail(draftId)
+                                          .value(QStringLiteral("smtpAttempt")).toString();
+        QVERIFY(!secondAttempt.isEmpty());
+        QVERIFY(firstAttempt != secondAttempt);
+
+        // 旧投递任务返回的 sent 不能覆盖新版本。
+        QVERIFY(!m_store->setSmtpResult(draftId, QStringLiteral("sent"), QString(), firstAttempt));
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("pending"));
+        QVERIFY(m_store->setSmtpResult(draftId, QStringLiteral("sent"), QString(), secondAttempt));
+        QCOMPARE(m_store->mail(draftId).value(QStringLiteral("smtpStatus")).toString(),
+                 QStringLiteral("sent"));
+    }
+
+    void startupMarksUnknownSmtpDeliveryFailed()
+    {
+        const QString accountId = m_store->currentAccountId();
+        QVERIFY(m_store->updateAccount(accountId,
+                                       QVariantMap{{QStringLiteral("smtpHost"), QStringLiteral("127.0.0.1")},
+                                                   {QStringLiteral("smtpPort"), 1},
+                                                   {QStringLiteral("smtpSecurity"), QStringLiteral("none")},
+                                                   {QStringLiteral("username"), QStringLiteral("user")},
+                                                   {QStringLiteral("password"), QStringLiteral("pass")}}));
+        const QString id = m_store->send({QStringLiteral("a@example.com")},
+                                         QStringLiteral("结果未知"), QStringLiteral("body"));
+        QVERIFY(!id.isEmpty());
+        const QString attempt = m_store->mail(id).value(QStringLiteral("smtpAttempt")).toString();
+        QVERIFY(!attempt.isEmpty());
+        m_store->close();
+        QFile inflight(m_dir.path() + QStringLiteral("/smtp-inflight.log"));
+        QVERIFY(inflight.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text));
+        inflight.write(id.toUtf8() + ' ' + attempt.toUtf8() + '\n');
+        inflight.close();
+        QString error;
+        QVERIFY2(m_store->open(m_dir.path(), &error), qPrintable(error));
+        const QVariantMap mail = m_store->mail(id);
+        QCOMPARE(mail.value(QStringLiteral("smtpStatus")).toString(), QStringLiteral("failed"));
+        QVERIFY(mail.value(QStringLiteral("smtpError")).toString().contains(QStringLiteral("结果未知")));
+        QVERIFY(m_store->pendingOutbox().isEmpty());
+    }
+
     void deleteConfirmBindsOriginalMail()
     {
         m_app->selectMail(QStringLiteral("m-1001"));

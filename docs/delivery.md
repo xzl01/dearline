@@ -112,7 +112,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 
 - IMAP 只同步 INBOX 最近 30 封；不含 IDLE 实时推送、POP3、OAuth2（只支持密码/应用专用密码）。
 - 本地删除/归档/移动/星标中，已读与星标会回写服务器；**删除与移动不会传播到服务器**（服务器上仍保留原邮件，本地会记录删除墓碑避免重新下载）。
-- SMTP 失败不会自动重试，UI 提供「重试发送」（Message-ID 固定，重试不会产生重复邮件）。发件箱只投递 `smtpStatus=pending` 且仍在「已发送」文件夹的邮件；SMTP 已接收但本地状态写盘失败时会在数据目录写 `smtp-accepted.log`，重启后补记 sent，避免重复投递。
+- SMTP 失败不会自动重试，UI 提供「重试发送」（Message-ID 固定，重试不会产生重复邮件）。发件箱只投递 `smtpStatus=pending` 且仍在「已发送」文件夹、且投递版本匹配的邮件；发送前会写数据目录的 `smtp-inflight.log`，若进程在等待服务器结果时退出，重启会把该邮件标为“结果未知，请确认后重试”，而不是自动重发；SMTP 已接收但本地状态写盘失败时写 `smtp-accepted.log`，重启后补记 sent。
 - 账号密码/授权码以明文保存在本地 SQLite，数据目录权限 0700；请自行评估本机安全。
 - 待办提醒为应用内 Toast，应用关闭时不会发系统通知。
 - macOS 包为 ad-hoc 签名、未公证。
@@ -128,6 +128,7 @@ python3 scripts/e2e-local.py --build-dir build-mac12 --scenario manual-sync-all
 | 收信失败 | 顶栏「收信失败」点开当前账户的邮件设置；设置页会显示上次失败原因 |
 | 认证被拒 | Gmail/163/QQ 需要应用专用密码或授权码；确认服务商后台已开启 IMAP/SMTP |
 | 想看协议细节 | 用 `--log /tmp/dearline.log` 启动；日志会打印 IMAP/SMTP 命令与结果，账号密码已脱敏成 `***` |
+| 发件箱提示“上次发送结果未知” | 上次进程在等待 SMTP 确认时退出；邮件可能已被服务器接收，请先检查收件人是否收到，再决定是否在界面重试 |
 | 数据在哪 | 默认 `~/Library/Application Support/Dearline`（macOS）或 `~/.local/share/Dearline`（Linux），库文件 `mail.db` |
 | 想清空重来 | 启动加 `--reset`，或直接删除数据目录（会删掉全部本地邮件与账户） |
 | Agent 连不上 | 看程序启动日志里的 `agent socket: ...`，或检查 `$XDG_RUNTIME_DIR/dearline/agent.json` |

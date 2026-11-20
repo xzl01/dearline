@@ -372,6 +372,32 @@ private slots:
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("<table"), Qt::CaseInsensitive));
     }
 
+    void multipleSignatureCardsAndLinks()
+    {
+        const QByteArray raw =
+            "Subject: signatures\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<div class='qqmail_sign' id='wemailsigcontent'>"
+            "<table class=\"wecomOutCardWrap\"><tr><td>"
+            "<table class=\"wecom_custom_card_table_main\"><tr><td>公司甲</td></tr></table>"
+            "</td></tr></table></div>"
+            "<div class=\"qqmail_sign\" id=\"wemailsigcontent\">"
+            "<table class=\"wecomOutCardWrap\"><tr><td>"
+            "<table class=\"wecom_custom_card_table_sub\"><tr><td>"
+            "<a href=\"mailto:person@example.com\">联系人乙</a></td></tr></table>"
+            "</td></tr></table></div>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("公司甲")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("联系人乙")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecomOutCardWrap")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecom_custom_card_table_main")));
+        QVERIFY(!mail.bodyHtml.contains(QStringLiteral("wecom_custom_card_table_sub")));
+        QVERIFY2(mail.bodyHtml.contains(QStringLiteral("mailto:person@example.com")),
+                 qPrintable(mail.bodyHtml));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<a ")));
+    }
+
     void multipartAlternativeKeepsHtmlBody()
     {
         const QByteArray raw =

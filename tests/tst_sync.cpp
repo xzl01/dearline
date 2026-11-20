@@ -18,7 +18,12 @@ public:
     QStringList paths;
     QList<QByteArray> bodies;
     QList<QByteArray> auths;
+    QList<QByteArray> requestHeads;
+    QList<QByteArray> depths;
     bool fail = false;
+    bool etagAfterData = false;
+    bool requireIfMatch = false;
+    QByteArray remote1Etag = "\"e1\"";
     int putDelayMs = 0;
 
 protected:
@@ -49,9 +54,12 @@ protected:
             methods << QString::fromUtf8(method);
             paths << QString::fromUtf8(path);
             bodies << body;
+            requestHeads << head;
             for (const QByteArray &line : lines) {
                 if (line.toLower().startsWith("authorization:"))
                     auths << line.mid(14).trimmed();
+                if (line.toLower().startsWith("depth:"))
+                    depths << line.mid(6).trimmed();
             }
 
             QByteArray response;
@@ -73,8 +81,12 @@ protected:
                     "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\" "
                     "xmlns:c=\"urn:ietf:params:xml:ns:caldav\">"
                     "<d:response><d:href>/cal/remote-1.ics</d:href><d:propstat><d:prop>"
-                    "<d:getetag>\"e1\"</d:getetag><c:calendar-data>" + calendar1 +
-                    "</c:calendar-data></d:prop></d:propstat></d:response>"
+                    + (etagAfterData
+                         ? "<c:calendar-data>" + calendar1 + "</c:calendar-data>"
+                               "<d:getetag>" + remote1Etag + "</d:getetag>"
+                         : "<d:getetag>" + remote1Etag + "</d:getetag>"
+                               "<c:calendar-data>" + calendar1 + "</c:calendar-data>") +
+                    "</d:prop></d:propstat></d:response>"
                     "<d:response><d:href>/cal/remote-2.ics</d:href><d:propstat><d:prop>"
                     "<d:getetag>\"e2\"</d:getetag><c:calendar-data>" + calendar2 +
                     "</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>";
@@ -82,8 +94,21 @@ protected:
                            "Content-Length: " + QByteArray::number(xml.size()) + "\r\n"
                            "Connection: close\r\n\r\n" + xml;
             } else if (method == "PUT") {
-                response = "HTTP/1.1 201 Created\r\nETag: \"e3\"\r\n"
-                           "Content-Length: 0\r\nConnection: close\r\n\r\n";
+                bool ifMatchOk = true;
+                if (requireIfMatch) {
+                    ifMatchOk = false;
+                    for (const QByteArray &line : lines) {
+                        if (line.toLower().startsWith("if-match:") && line.contains(remote1Etag))
+                            ifMatchOk = true;
+                    }
+                }
+                if (!ifMatchOk) {
+                    response = "HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\n"
+                               "Connection: close\r\n\r\n";
+                } else {
+                    response = "HTTP/1.1 201 Created\r\nETag: \"e3\"\r\n"
+                               "Content-Length: 0\r\nConnection: close\r\n\r\n";
+                }
             } else if (method == "DELETE") {
                 response = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n"
                            "Connection: close\r\n\r\n";
@@ -180,6 +205,8 @@ private slots:
         QVERIFY(m_server->methods.contains(QStringLiteral("REPORT")));
         QVERIFY(m_server->methods.contains(QStringLiteral("PUT")));
         QVERIFY(m_server->auths.first().startsWith("Basic "));
+        QVERIFY2(m_server->depths.contains(QByteArray("1")),
+                 "calendar-query 必须发送 Depth: 1");
 
         const QVariantList tasks = m_store->taskList(m_accountId);
         bool sawRemote1 = false;
@@ -297,6 +324,67 @@ private slots:
         QVERIFY(finished.at(0).at(1).toBool());
         QVERIFY(!m_store->task(taskId).value(QStringLiteral("dirty")).toBool());
         QVERIFY(m_server->methods.contains(QStringLiteral("PUT")));
+    }
+
+    void etagAfterCalendarDataIsKept()
+    {
+        m_server->etagAfterData = true;
+        m_server->remote1Etag = "\"etag-late\"";
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+        bool checked = false;
+        for (const QVariant &v : m_store->taskList(m_accountId)) {
+            const QVariantMap task = v.toMap();
+            if (task.value(QStringLiteral("uid")).toString() != QStringLiteral("remote-1"))
+                continue;
+            checked = true;
+            QCOMPARE(task.value(QStringLiteral("etag")).toString(),
+                     QStringLiteral("\"etag-late\""));
+        }
+        QVERIFY(checked);
+    }
+
+    void localNewerEditUsesServerEtag()
+    {
+        // 先下载 remote-1，拿到初始 ETag。
+        TaskSync sync(m_store);
+        QSignalSpy finished(&sync, &TaskSync::finished);
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY(finished.at(0).at(1).toBool());
+
+        QString taskId;
+        for (const QVariant &v : m_store->taskList(m_accountId)) {
+            if (v.toMap().value(QStringLiteral("uid")).toString() == QStringLiteral("remote-1"))
+                taskId = v.toMap().value(QStringLiteral("id")).toString();
+        }
+        QVERIFY(!taskId.isEmpty());
+
+        // 服务器 ETag 更新，同时本地有更新的编辑：下一轮必须先吸收新 ETag，
+        // 再用 If-Match 上传，否则会一直 412。
+        m_server->remote1Etag = "\"etag-new\"";
+        m_server->requireIfMatch = true;
+        QVERIFY(m_store->updateTask(taskId, QVariantMap{{QStringLiteral("title"),
+                                                          QStringLiteral("本地新编辑")}}));
+        finished.clear();
+        m_server->methods.clear();
+        m_server->requestHeads.clear();
+        sync.syncAccount(m_accountId);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.count() > 0, 5000);
+        QVERIFY2(finished.at(0).at(1).toBool(),
+                 qPrintable(finished.at(0).at(2).toString()));
+        QCOMPARE(m_store->task(taskId).value(QStringLiteral("dirty")).toBool(), false);
+        bool putHadMatch = false;
+        for (const QByteArray &head : m_server->requestHeads) {
+            if (head.startsWith("PUT ") && head.contains("If-Match: \"etag-new\"")) {
+                putHadMatch = true;
+                break;
+            }
+        }
+        QVERIFY2(putHadMatch, "PUT 必须带服务器最新的 If-Match");
     }
 
     void caldavCollectionChangeRebindsTask()

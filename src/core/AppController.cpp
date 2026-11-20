@@ -182,13 +182,13 @@ void AppController::pushStarState(const QString &mailId)
     QString folder = mail.value(QStringLiteral("remoteFolder")).toString();
     if (folder.isEmpty())
         folder = QStringLiteral("INBOX");
-    const int validity = m_store->remoteUidValidity(accountId, folder);
+    const quint32 validity = m_store->remoteUidValidity(accountId, folder);
     const bool starred = mail.value(QStringLiteral("starred")).toBool();
     QPointer<AppController> guard(this);
     QThread *thread = QThread::create([guard, account, accountId, folder, uid, starred, validity]() {
         ImapClient client;
         QString error;
-        if (!client.setFlag(account, uid.toInt(), QStringLiteral("\\Flagged"), starred, &error,
+        if (!client.setFlag(account, uid.toUInt(), QStringLiteral("\\Flagged"), starred, &error,
                             validity, folder)) {
             AppLog::line(QStringLiteral("imap"),
                          QStringLiteral("星标状态回写失败（uid %1）：%2").arg(uid).arg(error));
@@ -222,8 +222,8 @@ void AppController::pushReadStates(const QStringList &mailIds)
         Account account;
         QString accountId;
         QString folder;
-        int uid = 0;
-        int validity = 0;
+        quint32 uid = 0;
+        quint32 validity = 0;
         bool seen = false;
     };
     QList<Pending> pending;
@@ -240,7 +240,7 @@ void AppController::pushReadStates(const QStringList &mailIds)
         QString folder = mail.value(QStringLiteral("remoteFolder")).toString();
         if (folder.isEmpty())
             folder = QStringLiteral("INBOX");
-        pending.append({account, accountId, folder, uid.toInt(),
+        pending.append({account, accountId, folder, uid.toUInt(),
                         m_store->remoteUidValidity(accountId, folder),
                         !mail.value(QStringLiteral("unread")).toBool()});
     }
@@ -1200,7 +1200,7 @@ void AppController::openAttachment(const QString &mailId, int index)
     QString folder = mail.value(QStringLiteral("remoteFolder")).toString();
     if (folder.isEmpty())
         folder = QStringLiteral("INBOX");
-    const int validity = m_store->remoteUidValidity(accountId, folder);
+    const quint32 validity = m_store->remoteUidValidity(accountId, folder);
     int occurrence = 0;
     for (int i = 0; i < index; ++i) {
         if (attachments.at(i).toMap().value(QStringLiteral("name")).toString() == name)
@@ -1220,7 +1220,7 @@ void AppController::openAttachment(const QString &mailId, int index)
         ImapClient client;
         QByteArray data;
         QString error;
-        const bool fetched = client.fetchAttachment(account, uid.toInt(), name, &data, &error,
+        const bool fetched = client.fetchAttachment(account, uid.toUInt(), name, &data, &error,
                                                     validity, occurrence, folder);
         bool saved = false;
         if (fetched) {

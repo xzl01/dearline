@@ -63,6 +63,15 @@ void OutboxService::sendPending()
             QJsonObject::fromVariantMap(m_store->accountConfig(job.mail.accountId)));
         if (job.mail.id.isEmpty())
             continue;
+        // 每批发送分配独立投递版本：撤销后重发同一草稿 ID 时，旧任务不能
+        // 再通过“ID + pending”检查把新版本标成已发送。
+        job.attempt = m_store->ensureSmtpAttempt(job.mail.id);
+        if (job.attempt.isEmpty()) {
+            m_store->setSmtpResult(job.mail.id, QStringLiteral("failed"),
+                                   QStringLiteral("无法记录投递版本，邮件未发送"));
+            continue;
+        }
+        job.mail.smtpAttempt = job.attempt;
         if (job.account.smtpHost.isEmpty() || job.account.username.isEmpty()) {
             m_store->setSmtpResult(job.mail.id, QStringLiteral("failed"),
                                    QStringLiteral("账户未配置 SMTP"));
@@ -117,15 +126,39 @@ void OutboxService::sendPending()
             // 让已经排进本批次的旧内容继续投递。
             if (guard) {
                 bool allowed = false;
-                QMetaObject::invokeMethod(guard, [guard, id = job.mail.id, &allowed]() {
+                QMetaObject::invokeMethod(guard, [guard, id = job.mail.id,
+                                                  attempt = job.attempt, &allowed]() {
                     if (guard)
-                        allowed = guard->isJobSendable(id);
+                        allowed = guard->isJobSendable(id, attempt);
                 }, Qt::BlockingQueuedConnection);
                 if (!allowed) {
                     result.skipped = true;
                     results << result;
                     continue;
                 }
+            }
+            // 发送前把“投递中”落盘：进程若在等待服务器结果时退出，
+            // 重启后能识别为“结果未知”，而不是直接重发。
+            bool markerOk = false;
+            if (guard) {
+                QMetaObject::invokeMethod(guard, [guard, id = job.mail.id,
+                                                  attempt = job.attempt, &markerOk]() {
+                    if (guard)
+                        markerOk = guard->beginDelivery(id, attempt);
+                }, Qt::BlockingQueuedConnection);
+            }
+            if (!markerOk) {
+                result.error = QStringLiteral("无法记录投递中状态，邮件未发送");
+                if (guard) {
+                    QMetaObject::invokeMethod(guard, [guard, id = job.mail.id,
+                                                      attempt = job.attempt,
+                                                      err = result.error]() {
+                        if (guard)
+                            guard->recordMailResult(id, false, err, attempt);
+                    }, Qt::BlockingQueuedConnection);
+                }
+                results << result;
+                continue;
             }
             SmtpClient client;
             QString error;
@@ -135,9 +168,9 @@ void OutboxService::sendPending()
             // 这些邮件仍会是 pending，重启后会重复投递。
             if (guard) {
                 QMetaObject::invokeMethod(guard, [guard, id = result.id, ok = result.ok,
-                                                  err = result.error]() {
+                                                  err = result.error, attempt = job.attempt]() {
                     if (guard)
-                        guard->recordMailResult(id, ok, err);
+                        guard->recordMailResult(id, ok, err, attempt);
                 }, Qt::BlockingQueuedConnection);
             }
             if (result.ok && !job.account.imapHost.isEmpty()) {
@@ -189,20 +222,28 @@ void OutboxService::applyResults(const QVector<Result> &results)
         QTimer::singleShot(0, this, &OutboxService::sendPending);
 }
 
-bool OutboxService::isJobSendable(const QString &id) const
+bool OutboxService::isJobSendable(const QString &id, const QString &attempt) const
 {
-    if (!m_store)
+    if (!m_store || attempt.isEmpty())
         return false;
     const QVariantMap mail = m_store->mail(id);
     return mail.value(QStringLiteral("folder")).toString() == QStringLiteral("sent")
-        && mail.value(QStringLiteral("smtpStatus")).toString() == QStringLiteral("pending");
+        && mail.value(QStringLiteral("smtpStatus")).toString() == QStringLiteral("pending")
+        && mail.value(QStringLiteral("smtpAttempt")).toString() == attempt;
 }
 
-void OutboxService::recordMailResult(const QString &id, bool ok, const QString &error)
+bool OutboxService::beginDelivery(const QString &id, const QString &attempt)
+{
+    return m_store && m_store->beginSmtpDelivery(id, attempt);
+}
+
+void OutboxService::recordMailResult(const QString &id, bool ok, const QString &error,
+                                     const QString &attempt)
 {
     if (!m_store || id.isEmpty())
         return;
-    m_store->setSmtpResult(id, ok ? QStringLiteral("sent") : QStringLiteral("failed"), error);
+    m_store->setSmtpResult(id, ok ? QStringLiteral("sent") : QStringLiteral("failed"), error,
+                           attempt);
 }
 
 void OutboxService::setBusy(bool busy)

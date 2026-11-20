@@ -21,6 +21,7 @@ public:
     quint16 port = 0;
     bool rejectAuth = false;
     bool onlyPlainAuth = false;
+    bool delayQuit = false;
     QByteArray data;
     QStringList commands;
 
@@ -94,8 +95,10 @@ protected:
                             socket->setProperty("data", true);
                             socket->write("354 go ahead\r\n");
                         } else if (line == "QUIT") {
-                            socket->write("221 bye\r\n");
-                            socket->disconnectFromHost();
+                            if (!delayQuit) {
+                                socket->write("221 bye\r\n");
+                                socket->disconnectFromHost();
+                            }
                         } else {
                             socket->write("250 ok\r\n");
                         }
@@ -250,6 +253,43 @@ void authFailureMessageIsFriendly()
         outbox.sendPending();
         QTRY_VERIFY_WITH_TIMEOUT(resent.count() > 0, 5000);
         QCOMPARE(store.mail(id).value(QStringLiteral("messageId")).toString(), messageId);
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void sendReturnsAfterDataAcceptance()
+    {
+        // 服务器接受 DATA 后故意不回 QUIT 的 221：客户端必须立即返回成功，
+        // 否则进程退出时本地仍是 pending，重启会重复投递。
+        MockSmtpThread server;
+        server.delayQuit = true;
+        QSignalSpy ready(&server, &MockSmtpThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.email = QStringLiteral("me@example.com");
+        account.name = QStringLiteral("我");
+        account.smtpHost = QStringLiteral("127.0.0.1");
+        account.smtpPort = server.port;
+        account.smtpSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        Mail mail;
+        mail.to = {QStringLiteral("bob@example.com")};
+        mail.subject = QStringLiteral("快速返回");
+        mail.body = QStringLiteral("body");
+        mail.date = QDateTime::currentDateTime();
+        const QByteArray mime = MimeParser::build(mail, account.name, account.email);
+        SmtpClient client;
+        QString error;
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY2(client.send(account, mail, mime, &error), qPrintable(error));
+        QVERIFY2(timer.elapsed() < 1500, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(server.data.contains("Subject:"));
 
         server.quit();
         QVERIFY(server.wait(3000));

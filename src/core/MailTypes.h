@@ -32,6 +32,7 @@ struct Mail
     QStringList references;
     QString smtpStatus;
     QString smtpError;
+    QString smtpAttempt; // 每次入队/重试的唯一投递版本，防止撤销后旧任务回写新邮件
     QString threadId;
     QString fromName;
     QString fromEmail;

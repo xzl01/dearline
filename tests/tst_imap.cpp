@@ -27,9 +27,10 @@ public:
     QStringList appends;
     QList<QByteArray> appendBodies;
     int hugeLiteralSize = 0;
-    int uidValidity = 7;
+    quint32 uidValidity = 7;
     int selectCount = 0;
-    int uidValidityStep = 0; // 第二次 SELECT 报告 uidValidity + step（模拟邮箱重建）
+    quint32 uidValidityStep = 0; // 第二次 SELECT 报告 uidValidity + step（模拟邮箱重建）
+    bool largeUid = false;
     QStringList seenStoreCommands;
     bool sawPlainAuth = false;
     QSet<QByteArray> failingUids;
@@ -93,10 +94,11 @@ protected:
                                 socket->write(tag + " OK AUTHENTICATE completed\r\n");
                         } else if (cmd.startsWith("SELECT")) {
                             ++selectCount;
-                            const int reportedValidity =
+                            const quint32 reportedValidity =
                                 selectCount > 1 ? uidValidity + uidValidityStep : uidValidity;
                             socket->write("* 2 EXISTS\r\n* OK [UIDVALIDITY " +
-                                          QByteArray::number(reportedValidity) + "] UIDs valid\r\n" +
+                                          QByteArray::number(qulonglong(reportedValidity))
+                                          + "] UIDs valid\r\n" +
                                           tag + " OK [READ-WRITE] SELECT completed\r\n");
                         } else if (cmd.startsWith("UID STORE")) {
                             seenStoreCommands << QString::fromUtf8(cmd);
@@ -117,7 +119,12 @@ protected:
                             socket->setProperty("appendTag", tag);
                             socket->write("+ Ready for literal data\r\n");
                         } else if (cmd.startsWith("UID SEARCH")) {
-                            socket->write("* SEARCH 10 11\r\n" + tag + " OK SEARCH completed\r\n");
+                            if (largeUid)
+                                socket->write("* SEARCH 3000000000\r\n" +
+                                              tag + " OK SEARCH completed\r\n");
+                            else
+                                socket->write("* SEARCH 10 11\r\n" +
+                                              tag + " OK SEARCH completed\r\n");
                         } else if (cmd.startsWith("UID FETCH")) {
                             if (hugeLiteralSize > 0) {
                                 // 只声明一个超大 literal，不发送正文：客户端应在读取前就拒绝。
@@ -286,13 +293,13 @@ private slots:
 
         ImapClient second;
         QList<Mail> secondMails;
-        int serverValidity = 0;
+        quint32 serverValidity = 0;
         bool changed = false;
         QVERIFY2(second.fetchInbox(account, &secondMails, &error, 30,
                                    {QStringLiteral("10"), QStringLiteral("11")}, 7,
                                    &serverValidity, &changed),
                  qPrintable(error));
-        QCOMPARE(serverValidity, 8);
+        QCOMPARE(serverValidity, quint32(8));
         QVERIFY(changed);
         // UIDVALIDITY 变化后旧 skipUids 不能再生效，否则新邮件会被漏收。
         QCOMPARE(secondMails.size(), 2);
@@ -325,6 +332,53 @@ private slots:
         QVERIFY(!client.setFlag(account, 10, QStringLiteral("\\Flagged"), true, &error, 8));
         QVERIFY2(error.contains(QStringLiteral("UIDVALIDITY")), qPrintable(error));
         QVERIFY(server.seenStoreCommands.isEmpty());
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
+    void largeUidAndValidity()
+    {
+        MockImapThread server;
+        server.largeUid = true;
+        server.uidValidity = 3100000000u;
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.imapFolder = QStringLiteral("INBOX");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QString error;
+        QList<Mail> mails;
+        quint32 validity = 0;
+        bool changed = false;
+        QVERIFY2(client.fetchInbox(account, &mails, &error, 30, {}, 0, &validity, &changed),
+                 qPrintable(error));
+        QCOMPARE(validity, quint32(3100000000u));
+        QCOMPARE(mails.size(), 1);
+        QCOMPARE(mails.first().remoteUid, QStringLiteral("3000000000"));
+        QCOMPARE(client.uidValidity(), quint32(3100000000u));
+
+        // 完整无符号范围的 UID 必须真的发出 UID STORE。
+        QVERIFY2(client.setFlag(account, 3000000000u, QStringLiteral("\\Flagged"), true, &error,
+                                validity),
+                 qPrintable(error));
+        QCOMPARE(server.seenStoreCommands.size(), 1);
+        QVERIFY(server.seenStoreCommands.first().contains("3000000000"));
+
+        // 大 UIDVALIDITY 同样能检测出代次不匹配。
+        error.clear();
+        QVERIFY(!client.setFlag(account, 3000000000u, QStringLiteral("\\Flagged"), false,
+                                &error, 3100000001u));
+        QVERIFY2(error.contains(QStringLiteral("UIDVALIDITY")), qPrintable(error));
 
         server.quit();
         QVERIFY(server.wait(3000));

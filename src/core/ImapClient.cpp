@@ -266,14 +266,14 @@ bool ImapClient::selectFolder(const QString &folder, QString *error)
             ++end;
         }
         bool ok = false;
-        const int value = tail.left(end).trimmed().toInt(&ok);
+        const quint32 value = tail.left(end).trimmed().toUInt(&ok);
         if (ok)
             m_uidValidity = value;
     }
     return true;
 }
 
-bool ImapClient::searchAll(QList<int> *uids, QString *error)
+bool ImapClient::searchAll(QList<quint32> *uids, QString *error)
 {
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
@@ -286,7 +286,7 @@ bool ImapClient::searchAll(QList<int> *uids, QString *error)
         const QList<QByteArray> parts = trimmed.mid(8).trimmed().split(' ');
         for (const QByteArray &part : parts) {
             bool ok = false;
-            const int uid = part.toInt(&ok);
+            const quint32 uid = part.toUInt(&ok);
             if (ok)
                 uids->append(uid);
         }
@@ -294,12 +294,12 @@ bool ImapClient::searchAll(QList<int> *uids, QString *error)
     return true;
 }
 
-bool ImapClient::fetchRaw(int uid, const Account &account, QByteArray *raw, QByteArray *metadata,
+bool ImapClient::fetchRaw(quint32 uid, const Account &account, QByteArray *raw, QByteArray *metadata,
                         QString *error)
 {
     Q_UNUSED(account)
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
-    const QByteArray commandText = "UID FETCH " + QByteArray::number(uid)
+    const QByteArray commandText = "UID FETCH " + QByteArray::number(qulonglong(uid))
         + " (UID FLAGS INTERNALDATE BODY.PEEK[])";
     if (m_socket.write(tag + ' ' + commandText + "\r\n") < 0
         || !m_socket.waitForBytesWritten(10000)) {
@@ -344,7 +344,7 @@ bool ImapClient::fetchRaw(int uid, const Account &account, QByteArray *raw, QByt
     return true;
 }
 
-bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *error)
+bool ImapClient::fetchUid(quint32 uid, const Account &account, Mail *mail, QString *error)
 {
     QByteArray metadata;
     QByteArray raw;
@@ -375,8 +375,8 @@ bool ImapClient::fetchUid(int uid, const Account &account, Mail *mail, QString *
     return true;
 }
 
-bool ImapClient::fetchAttachment(const Account &account, int uid, const QString &name,
-                                 QByteArray *data, QString *error, int expectedUidValidity,
+bool ImapClient::fetchAttachment(const Account &account, quint32 uid, const QString &name,
+                                 QByteArray *data, QString *error, quint32 expectedUidValidity,
                                  int occurrence, const QString &folder)
 {
     if (!data)
@@ -415,7 +415,7 @@ bool ImapClient::fetchAttachment(const Account &account, int uid, const QString 
     return true;
 }
 
-bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList<Mail> *mails,
+bool ImapClient::fetchMany(const QList<quint32> &uids, const Account &account, QList<Mail> *mails,
                            QString *error)
 {
     if (uids.isEmpty())
@@ -423,7 +423,7 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
     // 一条命令取多封：整次同步的往返次数从 N 次降到 1 次。
     QStringList tokens;
     tokens.reserve(uids.size());
-    for (const int uid : uids)
+    for (const quint32 uid : uids)
         tokens << QString::number(uid);
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     const QByteArray commandText = "UID FETCH " + tokens.join(QLatin1Char(',')).toUtf8()
@@ -495,8 +495,8 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
     return true;
 }
 
-bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *error,
-                           int expectedUidValidity, const QString &folder)
+bool ImapClient::markSeen(const Account &account, quint32 uid, bool seen, QString *error,
+                           quint32 expectedUidValidity, const QString &folder)
 {
     return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error, expectedUidValidity,
                    folder);
@@ -613,8 +613,8 @@ bool ImapClient::appendToSent(const Account &account, const QByteArray &raw, QSt
     }
 }
 
-bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, bool on,
-                         QString *error, int expectedUidValidity, const QString &folder)
+bool ImapClient::setFlag(const Account &account, quint32 uid, const QString &flag, bool on,
+                         QString *error, quint32 expectedUidValidity, const QString &folder)
 {
     if (!connectToServer(account, error))
         return false;
@@ -641,7 +641,8 @@ bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, b
     }
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
-    const QByteArray store = "UID STORE " + QByteArray::number(uid) + (on ? " +FLAGS (" : " -FLAGS (")
+    const QByteArray store = "UID STORE " + QByteArray::number(qulonglong(uid))
+        + (on ? " +FLAGS (" : " -FLAGS (")
         + flag.toUtf8() + ')';
     const bool ok = command(tag, store, &response, error);
     logout();
@@ -661,7 +662,7 @@ void ImapClient::logout()
 
 bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString *error,
                             int maxMessages, const QSet<QString> &skipUids,
-                            int expectedUidValidity, int *serverUidValidity,
+                            quint32 expectedUidValidity, quint32 *serverUidValidity,
                             bool *uidValidityChanged)
 {
     if (!connectToServer(account, error))
@@ -675,7 +676,7 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
         logout();
         return false;
     }
-    const int validity = m_uidValidity;
+    const quint32 validity = m_uidValidity;
     if (serverUidValidity)
         *serverUidValidity = validity;
     // UIDVALIDITY 变化后旧 UID 全部作废：必须忽略 skipUids 重新下载整批，
@@ -685,7 +686,7 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
     if (uidValidityChanged)
         *uidValidityChanged = validityChanged;
     const QSet<QString> effectiveSkip = validityChanged ? QSet<QString>() : skipUids;
-    QList<int> uids;
+    QList<quint32> uids;
     if (!searchAll(&uids, error)) {
         logout();
         return false;
@@ -693,8 +694,8 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
     if (maxMessages > 0 && uids.size() > maxMessages)
         uids = uids.mid(uids.size() - maxMessages);
 
-    QList<int> pending;
-    for (const int uid : uids) {
+    QList<quint32> pending;
+    for (const quint32 uid : uids) {
         if (!effectiveSkip.contains(QString::number(uid)))
             pending << uid;
     }
@@ -706,9 +707,9 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
     QStringList errors;
     // 先批量取：正常情况下一次往返就能拿完新邮件。
     const int batchSize = 50;
-    QList<int> remaining;
+    QList<quint32> remaining;
     for (int i = 0; i < pending.size(); i += batchSize) {
-        const QList<int> chunk = pending.mid(i, batchSize);
+        const QList<quint32> chunk = pending.mid(i, batchSize);
         const int before = int(mails->size());
         QString batchError;
         if (!fetchMany(chunk, account, mails, &batchError) && !batchError.isEmpty())
@@ -720,7 +721,7 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
             got.reserve(mails->size());
             for (const Mail &m : *mails)
                 got.insert(m.remoteUid);
-            for (const int uid : chunk) {
+            for (const quint32 uid : chunk) {
                 if (!got.contains(QString::number(uid)))
                     remaining << uid;
             }
@@ -728,7 +729,7 @@ bool ImapClient::fetchInbox(const Account &account, QList<Mail> *mails, QString 
     }
 
     int failures = 0;
-    for (const int uid : remaining) {
+    for (const quint32 uid : remaining) {
         Mail mail;
         QString fetchError;
         if (fetchUid(uid, account, &mail, &fetchError)) {

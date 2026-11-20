@@ -101,8 +101,8 @@ public:
     int upsertRemoteMails(const QList<Mail> &mails, QString *error = nullptr);
     QSet<QString> knownRemoteUids(const QString &accountId, const QString &folder) const;
     // 邮箱 UIDVALIDITY：变化时旧 UID 映射全部作废，并清掉该文件夹的删除墓碑。
-    int remoteUidValidity(const QString &accountId, const QString &folder) const;
-    void setRemoteUidValidity(const QString &accountId, const QString &folder, int validity);
+    quint32 remoteUidValidity(const QString &accountId, const QString &folder) const;
+    void setRemoteUidValidity(const QString &accountId, const QString &folder, quint32 validity);
     int invalidateRemoteMappings(const QString &accountId, const QString &folder);
     QVariantList activities() const { return m_activities; }
 
@@ -139,7 +139,12 @@ public:
     int retryOutbox(const QString &id = QString());
     // 只重试指定账户的失败邮件（列表里的失败数量就是按当前账户统计的）。
     int retryOutboxForAccount(const QString &accountId);
-    bool setSmtpResult(const QString &id, const QString &status, const QString &error = QString());
+    bool setSmtpResult(const QString &id, const QString &status, const QString &error = QString(),
+                       const QString &attemptId = QString());
+    // 发送前确保这封 pending 邮件有唯一投递版本（旧版本/重启场景也能补齐）。
+    QString ensureSmtpAttempt(const QString &id);
+    // 真正连 SMTP 前先持久化“投递中”；写失败时调用方不应发送。
+    bool beginSmtpDelivery(const QString &id, const QString &attempt);
     bool setMessageId(const QString &id, const QString &messageId);
 
     QVariantList syncTasks(const QString &accountId) const;
@@ -149,6 +154,8 @@ public:
     // 避免 PUT 期间的新编辑被旧响应标成已同步。
     bool markTaskSyncedIfVersion(const QString &id, qint64 expectedUpdatedMs,
                                  const QString &etag, const QString &href);
+    // 只更新已确认的远端版本信息，保留本地内容和 dirty（冲突等待上传）。
+    bool updateTaskRemoteInfo(const QString &id, const QString &etag, const QString &href);
 
     QString source(const QString &id) const;
     // 收到的原始 MIME（用于导出 EML、转发带附件时取原始内容）。
@@ -220,6 +227,7 @@ private:
         QString action;
         QVector<Mail> before;
         QHash<QString, QByteArray> rawBefore; // 撤销永久删除时恢复原始 MIME
+        QHash<QString, quint32> validityBefore; // 删除时该文件夹的 UIDVALIDITY
         QStringList created;
         QVector<Task> tasksBefore;
         QStringList tasksCreated;
@@ -260,10 +268,13 @@ private:
     // SMTP 已经被服务器接收、但本地状态写盘失败时的兜底记录：
     // 防止重启后仍把 pending 邮件再投递一次。
     void loadSmtpAccepted();
+    void loadSmtpInflight();
     void migrateHtmlLayouts();
-    void persistSmtpAccepted();
+    bool persistSmtpAccepted();
+    bool persistSmtpInflight();
     void rememberSmtpAccepted(const QString &mailId);
     void forgetSmtpAccepted(const QString &mailId);
+    void clearSmtpInflight(const QString &mailId);
 
     MailListModel *m_model = nullptr;
     QVector<Mail> m_mails;
@@ -285,6 +296,7 @@ private:
     QTimer m_reminderTimer;
     bool m_demoSeed = false;
     QSet<QString> m_smtpAccepted;
+    QHash<QString, QString> m_smtpInflight; // mailId -> attempt（等待服务器结果）
     int m_activitySeq = 0;
 };
 

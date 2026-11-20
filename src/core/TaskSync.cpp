@@ -140,6 +140,9 @@ void TaskSync::fetch()
     request.setTransferTimeout(15000);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/xml; charset=utf-8"));
+    // RFC 4791 §7.8：集合上的 calendar-query 默认 Depth:0（只查集合本身）。
+    // 不显式发 Depth:1，标准服务器会返回空日历。
+    request.setRawHeader("Depth", "1");
     if (!m_account.syncUser.isEmpty()) {
         const QByteArray token = (m_account.syncUser + QLatin1Char(':') + m_account.syncPassword)
                                     .toUtf8().toBase64();
@@ -209,8 +212,13 @@ void TaskSync::onFetchFinished(QNetworkReply *reply)
         if (!local.isEmpty() && local.value(QStringLiteral("dirty")).toBool()) {
             const QDateTime localUpdated =
                 QDateTime::fromString(local.value(QStringLiteral("updated")).toString(), Qt::ISODate);
-            if (!remote.updated.isValid() || localUpdated >= remote.updated)
+            if (!remote.updated.isValid() || localUpdated >= remote.updated) {
+                // 本地内容更新、暂不上传时，也要记录服务器刚确认的 ETag/href，
+                // 否则之后的 PUT 没有 If-Match，服务器会持续返回 412。
+                m_store->updateTaskRemoteInfo(local.value(QStringLiteral("id")).toString(),
+                                              remote.etag, remote.href);
                 continue;
+            }
         }
         m_store->applyRemoteTask(task);
         ++m_downloaded;
@@ -328,6 +336,7 @@ bool TaskSync::parseMultiStatus(const QByteArray &data, QList<RemoteTask> *tasks
 {
     QXmlStreamReader xml(data);
     RemoteTask current;
+    QString currentCalendar;
     bool inResponse = false;
     while (!xml.atEnd()) {
         xml.readNext();
@@ -335,15 +344,21 @@ bool TaskSync::parseMultiStatus(const QByteArray &data, QList<RemoteTask> *tasks
             const QString name = xml.name().toString();
             if (name == QStringLiteral("response")) {
                 current = RemoteTask();
+                currentCalendar.clear();
                 inResponse = true;
             } else if (inResponse && name == QStringLiteral("href")) {
                 current.href = xml.readElementText();
             } else if (inResponse && name == QStringLiteral("getetag")) {
                 current.etag = xml.readElementText().trimmed();
             } else if (inResponse && name == QStringLiteral("calendar-data")) {
-                const QString calendar = xml.readElementText();
+                // 先缓存，等整个 response 解析完再组装：服务器可能把
+                // getetag 放在 calendar-data 之后。
+                currentCalendar = xml.readElementText();
+            }
+        } else if (xml.isEndElement() && xml.name() == QStringLiteral("response")) {
+            if (inResponse && !currentCalendar.isEmpty()) {
                 RemoteTask parsed;
-                if (parseICal(calendar, &parsed)) {
+                if (parseICal(currentCalendar, &parsed)) {
                     if (parsed.href.isEmpty())
                         parsed.href = current.href;
                     if (parsed.etag.isEmpty())
@@ -351,7 +366,6 @@ bool TaskSync::parseMultiStatus(const QByteArray &data, QList<RemoteTask> *tasks
                     tasks->append(parsed);
                 }
             }
-        } else if (xml.isEndElement() && xml.name() == QStringLiteral("response")) {
             inResponse = false;
         }
     }

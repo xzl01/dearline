@@ -275,7 +275,11 @@ bool SmtpClient::send(const Account &account, const Mail &mail, const QByteArray
         m_socket.close();
         return false;
     }
-    command("QUIT", 221, nullptr);
+    // DATA 的 250 已经代表服务器接收；QUIT 只是收尾，不能等 221 才返回，
+    // 否则进程在等待期间退出会让本地状态仍是 pending，重启后重复投递。
+    m_socket.write("QUIT\r\n");
+    m_socket.flush();
+    m_socket.disconnectFromHost();
     m_socket.close();
     return true;
 }
