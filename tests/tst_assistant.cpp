@@ -57,5 +57,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(AssistantTest)
+QTEST_GUILESS_MAIN(AssistantTest)
 #include "tst_assistant.moc"
