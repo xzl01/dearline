@@ -84,4 +84,8 @@ for dir in "$FW"/*.framework; do
 done
 rm -f "$deps.new"
 
+# 某些 Qt 官方 framework（如 QtWebEngineCore）带一个空的 Versions/Resources，
+# codesign --strict 会把它当成非法版本目录。删除后 framework 结构才标准。
+find "$FW" -path '*/Versions/Resources' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+
 echo "prune: 保留 $(ls "$FW" | wc -l | tr -d ' ') 个 framework，$(du -sh "$QML" | awk '{print $1}') QML"

@@ -40,7 +40,8 @@ struct Mail
     QStringList cc;
     QString subject;
     QString body;
-    QString bodyHtml; // 原始 HTML 正文（已清洗），阅读区可切换 HTML/纯文本显示
+    QString bodyHtml; // 拍平后的 HTML 正文（已清洗），供 Qt 富文本回退
+    QString bodyHtmlWeb; // 保留原始布局/签名的 HTML，供 WebEngine 渲染
     QString replyTo;  // Reply-To（回复优先发到这里）
     QString listId;   // List-Id（邮件列表标识，如 linux-kernel.vger.kernel.org）
     QString listPost; // List-Post 里的列表发信地址（回复列表用）

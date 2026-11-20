@@ -418,9 +418,25 @@ Rectangle {
 
             Item { width: 1; height: 24 }
 
+            Loader {
+                id: webLoader
+                objectName: "readerWeb"
+                width: Math.min(parent.width, 900)
+                height: active ? Math.max(120, item ? item.contentHeight : 120) : 0
+                active: bodyText.showRich && app.webEngineAvailable
+                source: "WebMailView.qml"
+
+                onLoaded: {
+                    item.theme = root.theme
+                    item.outerScroller = scroller
+                    item.html = Qt.binding(function() { return app.webHtml || root.mail.bodyHtml || "" })
+                }
+            }
+
             TextEdit {
                 id: bodyText
                 objectName: "readerBody"
+                visible: !webLoader.active
                 // HTML 邮件可以在「HTML 排版 / 纯文本」之间切换；纯文本邮件始终按纯文本显示。
                 readonly property bool showRich: app.mailRichText
                                                  && (root.mail.bodyHtml || "").length > 0
@@ -467,7 +483,7 @@ Rectangle {
                 font.weight: app.mailMonospace ? Font.Normal : Font.Medium
                 wrapMode: app.mailNoWrap ? TextEdit.NoWrap
                           : (bodyText.hasLongToken ? TextEdit.WrapAnywhere : TextEdit.Wrap)
-                height: contentHeight
+                height: visible ? contentHeight : 0
                 width: showRich ? Math.min(parent.width, 900)
                                 : (app.mailNoWrap ? Math.max(parent.width, contentWidth)
                                                   : Math.min(parent.width, 900))

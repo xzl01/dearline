@@ -313,6 +313,9 @@ private slots:
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("https://tracker.example/x.png")));
         QVERIFY(!mail.bodyHtml.contains(QStringLiteral("iframe"), Qt::CaseInsensitive));
+        // CSS 保留下来给 WebEngine 用；Qt TextEdit 会忽略 <style>。
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("<style")));
+        QVERIFY(mail.bodyHtml.contains(QStringLiteral("p{color:red}")));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("Hello")));
         QVERIFY(mail.bodyHtml.contains(QStringLiteral("https://example.com/doc")));
         QVERIFY(mail.body.contains(QStringLiteral("Hello"))); // 纯文本回退仍然可用

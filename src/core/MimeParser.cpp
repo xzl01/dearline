@@ -456,14 +456,30 @@ QString flattenSignatureCardsImpl(const QString &html)
     return out;
 }
 
-QString sanitizeHtml(const QString &html)
+QString sanitizeHtmlImpl(const QString &html, bool flattenLayout)
 {
     QString text = html;
     static const QRegularExpression dangerous(
-        QStringLiteral("<\\s*(script|style|head|meta|link|title|iframe|object|embed|form|input|base)\\b[^>]*>.*?</\\s*\\1\\s*>"),
+        QStringLiteral("<\\s*(script|meta|link|title|iframe|object|embed|form|input|base)\\b[^>]*>.*?</\\s*\\1\\s*>"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
     text.replace(dangerous, QString());
-    text.replace(QRegularExpression(QStringLiteral("<\\s*(script|style|head|meta|link|title|iframe|object|embed|form|input|base)\\b[^>]*/?>"),
+    text.replace(QRegularExpression(QStringLiteral("<\\s*(script|meta|link|title|iframe|object|embed|form|input|base)\\b[^>]*/?>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    // <style> 要保留给 WebEngine 还原邮件 CSS；Qt 富文本会忽略 style 块。
+    // head 标签本身去掉，但不要连 style 内容一起删。
+    text.replace(QRegularExpression(QStringLiteral("</?\\s*head\\b[^>]*>"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    // CSS 里不能出现 @import / expression / behavior（WebEngine 也不执行脚本，
+    // 但仍按最小攻击面清理）。
+    text.replace(QRegularExpression(QStringLiteral("@import\\s+[^;]+;?"),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QString());
+    text.replace(QRegularExpression(QStringLiteral("expression\\s*\\("),
+                                    QRegularExpression::CaseInsensitiveOption),
+                 QStringLiteral("("));
+    text.replace(QRegularExpression(QStringLiteral("(?:behavior|-moz-binding)\\s*:[^;]+;?"),
                                     QRegularExpression::CaseInsensitiveOption),
                  QString());
     // 事件属性（onclick= 等）
@@ -590,8 +606,10 @@ QString sanitizeHtml(const QString &html)
     text.replace(QRegularExpression(QStringLiteral("</\\s*ins\\s*>"),
                                     QRegularExpression::CaseInsensitiveOption),
                  QStringLiteral("</u>"));
-    text = flattenPresentationTablesImpl(text);
-    text = flattenSignatureCardsImpl(text);
+    if (flattenLayout) {
+        text = flattenPresentationTablesImpl(text);
+        text = flattenSignatureCardsImpl(text);
+    }
     // 只保留 http/https/mailto 链接，其它 href 去掉
     static const QRegularExpression hrefRe(
         QStringLiteral("href\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"),
@@ -620,6 +638,16 @@ QString sanitizeHtml(const QString &html)
     if (out.size() > kMaxHtml)
         out.truncate(kMaxHtml);
     return out;
+}
+
+QString sanitizeHtml(const QString &html)
+{
+    return sanitizeHtmlImpl(html, true);
+}
+
+QString sanitizeHtmlForWeb(const QString &html)
+{
+    return sanitizeHtmlImpl(html, false);
 }
 
 QString contentTypeOf(const QHash<QString, QString> &headers)
@@ -1120,8 +1148,10 @@ Mail MimeParser::parse(const QByteArray &raw, const QString &accountId,
     bool hasHtml = false;
     QString html;
     parsePart(root, 0, mail, &hasText, &hasHtml, &html);
-    if (hasHtml && !html.trimmed().isEmpty())
+    if (hasHtml && !html.trimmed().isEmpty()) {
         mail.bodyHtml = sanitizeHtml(html);
+        mail.bodyHtmlWeb = sanitizeHtmlForWeb(html);
+    }
     if (!hasText && hasHtml)
         mail.body = htmlToText(html);
     if (mail.body.trimmed().isEmpty() && hasHtml)

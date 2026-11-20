@@ -135,6 +135,8 @@ QJsonObject Mail::toJson() const
     o.insert(QStringLiteral("body"), body);
     if (!bodyHtml.isEmpty())
         o.insert(QStringLiteral("bodyHtml"), bodyHtml);
+    if (!bodyHtmlWeb.isEmpty())
+        o.insert(QStringLiteral("bodyHtmlWeb"), bodyHtmlWeb);
     if (!replyTo.isEmpty())
         o.insert(QStringLiteral("replyTo"), replyTo);
     if (!listId.isEmpty())
@@ -188,6 +190,7 @@ Mail Mail::fromJson(const QJsonObject &obj)
     m.subject = obj.value(QStringLiteral("subject")).toString();
     m.body = obj.value(QStringLiteral("body")).toString();
     m.bodyHtml = obj.value(QStringLiteral("bodyHtml")).toString();
+    m.bodyHtmlWeb = obj.value(QStringLiteral("bodyHtmlWeb")).toString();
     m.replyTo = obj.value(QStringLiteral("replyTo")).toString();
     m.listId = obj.value(QStringLiteral("listId")).toString();
     m.listPost = obj.value(QStringLiteral("listPost")).toString();

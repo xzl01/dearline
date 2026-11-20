@@ -28,6 +28,10 @@ public:
     Q_PROPERTY(QVariantMap selectedMail READ selectedMail NOTIFY selectedChanged)
     // 阅读器实际显示的 HTML：远程图片下载完成后替换为 data URI。
     Q_PROPERTY(QString readerHtml READ readerHtml NOTIFY readerHtmlChanged)
+    // WebEngine 用的 HTML：保留原始布局/签名，不做拍平。
+    Q_PROPERTY(QString webHtml READ webHtml NOTIFY selectedChanged)
+    // 编译时是否带 Qt WebEngine；没有时 QML 走 TextEdit 富文本。
+    Q_PROPERTY(bool webEngineAvailable READ webEngineAvailable CONSTANT)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectedChanged)
     Q_PROPERTY(QVariantList threadMails READ threadMails NOTIFY threadChanged)
@@ -79,6 +83,8 @@ public:
     MailStore *store() const { return m_store; }
     QVariantMap selectedMail() const { return m_selected; }
     QString readerHtml() const;
+    QString webHtml() const;
+    bool webEngineAvailable() const;
     QString selectedId() const { return m_selectedId; }
     bool hasSelection() const { return !m_selectedId.isEmpty(); }
     QVariantList threadMails() const { return m_threadMails; }
@@ -319,6 +325,7 @@ private:
     QHash<QString, QString> m_imageMime;
     QSet<QString> m_imagePending;
     QSet<QString> m_imageFailed;
+    mutable QHash<QString, QString> m_webHtmlCache;
 };
 
 } // namespace Dearline

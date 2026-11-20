@@ -14,6 +14,25 @@ endif()
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Network Test)
 qt_standard_project_setup(REQUIRES 6.5)
 
+# HTML 邮件优先用内嵌 Qt WebEngine 渲染（完整 CSS）；找不到与当前 Qt 同版本的
+# WebEngine 模块时退回 Qt 富文本，保证基础 Qt 安装仍可编译。dev233 上装了
+# 不同 minor 版本的 qt6-webengine 时必须避免混链。
+option(DEARLINE_WEBENGINE "使用 Qt WebEngine 渲染 HTML 邮件" ON)
+set(DEARLINE_HAVE_WEBENGINE OFF)
+if(DEARLINE_WEBENGINE)
+    find_package(Qt6 QUIET COMPONENTS WebEngineQuick)
+    if(Qt6WebEngineQuick_FOUND)
+        if(Qt6WebEngineQuick_VERSION VERSION_EQUAL Qt6Core_VERSION)
+            set(DEARLINE_HAVE_WEBENGINE ON)
+            message(STATUS "Dearline HTML renderer: Qt WebEngine ${Qt6WebEngineQuick_VERSION}")
+        else()
+            message(WARNING "忽略 QtWebEngine ${Qt6WebEngineQuick_VERSION}：与 QtCore ${Qt6Core_VERSION} 不同版本，退回富文本渲染")
+        endif()
+    else()
+        message(STATUS "Dearline HTML renderer: Qt rich text（未找到 Qt WebEngine）")
+    endif()
+endif()
+
 file(GLOB QML_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.qml"
     "${CMAKE_CURRENT_SOURCE_DIR}/qml/*.js"
@@ -101,6 +120,9 @@ target_compile_definitions(dearline_core PUBLIC
     DEARLINE_VERSION="${PROJECT_VERSION}"
     DEARLINE_BUILD_STAMP="${DEARLINE_BUILD_STAMP}"
 )
+if(DEARLINE_HAVE_WEBENGINE)
+    target_compile_definitions(dearline_core PUBLIC DEARLINE_HAVE_WEBENGINE=1)
+endif()
 
 qt_add_executable(dearline src/main.cpp)
 qt_add_resources(dearline "dearline_qml"
@@ -132,6 +154,9 @@ if(APPLE)
 endif()
 
 target_link_libraries(dearline PRIVATE dearline_core Qt6::Quick Qt6::QuickControls2)
+if(DEARLINE_HAVE_WEBENGINE)
+    target_link_libraries(dearline PRIVATE Qt6::WebEngineQuick)
+endif()
 
 qt_add_executable(dearline-cli src/cli/main.cpp)
 target_link_libraries(dearline-cli PRIVATE dearline_core)

@@ -60,6 +60,15 @@ for module in QtQuick QtQml Qt; do
         ditto "$QT_PREFIX/qml/$module" "$APP/Contents/Resources/qml/$module"
     fi
 done
+# 内嵌 WebEngine 时需要 QtWebEngine QML 模块；仅在主程序确实链接了 WebEngine 时复制。
+if otool -L "$APP/Contents/MacOS/Dearline" | grep -q 'QtWebEngineQuick'; then
+    if [[ -d "$QT_PREFIX/qml/QtWebEngine" ]]; then
+        ditto "$QT_PREFIX/qml/QtWebEngine" "$APP/Contents/Resources/qml/QtWebEngine"
+    else
+        echo "主程序链接了 WebEngine，但 Qt 前缀里没有 qml/QtWebEngine" >&2
+        exit 1
+    fi
+fi
 
 
 # QML 模块复制完成后需要再跑一次 macdeployqt：
@@ -93,7 +102,8 @@ printf '见信 Dearline %s\n构建: %s\n架构: arm64\n' "$VERSION" "$STAMP" \
     > "$APP/Contents/Resources/build-info.txt"
 
 xattr -cr "$APP" 2>/dev/null || true
-codesign --force --deep --sign - "$APP"
+# Qt WebEngine/Chromium 需要 JIT 相关 entitlement；ad-hoc 签名同样适用。
+codesign --force --deep --sign - --entitlements "$ROOT/assets/dearline.entitlements" "$APP"
 if ! codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then
     echo "分发包签名校验失败（codesign --verify --deep --strict）" >&2
     exit 1

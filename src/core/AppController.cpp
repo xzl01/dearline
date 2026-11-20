@@ -1,5 +1,7 @@
 #include "core/AppController.h"
 
+#include "core/MimeParser.h"
+
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -514,6 +516,7 @@ bool AppController::selectMailByAgent(const QString &id)
         return false;
     m_selectedId = id;
     m_selected = m_store->mail(id);
+    m_webHtmlCache.remove(id);
     m_threadMails = m_store->threadMails(id);
     emit selectedChanged();
     emit threadChanged();
@@ -526,6 +529,7 @@ void AppController::refreshSelected()
     if (m_selectedId.isEmpty())
         return;
     m_selected = m_store->mail(m_selectedId);
+    m_webHtmlCache.remove(m_selectedId);
     m_threadMails = m_store->threadMails(m_selectedId);
     emit threadChanged();
     emit selectedChanged();
@@ -589,6 +593,41 @@ QString imageSrcOf(const QString &tag)
 
 } // namespace
 
+bool AppController::webEngineAvailable() const
+{
+#ifdef DEARLINE_HAVE_WEBENGINE
+    return !qEnvironmentVariableIsSet("DEARLINE_DISABLE_WEBENGINE");
+#else
+    return false;
+#endif
+}
+
+QString AppController::webHtml() const
+{
+    if (m_selectedId.isEmpty())
+        return {};
+    const auto cached = m_webHtmlCache.constFind(m_selectedId);
+    if (cached != m_webHtmlCache.constEnd())
+        return cached.value();
+    QString html = m_selected.value(QStringLiteral("bodyHtmlWeb")).toString();
+    if (html.isEmpty()) {
+        const QByteArray raw = m_store->rawMime(m_selectedId);
+        if (!raw.isEmpty()) {
+            QString folder = m_selected.value(QStringLiteral("remoteFolder")).toString();
+            if (folder.isEmpty())
+                folder = QStringLiteral("INBOX");
+            const Mail parsed = MimeParser::parse(raw, m_selected.value(QStringLiteral("accountId")).toString(),
+                                                 folder, nullptr);
+            if (!parsed.bodyHtmlWeb.isEmpty())
+                html = parsed.bodyHtmlWeb;
+        }
+    }
+    if (html.isEmpty())
+        html = m_selected.value(QStringLiteral("bodyHtml")).toString();
+    m_webHtmlCache.insert(m_selectedId, html);
+    return html;
+}
+
 QString AppController::readerHtml() const
 {
     const QString html = m_selected.value(QStringLiteral("bodyHtml")).toString();
@@ -633,7 +672,8 @@ QString AppController::readerHtml() const
 
 void AppController::prepareReaderHtml()
 {
-    requestReaderImages(m_selected.value(QStringLiteral("bodyHtml")).toString());
+    if (!webEngineAvailable())
+        requestReaderImages(m_selected.value(QStringLiteral("bodyHtml")).toString());
     emit readerHtmlChanged();
 }
 

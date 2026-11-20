@@ -962,7 +962,7 @@ void MailStore::migrateHtmlLayouts()
 {
     // 旧数据里的企微/QQ 签名卡片仍是多层表格，Qt 富文本会压成竖排。
     // 一次性拍平并落库；版本号避免每次启动重复扫描。
-    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("4"))
+    if (meta(QStringLiteral("htmlLayoutVersion")) == QStringLiteral("5"))
         return;
     bool changed = false;
     bool saved = true;
@@ -970,6 +970,7 @@ void MailStore::migrateHtmlLayouts()
         if (mail.bodyHtml.isEmpty())
             continue;
         QString updated = mail.bodyHtml;
+        QString updatedWeb = mail.bodyHtmlWeb;
         QString updatedBody = mail.body;
         const QByteArray raw = rawMime(mail.id);
         if (!raw.isEmpty()) {
@@ -983,11 +984,16 @@ void MailStore::migrateHtmlLayouts()
             if (!parsed.bodyHtml.isEmpty()) {
                 updated = parsed.bodyHtml;
                 updatedBody = parsed.body;
+                if (!parsed.bodyHtmlWeb.isEmpty())
+                    updatedWeb = parsed.bodyHtmlWeb;
             } else {
                 updated = MimeParser::flattenPresentationTables(updated);
                 updated = MimeParser::flattenSignatureCards(updated);
             }
-        } else if (updated.contains(QStringLiteral("role=\"presentation\""),
+        } else if (updatedWeb.isEmpty()) {
+            updatedWeb = updated;
+        }
+        if (updated.contains(QStringLiteral("role=\"presentation\""),
                                     Qt::CaseInsensitive)
                    || updated.contains(QStringLiteral("role='presentation'"),
                                        Qt::CaseInsensitive)
@@ -996,18 +1002,23 @@ void MailStore::migrateHtmlLayouts()
             updated = MimeParser::flattenPresentationTables(updated);
             updated = MimeParser::flattenSignatureCards(updated);
         }
-        if (updated == mail.bodyHtml && updatedBody == mail.body)
+        if (updatedWeb.isEmpty())
+            updatedWeb = updated;
+        if (updated == mail.bodyHtml && updatedWeb == mail.bodyHtmlWeb
+            && updatedBody == mail.body) {
             continue;
+        }
         mail.bodyHtml = updated;
+        mail.bodyHtmlWeb = updatedWeb;
         mail.body = updatedBody;
         changed = true;
         if (!saveMail(mail))
             saved = false;
     }
     if (!changed)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("4"));
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("5"));
     else if (saved)
-        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("4"));
+        setMeta(QStringLiteral("htmlLayoutVersion"), QStringLiteral("5"));
 }
 
 void MailStore::loadSmtpAccepted()
