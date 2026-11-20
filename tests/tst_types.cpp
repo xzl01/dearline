@@ -55,6 +55,10 @@ private slots:
         QCOMPARE(m.avatarText(), QStringLiteral("?"));
         m.avatar = QStringLiteral("LC");
         QCOMPARE(m.avatarText(), QStringLiteral("LC"));
+        // 历史数据里 avatar 可能误存完整名字，应退回缩写
+        m.fromName = QStringLiteral("Radxa Community");
+        m.avatar = QStringLiteral("Radxa Community");
+        QCOMPARE(m.avatarText(), QStringLiteral("RC"));
     }
 
     void preview()

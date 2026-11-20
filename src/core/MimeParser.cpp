@@ -870,7 +870,7 @@ Mail MimeParser::parse(const QByteArray &raw, const QString &accountId,
         mail.body = htmlToText(html);
     if (mail.body.isEmpty() && error)
         *error = QStringLiteral("邮件没有可显示的正文");
-    mail.avatar = mail.fromName;
+    mail.avatar.clear(); // 头像缩写由 Mail::avatarText() 按名字生成
     return mail;
 }
 

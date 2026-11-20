@@ -446,6 +446,12 @@ def check_happy(agent, imap_state, smtp_state, account_id):
         ok("正文解码入库正确")
     else:
         fail("正文解码", body_text[:200])
+    mail_obj = got.get("mail") or got
+    avatar = str(mail_obj.get("avatar", ""))
+    if 0 < len(avatar) <= 2:
+        ok("发件人头像只显示缩写", avatar)
+    else:
+        fail("发件人头像", avatar)
 
     # 列表头解析 + 回复列表（List-Post）
     got_headers = agent.rpc("mail.get", {"id": read_id}).get("mail") or agent.rpc("mail.get", {"id": read_id})

@@ -202,6 +202,18 @@ private slots:
         QCOMPARE(parsed.body.trimmed(), mail.body);
     }
 
+    void longSenderAvatarDoesNotBecomeFullName()
+    {
+        const QByteArray raw =
+            "From: Radxa Community <community@radxa.com>\r\n"
+            "Subject: [Radxa Community] update available\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
+            "body\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.avatarText(), QStringLiteral("RC"));
+        QVERIFY2(mail.avatar.size() <= 2, qPrintable(mail.avatar));
+    }
+
     void missingContentTypeDefaultsToPlainText()
     {
         // RFC 2045：没有 Content-Type 时默认 text/plain（一些列表归档/老邮件会这样）。

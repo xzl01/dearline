@@ -45,8 +45,11 @@ Attachment Attachment::fromJson(const QJsonObject &obj)
 
 QString Mail::avatarText() const
 {
-    if (!avatar.isEmpty())
-        return avatar;
+    // avatar 正常应只有 1–2 个字符；历史数据/旧解析可能存的是完整发件人名，
+    // 这时退回按 fromName 生成缩写，避免头像圈里画出整串名字。
+    const QString custom = avatar.trimmed();
+    if (!custom.isEmpty() && custom.size() <= 2)
+        return custom;
     const QString trimmed = fromName.trimmed();
     if (trimmed.isEmpty())
         return QStringLiteral("?");
