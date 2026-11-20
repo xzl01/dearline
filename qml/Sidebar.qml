@@ -4,6 +4,7 @@ import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
+    objectName: "sidebar"
 
     property var theme
     signal composeClicked()
@@ -47,6 +48,7 @@ Rectangle {
 
     SmoothRect {
         id: teamBox
+        objectName: "accountBox"
         x: 20
         y: 20
         width: 234
@@ -160,6 +162,7 @@ Rectangle {
 
     Rectangle {
         id: composeButton
+        objectName: "composeButton"
         x: 20
         y: 85
         width: 234
@@ -212,6 +215,7 @@ Rectangle {
     // 账号下拉、写邮件按钮固定在顶部；文件夹 / 标签在窗口较矮时可以滚动。
     Flickable {
         id: navScroll
+        objectName: "navScroll"
         y: 154
         width: parent.width
         height: parent.height - y

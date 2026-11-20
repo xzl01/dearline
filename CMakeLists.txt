@@ -170,6 +170,19 @@ add_test(NAME qml_load COMMAND ${CMAKE_COMMAND} -E env
     --screenshot ${CMAKE_CURRENT_BINARY_DIR}/qml-test.png
     --no-agent)
 
+# UI 组件冒烟检查：关键控件必须存在，且尺寸/位置符合设计稿，
+# 防止重构时把组件静默删掉（例如侧栏的写邮件按钮）。
+add_test(NAME ui_check COMMAND ${CMAKE_COMMAND} -E env
+    QT_QPA_PLATFORM=offscreen
+    QT_QUICK_BACKEND=software
+    $<TARGET_FILE:dearline>
+    --data-dir ${CMAKE_CURRENT_BINARY_DIR}/ui-check-data
+    --qml-dir ${CMAKE_CURRENT_SOURCE_DIR}/qml
+    --size 1750x899
+    --demo
+    --self-check
+    --no-agent)
+
 qt_add_executable(tst_sync tests/tst_sync.cpp)
 target_link_libraries(tst_sync PRIVATE dearline_core Qt6::Test)
 add_test(NAME sync COMMAND tst_sync)

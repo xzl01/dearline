@@ -4,6 +4,7 @@ import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
+    objectName: "mailListPane"
 
     property var theme
 

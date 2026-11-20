@@ -14,6 +14,7 @@
 #endif
 
 #include <cstdio>
+#include <functional>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
@@ -23,6 +24,7 @@
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -69,6 +71,37 @@ int preScreenshotScale(int argc, char *argv[])
 
 } // namespace
 
+namespace {
+
+// QML 里由 Repeater / ListView 创建的元素不一定挂在 QObject 父子树上，
+// 所以自检统一走可视项树（childItems）查找 objectName。
+QQuickItem *findItemByName(QQuickItem *root, const QString &name)
+{
+    if (!root)
+        return nullptr;
+    if (root->objectName() == name)
+        return root;
+    const QList<QQuickItem *> children = root->childItems();
+    for (QQuickItem *child : children) {
+        if (QQuickItem *hit = findItemByName(child, name))
+            return hit;
+    }
+    return nullptr;
+}
+
+void collectItemsByName(QQuickItem *root, const QString &name, QVector<QQuickItem *> *out)
+{
+    if (!root)
+        return;
+    if (root->objectName() == name)
+        out->append(root);
+    const QList<QQuickItem *> children = root->childItems();
+    for (QQuickItem *child : children)
+        collectItemsByName(child, name, out);
+}
+
+} // namespace
+
 int main(int argc, char *argv[])
 {
     const int shotScale = preScreenshotScale(argc, argv);
@@ -108,8 +141,9 @@ int main(int argc, char *argv[])
     QCommandLineOption stateOpt(QStringLiteral("dump-state"), QStringLiteral("将界面状态写入 JSON"), QStringLiteral("path"));
     QCommandLineOption uiStateOpt(QStringLiteral("state"), QStringLiteral("启动后打开的界面状态（compose/settings/agent/reply/search）"), QStringLiteral("name"));
     QCommandLineOption shotScaleOpt(QStringLiteral("screenshot-scale"), QStringLiteral("以 N 倍分辨率渲染后平滑缩小（默认 1）"), QStringLiteral("n"), QStringLiteral("1"));
+    QCommandLineOption selfCheckOpt(QStringLiteral("self-check"), QStringLiteral("检查关键界面组件与布局后退出（UI 回归用）"));
     parser.addOptions({dataDirOpt, qmlOpt, sizeOpt, shotOpt, delayOpt, socketOpt, noAgentOpt, resetOpt, logOpt,
-                       demoOpt, stateOpt, uiStateOpt, shotScaleOpt});
+                       demoOpt, stateOpt, uiStateOpt, shotScaleOpt, selfCheckOpt});
     parser.process(app);
 
     // DEARLINE_TRACE=1 时输出启动各阶段耗时，便于定位首帧慢的问题。
@@ -249,6 +283,118 @@ int main(int argc, char *argv[])
             if (avail.adjusted(-40, -40, 40, 40).contains(pos))
                 window->setPosition(pos);
         }
+    }
+
+    // UI 冒烟检查：关键组件必须存在，且尺寸/位置符合设计稿。
+    // 用于防止「重构时把某个组件静默删掉」这类回归（例如侧栏的写邮件按钮）。
+    if (parser.isSet(selfCheckOpt)) {
+        QTimer::singleShot(400, &app, [window]() {
+            int failures = 0;
+            const auto near = [](double value, double expected, double tolerance = 1.5) {
+                return qAbs(value - expected) <= tolerance;
+            };
+            const auto findItem = [&](const char *name) -> QQuickItem * {
+                QQuickItem *item = findItemByName(window->contentItem(), QString::fromLatin1(name));
+                if (!item) {
+                    std::fprintf(stderr, "[self-check] 缺少组件: %s\n", name);
+                    ++failures;
+                }
+                return item;
+            };
+            const auto expectSize = [&](QQuickItem *item, const char *name, double w, double h) {
+                if (!item)
+                    return;
+                if (near(item->width(), w) && near(item->height(), h)) {
+                    std::fprintf(stderr, "[self-check] OK %-16s %.0fx%.0f\n", name, item->width(), item->height());
+                    return;
+                }
+                std::fprintf(stderr, "[self-check] 尺寸不符 %s: %.0fx%.0f（期望 %.0fx%.0f）\n",
+                             name, item->width(), item->height(), w, h);
+                ++failures;
+            };
+
+            expectSize(findItem("topBar"), "topBar", window->width(), 70);
+            expectSize(findItem("sidebar"), "sidebar", 270, window->height() - 70);
+            expectSize(findItem("mailListPane"), "mailListPane", 460, window->height() - 70);
+            expectSize(findItem("reader"), "reader", window->width() - 270 - 460, window->height() - 70);
+
+            QQuickItem *composeButton = findItem("composeButton");
+            if (composeButton) {
+                expectSize(composeButton, "composeButton", 234, 62);
+                if (!near(composeButton->y(), 85)) {
+                    std::fprintf(stderr, "[self-check] 写邮件按钮位置不对: y=%.0f（期望 85）\n", composeButton->y());
+                    ++failures;
+                }
+            }
+            QQuickItem *accountBox = findItem("accountBox");
+            if (accountBox)
+                expectSize(accountBox, "accountBox", 234, 48);
+            QQuickItem *nav = findItem("navScroll");
+            if (nav && nav->y() < 150) {
+                std::fprintf(stderr, "[self-check] 侧栏导航起点不对: y=%.0f（应 >= 150）\n", nav->y());
+                ++failures;
+            }
+
+            const char *dialogs[] = {"composeDialog", "settingsDialog", "labelDialog", "sourceDialog",
+                                     "todoDialog", "accountDialog", "mailAccountDialog", "confirmDialog",
+                                     "agentPanel"};
+            for (const char *name : dialogs)
+                findItem(name);
+
+            // 自检失败时打印一次可视项树，方便定位是哪个组件没建出来。
+            std::function<void(QQuickItem *, int)> dumpTree = [&](QQuickItem *item, int depth) {
+                if (!item || depth > 8)
+                    return;
+                const auto name = item->objectName().toLatin1();
+                std::fprintf(stderr, "%*s%s [%s]\n", depth * 2, "", name.constData(),
+                             item->metaObject()->className());
+                const auto children = item->childItems();
+                for (QQuickItem *child : children)
+                    dumpTree(child, depth + 1);
+            };
+            const auto maybeDump = [&]() {
+                if (failures > 0) {
+                    std::fprintf(stderr, "[self-check] 可视项树：\n");
+                    dumpTree(window->contentItem(), 0);
+                }
+            };
+
+            QVector<QQuickItem *> sidebarRows;
+            collectItemsByName(window->contentItem(), QStringLiteral("sidebarRow"), &sidebarRows);
+            if (sidebarRows.size() < 8) {
+                std::fprintf(stderr, "[self-check] 侧栏行数不足: %lld\n",
+                             static_cast<long long>(sidebarRows.size()));
+                ++failures;
+            } else {
+                expectSize(sidebarRows.first(), "sidebarRow", 270, 53);
+            }
+
+            QVector<QQuickItem *> listRows;
+            collectItemsByName(window->contentItem(), QStringLiteral("mailListItem"), &listRows);
+            if (listRows.isEmpty()) {
+                std::fprintf(stderr, "[self-check] 邮件列表没有渲染出行（自检请带 --demo）\n");
+                ++failures;
+            } else {
+                expectSize(listRows.first(), "mailListItem", 460, 112);
+                const QPointF top = listRows.first()->mapToItem(window->contentItem(), QPointF(0, 0));
+                if (!near(top.y(), 148, 3)) {
+                    std::fprintf(stderr, "[self-check] 列表首行起点不对: y=%.0f（期望 148）\n", top.y());
+                    ++failures;
+                }
+            }
+
+            QVector<QQuickItem *> actions;
+            collectItemsByName(window->contentItem(), QStringLiteral("actionButton"), &actions);
+            if (actions.size() < 3) {
+                std::fprintf(stderr, "[self-check] 阅读区工具栏按钮不足: %lld\n",
+                             static_cast<long long>(actions.size()));
+                ++failures;
+            }
+
+            maybeDump();
+            std::fprintf(stderr, "[self-check] %s（失败 %d 项）\n", failures == 0 ? "PASS" : "FAIL", failures);
+            QCoreApplication::exit(failures == 0 ? 0 : 1);
+        });
     }
 
     // 退出时把当前窗口几何写回数据目录，下次启动恢复。

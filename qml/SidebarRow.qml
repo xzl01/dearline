@@ -2,6 +2,7 @@ import QtQuick
 
 Item {
     id: root
+    objectName: "sidebarRow"
 
     property var theme
     property string icon: "inbox"

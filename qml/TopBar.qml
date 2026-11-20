@@ -3,6 +3,8 @@ import QtQuick.Controls
 
 Rectangle {
     id: root
+    // 固定 objectName：--self-check 用它做 UI 回归检查。
+    objectName: "topBar"
 
     property var theme
     property string searchText: ""

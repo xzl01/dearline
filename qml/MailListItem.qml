@@ -2,6 +2,7 @@ import QtQuick
 
 Item {
     id: root
+    objectName: "mailListItem"
 
     property var theme
     property string mailId: ""

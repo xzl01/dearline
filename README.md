@@ -98,7 +98,9 @@ ctest --test-dir build --output-on-failure
 ./build/tst_smtp       # SMTP 发信 / 发件箱（本地 mock 服务）
 ```
 
-当前共 9 个测试目标（含 `qml_load` 的 QML 启动检查）、127 个用例。
+当前共 10 个测试目标（含 `qml_load` 的 QML 启动检查与 `ui_check` 的界面组件冒烟检查）、127 个用例。
+
+界面组件冒烟检查会校验关键控件是否存在、尺寸/位置是否符合设计稿（顶栏 70、侧栏 270、列表 460、写邮件按钮 234×62 位于 y=85、列表行 112 等），缺失或跑偏会以非零退出：`./build/dearline --self-check --demo --size 1750x899 --qml-dir qml --no-agent`。
 
 应用级端到端测试会起本地假 IMAP/SMTP 服务器，通过 Agent API 让真实的应用跑完整链路，不需要真实邮箱账号。三个场景：
 

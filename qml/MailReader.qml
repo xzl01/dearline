@@ -5,6 +5,7 @@ import org.deepin.dtk 1.0 as Dtk
 
 Rectangle {
     id: root
+    objectName: "reader"
 
     property var theme
     property var mail: app.selectedMail

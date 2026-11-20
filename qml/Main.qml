@@ -72,6 +72,7 @@ Window {
     }
 
     AgentPanel {
+        objectName: "agentPanel"
         anchors.top: parent.top
         anchors.topMargin: theme.topBarHeight
         height: parent.height - theme.topBarHeight
@@ -80,12 +81,14 @@ Window {
 
     ComposeDialog {
         id: composeDialog
+        objectName: "composeDialog"
         anchors.fill: parent
         theme: theme
     }
 
     SettingsDialog {
         id: settings
+        objectName: "settingsDialog"
         anchors.fill: parent
         theme: theme
         shown: app.settingsVisible
@@ -95,35 +98,41 @@ Window {
     }
 
     LabelDialog {
+        objectName: "labelDialog"
         anchors.fill: parent
         theme: theme
     }
 
     SourceDialog {
+        objectName: "sourceDialog"
         anchors.fill: parent
         theme: theme
     }
 
     TodoDialog {
         id: todoDialog
+        objectName: "todoDialog"
         anchors.fill: parent
         theme: theme
     }
 
     AccountDialog {
         id: accountDialog
+        objectName: "accountDialog"
         anchors.fill: parent
         theme: theme
     }
 
     MailAccountDialog {
         id: mailAccountDialog
+        objectName: "mailAccountDialog"
         anchors.fill: parent
         theme: theme
     }
 
     ConfirmDialog {
         id: confirmDialog
+        objectName: "confirmDialog"
         anchors.fill: parent
         theme: theme
     }

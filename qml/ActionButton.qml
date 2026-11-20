@@ -2,6 +2,7 @@ import QtQuick
 
 Item {
     id: root
+    objectName: "actionButton"
 
     property var theme
     property string icon: "archive"
