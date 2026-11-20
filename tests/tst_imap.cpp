@@ -327,6 +327,36 @@ private slots:
         QVERIFY(server.wait(3000));
     }
 
+    void starFlagPushesFlagged()
+    {
+        MockImapThread server;
+        server.seenStoreCommands.clear();
+        QSignalSpy ready(&server, &MockImapThread::ready);
+        server.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 3000);
+
+        Account account;
+        account.id = QStringLiteral("net");
+        account.imapHost = QStringLiteral("127.0.0.1");
+        account.imapPort = server.port;
+        account.imapSecurity = QStringLiteral("none");
+        account.username = QStringLiteral("user");
+        account.password = QStringLiteral("pass");
+
+        ImapClient client;
+        QString error;
+        QVERIFY2(client.setFlag(account, 10, QStringLiteral("\\Flagged"), true, &error),
+                 qPrintable(error));
+        QVERIFY2(client.setFlag(account, 10, QStringLiteral("\\Flagged"), false, &error),
+                 qPrintable(error));
+        QCOMPARE(server.seenStoreCommands.size(), 2);
+        QVERIFY(server.seenStoreCommands.first().contains(QStringLiteral("+FLAGS (\\Flagged)")));
+        QVERIFY(server.seenStoreCommands.last().contains(QStringLiteral("-FLAGS (\\Flagged)")));
+
+        server.quit();
+        QVERIFY(server.wait(3000));
+    }
+
     void fetchAttachmentContent()
     {
         MockImapThread server;

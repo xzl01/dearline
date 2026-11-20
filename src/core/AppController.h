@@ -191,6 +191,7 @@ public slots:
     void autoSyncAccounts();
     void startNextSyncInQueue();
     void pushReadState(const QString &mailId);
+    void pushStarState(const QString &mailId);
     void pushReadStates(const QStringList &mailIds);
 
 signals:

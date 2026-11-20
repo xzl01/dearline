@@ -455,6 +455,12 @@ bool ImapClient::fetchMany(const QList<int> &uids, const Account &account, QList
 
 bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *error)
 {
+    return setFlag(account, uid, QStringLiteral("\\Seen"), seen, error);
+}
+
+bool ImapClient::setFlag(const Account &account, int uid, const QString &flag, bool on,
+                         QString *error)
+{
     if (!connectToServer(account, error))
         return false;
     if (!login(account, error)) {
@@ -469,8 +475,8 @@ bool ImapClient::markSeen(const Account &account, int uid, bool seen, QString *e
     }
     const QByteArray tag = "A" + QByteArray::number(++m_tag);
     QByteArray response;
-    const QByteArray store = "UID STORE " + QByteArray::number(uid)
-        + (seen ? " +FLAGS (\\Seen)" : " -FLAGS (\\Seen)");
+    const QByteArray store = "UID STORE " + QByteArray::number(uid) + (on ? " +FLAGS (" : " -FLAGS (")
+        + flag.toUtf8() + ')';
     const bool ok = command(tag, store, &response, error);
     logout();
     return ok;

@@ -26,6 +26,9 @@ public:
                          QString *error = nullptr);
     // 把已读状态推回服务器（UID STORE \Seen），失败不影响本地。
     bool markSeen(const Account &account, int uid, bool seen, QString *error = nullptr);
+    // 修改单个 UID 的某个标志位（\Seen / \Flagged 等），用于把本地状态回写服务器。
+    bool setFlag(const Account &account, int uid, const QString &flag, bool on,
+                 QString *error = nullptr);
 
 private:
     bool connectToServer(const Account &account, QString *error);

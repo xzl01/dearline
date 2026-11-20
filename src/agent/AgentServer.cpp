@@ -619,6 +619,11 @@ QJsonObject AgentServer::dispatch(const QString &methodName, const QJsonObject &
         if (ids.isEmpty())
             return fail(-32602, QStringLiteral("ids 不能为空"));
         const bool changed = m_store->star(ids, starred, QStringLiteral("agent"));
+        // 和界面一样把星标回写到 IMAP。
+        if (changed && m_app) {
+            for (const QString &id : ids)
+                m_app->pushStarState(id);
+        }
         return ok(QJsonObject{{QStringLiteral("changed"), changed}, {QStringLiteral("starred"), starred}});
     }
     if (methodName == QStringLiteral("mail.retrySend")) {

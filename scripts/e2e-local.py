@@ -330,6 +330,18 @@ def check_happy(agent, imap_state, smtp_state, account_id):
         else:
             fail("已读回写", f"没有收到 UID STORE：{imap_state['store']}")
 
+    # 星标也要回写到服务器
+    star_mail_id = next((m["id"] for m in mails if "本地 E2E 测试邮件" in m.get("subject", "")), None)
+    if star_mail_id:
+        imap_state["store"].clear()
+        agent.rpc("mail.star", {"ids": [star_mail_id], "starred": True})
+        stored_star = wait_until(
+            lambda: [entry for entry in imap_state["store"] if "Flagged" in entry[1]], 20)
+        if stored_star:
+            ok("星标回写服务器", str(stored_star[:2]))
+        else:
+            fail("星标回写", f"没有收到 Flagged STORE：{imap_state['store']}")
+
     read_id = next((m["id"] for m in mails if "本地 E2E 测试邮件" in m.get("subject", "")), None)
     got = agent.rpc("mail.get", {"id": read_id})
     body_text = json.dumps(got, ensure_ascii=False)

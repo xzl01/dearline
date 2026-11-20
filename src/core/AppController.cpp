@@ -164,6 +164,29 @@ AppController::AppController(MailStore *store, QObject *parent)
         m_autoSyncTimer.start(5 * 60 * 1000);
 }
 
+void AppController::pushStarState(const QString &mailId)
+{
+    const QVariantMap mail = m_store->mail(mailId);
+    const QString uid = mail.value(QStringLiteral("remoteUid")).toString();
+    if (uid.isEmpty())
+        return; // 本地邮件，没有远端状态可同步
+    const Account account = Account::fromJson(QJsonObject::fromVariantMap(
+        m_store->accountConfig(mail.value(QStringLiteral("accountId")).toString())));
+    if (account.imapHost.isEmpty())
+        return;
+    const bool starred = mail.value(QStringLiteral("starred")).toBool();
+    QThread *thread = QThread::create([account, uid, starred]() {
+        ImapClient client;
+        QString error;
+        if (!client.setFlag(account, uid.toInt(), QStringLiteral("\\Flagged"), starred, &error)) {
+            AppLog::line(QStringLiteral("imap"),
+                         QStringLiteral("星标状态回写失败（uid %1）：%2").arg(uid).arg(error));
+        }
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
+
 void AppController::pushReadState(const QString &mailId)
 {
     pushReadStates({mailId});
@@ -476,6 +499,7 @@ void AppController::toggleStarSelected()
         return;
     const bool starred = m_selected.value(QStringLiteral("starred")).toBool();
     m_store->star({m_selectedId}, !starred);
+    pushStarState(m_selectedId); // 星标同样回写到 IMAP
     refreshSelected();
 }
 
