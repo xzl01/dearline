@@ -50,6 +50,8 @@ add_library(dearline_core STATIC
     src/core/AppLog.cpp
     src/core/MimeParser.h
     src/core/MimeParser.cpp
+    src/core/TextCodec.h
+    src/core/TextCodec.cpp
     src/core/ImapClient.h
     src/core/ImapClient.cpp
     src/core/MailSyncService.h
@@ -78,6 +80,16 @@ add_library(dearline_core STATIC
     src/agent/AgentClient.cpp
 )
 target_include_directories(dearline_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# 字符集解码兜底：Qt 没有 ICU 时（macOS 官方包就是这种）用 iconv 解 GBK/Big5 等。
+find_package(Iconv)
+if(Iconv_FOUND)
+    target_link_libraries(dearline_core PRIVATE Iconv::Iconv)
+    target_compile_definitions(dearline_core PRIVATE DEARLINE_HAVE_ICONV=1)
+    message(STATUS "Dearline charset fallback: iconv")
+else()
+    message(STATUS "Dearline charset fallback: none（只有 UTF-8/Latin1）")
+endif()
 target_link_libraries(dearline_core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Sql Qt6::Network)
 target_compile_definitions(dearline_core PUBLIC
     DEARLINE_VERSION="${PROJECT_VERSION}"

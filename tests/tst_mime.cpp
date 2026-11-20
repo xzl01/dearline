@@ -38,6 +38,60 @@ private slots:
         QVERIFY(mail.date.isValid());
     }
 
+    void gbkCharsetBodyAndSubject()
+    {
+        // 163/QQ 等中文邮件的常见编码：GBK（Qt 官方包没有 ICU，需要 iconv 兜底）
+        const QByteArray raw =
+            "From: =?GBK?B?1tDOxNb3zOI=?= <c@example.com>\r\n"
+            "Subject: =?GBK?B?1tDOxNb3zOI=?=\r\n"
+            "Content-Type: text/plain; charset=GBK\r\n"
+            "Content-Transfer-Encoding: base64\r\n\r\n"
+            "xOO6w6OsysC95w==\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QCOMPARE(mail.subject, QStringLiteral("中文主题"));
+        QCOMPARE(mail.fromName, QStringLiteral("中文主题"));
+        QVERIFY2(mail.body.contains(QStringLiteral("你好，世界")), qPrintable(mail.body));
+    }
+
+    void gbkQuotedPrintableBody()
+    {
+        const QByteArray raw =
+            "Subject: QP GBK\r\n"
+            "Content-Type: text/plain; charset=GBK\r\n"
+            "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+            "=C4=E3=BA=C3=A3=AC=CA=C0=BD=E7\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY2(mail.body.contains(QStringLiteral("你好，世界")), qPrintable(mail.body));
+    }
+
+    void isoLatin1Body()
+    {
+        const QByteArray raw =
+            "Subject: Cafe\r\n"
+            "Content-Type: text/plain; charset=ISO-8859-1\r\n"
+            "Content-Transfer-Encoding: quoted-printable\r\n\r\n"
+            "caf=E9 au lait\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY2(mail.body.contains(QStringLiteral("café au lait")), qPrintable(mail.body));
+    }
+
+    void htmlEntitiesAndBlocks()
+    {
+        const QByteArray raw =
+            "Subject: HTML\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            "<html><body><p>Hello &amp; welcome</p><p>World &#33;</p>"
+            "<div>第三行 &#x4E2D;&#x6587;</div><script>var x = 1;</script>"
+            "</body></html>\r\n";
+        const Mail mail = MimeParser::parse(raw, QStringLiteral("team"), QStringLiteral("inbox"));
+        QVERIFY2(mail.body.contains(QStringLiteral("Hello & welcome")), qPrintable(mail.body));
+        QVERIFY2(mail.body.contains(QStringLiteral("World !")), qPrintable(mail.body));
+        QVERIFY2(mail.body.contains(QStringLiteral("第三行 中文")), qPrintable(mail.body));
+        QVERIFY(!mail.body.contains(QStringLiteral("var x")));
+        QVERIFY(!mail.body.contains(QStringLiteral("<p>")));
+    }
+
     void multipartAlternativeWithAttachment()
     {
         const QByteArray raw =

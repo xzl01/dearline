@@ -1,5 +1,7 @@
 #include "core/MimeParser.h"
 
+#include "core/TextCodec.h"
+
 #include <QFile>
 #include <QRegularExpression>
 #include <QStringList>
@@ -17,16 +19,11 @@ struct Part {
 
 QString fromBytes(const QByteArray &data, const QString &charset)
 {
-    const QString cs = charset.toLower();
-    if (cs.contains(QStringLiteral("8859")) || cs.contains(QStringLiteral("latin")))
-        return QString::fromLatin1(data);
-    const QString text = QString::fromUtf8(data);
-    if (text.contains(QChar::ReplacementCharacter))
-        return QString::fromLatin1(data);
-    return text;
+    // GBK / GB18030 / Big5 等中文邮件常见编码走 TextCodec（Qt 没 ICU 时用 iconv）。
+    return decodeText(data, charset);
 }
 
-QString decodeQuotedPrintableHeader(const QByteArray &data)
+QByteArray decodeQuotedPrintableHeaderBytes(const QByteArray &data)
 {
     QByteArray out;
     for (int i = 0; i < data.size(); ++i) {
@@ -46,7 +43,7 @@ QString decodeQuotedPrintableHeader(const QByteArray &data)
             out += c;
         }
     }
-    return QString::fromUtf8(out);
+    return out;
 }
 
 QString decodeHeader(const QString &value)
@@ -65,7 +62,7 @@ QString decodeHeader(const QString &value)
         if (encoding == QStringLiteral("b"))
             out += fromBytes(QByteArray::fromBase64(payload.toLatin1()), charset);
         else
-            out += decodeQuotedPrintableHeader(payload.toLatin1());
+            out += fromBytes(decodeQuotedPrintableHeaderBytes(payload.toLatin1()), charset);
         last = match.capturedEnd();
     }
     out += value.mid(last);
@@ -180,6 +177,52 @@ QList<QByteArray> splitBytes(const QByteArray &data, const QByteArray &needle)
     return out;
 }
 
+// 解 HTML 实体：命名实体 + 十进制/十六进制数字实体。
+QString decodeHtmlEntities(const QString &text)
+{
+    QString out;
+    out.reserve(text.size());
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch != QLatin1Char('&')) {
+            out += ch;
+            continue;
+        }
+        const int semi = text.indexOf(QLatin1Char(';'), i + 1);
+        if (semi < 0 || semi - i > 10) {
+            out += ch;
+            continue;
+        }
+        const QString entity = text.mid(i + 1, semi - i - 1);
+        if (entity.startsWith(QLatin1Char('#'))) {
+            bool ok = false;
+            const bool hex = entity.size() > 1
+                && (entity.at(1) == QLatin1Char('x') || entity.at(1) == QLatin1Char('X'));
+            const uint raw = entity.mid(hex ? 2 : 1).toUInt(&ok, hex ? 16 : 10);
+            if (ok && raw > 0 && raw <= 0x10FFFF) {
+                const char32_t code = char32_t(raw);
+                out += QString::fromUcs4(&code, 1);
+                i = semi;
+                continue;
+            }
+        } else {
+            static const QHash<QString, QChar> named = {
+                {QStringLiteral("nbsp"), QChar(0x00A0)}, {QStringLiteral("amp"), QLatin1Char('&')},
+                {QStringLiteral("lt"), QLatin1Char('<')}, {QStringLiteral("gt"), QLatin1Char('>')},
+                {QStringLiteral("quot"), QLatin1Char('"')}, {QStringLiteral("apos"), QLatin1Char('\'')},
+            };
+            const auto it = named.constFind(entity);
+            if (it != named.constEnd()) {
+                out += it.value();
+                i = semi;
+                continue;
+            }
+        }
+        out += ch;
+    }
+    return out;
+}
+
 QString htmlToText(const QString &html)
 {
     QString text = html;
@@ -187,16 +230,16 @@ QString htmlToText(const QString &html)
                                     QRegularExpression::CaseInsensitiveOption
                                         | QRegularExpression::DotMatchesEverythingOption),
                  QString());
-    text.replace(QRegularExpression(QStringLiteral("<br\\s*/?>"), QRegularExpression::CaseInsensitiveOption),
-                 QStringLiteral("\n"));
+    static const QRegularExpression blockTag(
+        QStringLiteral("</?(p|div|br|li|tr|h[1-6]|blockquote)[^>]*>"),
+        QRegularExpression::CaseInsensitiveOption);
+    text.replace(blockTag, QStringLiteral("\n"));
     text.replace(QRegularExpression(QStringLiteral("<[^>]+>")), QStringLiteral(" "));
-    text.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "));
-    text.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-    text.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
-    text.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
-    text.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
-    text.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+    text = decodeHtmlEntities(text);
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
     text.replace(QRegularExpression(QStringLiteral("[ \t]+")), QStringLiteral(" "));
+    text.replace(QRegularExpression(QStringLiteral("\n[ \t]+")), QStringLiteral("\n"));
+    text.replace(QRegularExpression(QStringLiteral("\n{3,}")), QStringLiteral("\n\n"));
     return text.trimmed();
 }
 
